@@ -5705,3 +5705,208 @@ fn it_gate_change_counts_marked_findings() {
         "{shown}"
     );
 }
+
+fn put(dir: &Path, path: &str, text: &str) {
+    let full = dir.join(path);
+    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+    std::fs::write(full, text).unwrap();
+}
+
+fn staged(wt: &Path) -> String {
+    git(wt, &["diff", "--cached", "--name-only"])
+}
+
+/// GW-R-123, S3 — `--add` paths are staged before the commit, with a card and with `--no-run`.
+#[test]
+fn it_stage_commit_stages_its_add_paths() {
+    let p = stage_project();
+    let wt = p.worktree();
+    put(&wt, "a.txt", "a\n");
+    put(&wt, "sub/b.txt", "b\n");
+    let got = in_dir(
+        &p,
+        &wt,
+        &[
+            "stage",
+            "commit",
+            "demo.s1",
+            "-m",
+            "x",
+            "--add",
+            "a.txt",
+            "sub/b.txt",
+        ],
+    );
+    assert!(
+        got.starts_with("commit=") && got.ends_with("exit=0"),
+        "{got}"
+    );
+    let shown = git(&wt, &["show", "--name-only", "--format=", "HEAD"]);
+    assert_eq!(shown, "a.txt\nsub/b.txt");
+
+    put(&wt, "c.txt", "c\n");
+    let got = in_dir(
+        &p,
+        &wt,
+        &["stage", "commit", "--no-run", "--add", "c.txt", "-m", "y"],
+    );
+    assert!(
+        got.starts_with("commit=done") && got.ends_with("exit=0"),
+        "{got}"
+    );
+    assert_eq!(
+        git(&wt, &["show", "--name-only", "--format=", "HEAD"]),
+        "c.txt"
+    );
+}
+
+/// GW-R-124 — the first path git cannot stage is named, and nothing is staged or committed.
+#[test]
+fn it_stage_commit_refuses_an_unstageable_add_path() {
+    let p = stage_project();
+    let wt = p.worktree();
+    put(&wt, ".gitignore", "ign.txt\n");
+    git(&wt, &["add", ".gitignore"]);
+    git(&wt, &["commit", "-q", "-m", "ignore"]);
+    let head = git(&wt, &["rev-parse", "HEAD"]);
+    put(&wt, "a.txt", "a\n");
+    put(&wt, "ign.txt", "i\n");
+    for (paths, bad) in [
+        (
+            &["a.txt", "missing.txt", "../outside.txt"][..],
+            "missing.txt",
+        ),
+        (&["a.txt", "ign.txt"][..], "ign.txt"),
+    ] {
+        let mut args = vec!["stage", "commit", "demo.s1", "-m", "x", "--add"];
+        args.extend(paths);
+        let got = in_dir(&p, &wt, &args);
+        let line = format!("commit=refused reason=add path={bad} hint=");
+        assert!(got.starts_with(&line), "{got}");
+        assert!(got.ends_with("exit=1"), "{got}");
+        assert_eq!(staged(&wt), "");
+        assert_eq!(git(&wt, &["rev-parse", "HEAD"]), head);
+    }
+}
+
+/// GW-R-125 — `--add` conflicts with `--adopt`.
+#[test]
+fn it_stage_commit_add_conflicts_with_adopt() {
+    let p = stage_project();
+    let wt = p.worktree();
+    put(&wt, "a.txt", "a\n");
+    let out = p
+        .ferrule(&[
+            "stage", "commit", "demo.s1", "--adopt", "HEAD", "--add", "a.txt",
+        ])
+        .cwd(&wt)
+        .output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("cannot be used with"), "{err}");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(staged(&wt), "");
+}
+
+/// GW-R-126 — a refusal of main, card, state or branch stages none of the `--add` paths.
+#[test]
+fn it_stage_commit_early_refusal_stages_no_add_path() {
+    let p = stage_project();
+    let wt = p.worktree();
+    put(&wt, "a.txt", "a\n");
+    put(&p.root, "a.txt", "a\n");
+    p.ok(&["board", "new", "demo.s2", "title=B"]);
+    let cases: [(&Path, &[&str], &str); 3] = [
+        (
+            &wt,
+            &["stage", "commit", "demo.s9", "-m", "x", "--add", "a.txt"],
+            "reason=card",
+        ),
+        (
+            &wt,
+            &["stage", "commit", "demo.s2", "-m", "x", "--add", "a.txt"],
+            "reason=state",
+        ),
+        (
+            &p.root,
+            &["stage", "commit", "--no-run", "--add", "a.txt", "-m", "x"],
+            "reason=main",
+        ),
+    ];
+    for (cwd, args, reason) in cases {
+        let got = in_dir(&p, cwd, args);
+        assert!(
+            got.starts_with(&format!("commit=refused {reason}")),
+            "{args:?}: {got}"
+        );
+        assert_eq!(staged(&wt), "", "{reason}");
+        assert_eq!(
+            git(&p.root, &["diff", "--cached", "--name-only"]),
+            "",
+            "{reason}"
+        );
+    }
+    git(&wt, &["checkout", "-q", "--detach"]);
+    let got = in_dir(
+        &p,
+        &wt,
+        &["stage", "commit", "demo.s1", "-m", "x", "--add", "a.txt"],
+    );
+    assert!(got.starts_with("commit=refused reason=branch"), "{got}");
+    assert_eq!(staged(&wt), "");
+    git(&wt, &["checkout", "-q", "feat/demo"]);
+}
+
+/// GW-R-126 — a refusal for a rebase in progress stages none of the `--add` paths.
+#[test]
+fn it_stage_commit_rebasing_stages_no_add_path() {
+    let p = pushed_s1();
+    conflicted(&p);
+    let wt = p.worktree();
+    put(&wt, "extra.txt", "e\n");
+    let got = p.in_wt(&[
+        "stage",
+        "commit",
+        "demo.s1",
+        "-m",
+        "x",
+        "--add",
+        "extra.txt",
+    ]);
+    assert!(
+        got.starts_with("commit=refused reason=rebasing hint="),
+        "{got}"
+    );
+    assert_eq!(
+        git(&wt, &["diff", "--cached", "--name-only", "--", "extra.txt"]),
+        ""
+    );
+}
+
+/// GW-E-046 — a refusal after staging leaves the `--add` paths staged and HEAD unchanged.
+#[test]
+fn it_stage_commit_refused_after_staging_leaves_add_paths_staged() {
+    let p = rust_project();
+    let head = head_of(&p);
+    write_tests(
+        &p,
+        &module_of(&[("t_gone", SAME), ("t_changed", SAME), ("t_new", SAME)]),
+    );
+    let got = commit_in(&p, &["--add", "src/lib.rs"]);
+    assert!(
+        got.starts_with("commit=refused reason=test-unproven tests=t_new"),
+        "{got}"
+    );
+    assert_eq!(staged(&p.worktree()), "src/lib.rs");
+    assert_eq!(head_of(&p), head);
+
+    let p = rust_project();
+    let head = head_of(&p);
+    write_tests(&p, &module_of(&[("t_changed", SAME)]));
+    let got = commit_in(&p, &["--replaced", "t_other=t_x", "--add", "src/lib.rs"]);
+    assert!(
+        got.starts_with("commit=refused reason=test-unreplaced tests=t_gone"),
+        "{got}"
+    );
+    assert_eq!(staged(&p.worktree()), "src/lib.rs");
+    assert_eq!(head_of(&p), head);
+}

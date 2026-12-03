@@ -980,18 +980,23 @@ pub(super) fn commit(
     card: Option<&str>,
     message: &[String],
     replaced: &[(String, String)],
+    add: &[String],
     out: &mut impl Write,
 ) -> io::Result<u8> {
-    use ferrule_core::run::commit;
+    use ferrule_core::run::commit::{self, CommitArgs};
     let here = std::env::current_dir()?;
     let config = super::config()?;
     let mut db = if card.is_some() { store()? } else { None };
+    let message = message.join("\n\n");
     let done = commit::commit(
         db.as_mut(),
         &here,
         &config.main_branch,
-        card,
-        &message.join("\n\n"),
+        CommitArgs {
+            card,
+            message: &message,
+            add,
+        },
         TestCheck {
             commands: &TestCommands::from_config(&config.test).unwrap_or_default(),
             replaced,
