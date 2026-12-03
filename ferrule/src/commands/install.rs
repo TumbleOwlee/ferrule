@@ -64,7 +64,7 @@ Output (nothing is written):
   install-check=drift count=<n> hint=run ferrule setup install, review the diff, commit
       Followed by one `drift path=<file> reason=<r>` line each. r is
       missing, stale (unedited, older), reason=edited (changed by hand, or
-      settings.json deny rules differ) or version (then pinned=<v> or
+      settings.json deny or allow rules differ) or version (then pinned=<v> or
       locked=<v>, and binary=<v>).
   install-check=refused reason=<r> detail=\"<error>\" hint=fix the file the detail names, then rerun
       The lock (reason=lock), settings file (reason=settings) or
