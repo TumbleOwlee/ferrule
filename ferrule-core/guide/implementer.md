@@ -63,7 +63,7 @@ A reviewer classifies every change; one that contradicts a scenario or a user de
 
 - Every move of your card is `ferrule board move {card} <state>`; every commit is `ferrule stage commit {card} -m <msg>` — raw `git commit` is refused here. Start: `inprogress`. Green: `inreview`, then the status below.
 
-- On green end turn on `status=inreview stage=s<n> delta=<n>`; commit only once resumed (with approval, or for a stage without a stop: `review=none` or a batch stage): `git add` your stage's files, `ferrule stage commit {card} -m <msg>`, then `status=committed stage=s<n> sha=<sha> delta=<n>`. Stage messages cheap, squashed later.
+- On green end turn on `status=inreview stage=s<n> delta=<n>`; commit only once resumed (with approval, or for a stage without a stop: `review=none` or a batch stage): `ferrule stage commit {card} -m <msg> --add <your stage's files>` (it stages and commits in one call), then `status=committed stage=s<n> sha=<sha> delta=<n>`. A separate `git add`, when needed, is its own call — never chained with `&&` or a `cd` into the `ferrule stage commit` call. Stage messages cheap, squashed later.
 
 - Resumed with a `review.md` path: fix exactly its findings for your stage, minors included, re-run the checks (`## Stage completion`), then the status above.
 - Resumed with the user's answer on a spec change (keep, revert, narrow for a split): apply exactly that, re-run the checks (`## Stage completion`), then the status above.
@@ -96,7 +96,8 @@ The workflow runs the formatter and your new tests at every stage, also clippy a
 - Plan wrong, incomplete, or unworkable. A plan bookkeeping gap — a stage's ID→test table or the plan's stage table missing or misnaming a test, ID or file the stage has — is no stop: log `note -- bookkeeping: <gap>` on the card and go on.
 - Stage needs something an unassigned stage was to produce.
 - Want a dependency not in the manifest.
-- `commit=refused reason=nothing-staged` on a clean worktree: the changes may already be committed outside ferrule. `status=blocked` with `head=<sha>` in the reason and a suggestion of `ferrule stage commit <card> --adopt <sha>`. `reason=merge`, `reason=unlogged` and `reason=no-merge-base` are `status=blocked` too; `reason=test-unproven` and `reason=test-unreplaced` are fixed per their hint, not a stop; any other `--adopt` refusal is fixed per its hint, not a stop. A refusal on a dirty worktree is not a stop: stage the changes and commit again.
+- `commit=refused reason=nothing-staged` on a clean worktree: the changes may already be committed outside ferrule. `status=blocked` with `head=<sha>` in the reason and a suggestion of `ferrule stage commit <card> --adopt <sha>`. `reason=merge`, `reason=unlogged` and `reason=no-merge-base` are `status=blocked` too; `reason=test-unproven` and `reason=test-unreplaced` are fixed per their hint, not a stop, as is `reason=add`; any other `--adopt` refusal is fixed per its hint, not a stop. A refusal on a dirty worktree is not a stop: commit again with `--add <paths>`.
+- Before a `status=blocked` reason states that anything is staged, check `git status`; state only what it shows.
 
 Leave uncommitted work where it is — never revert it: a re-plan starts from the worktree as you left it. Resumed with an answer, go on; a re-plan replaces you with a fresh implementer.
 

@@ -1805,3 +1805,49 @@ fn it_architect_guides_answer_a_pass_back() {
         says(name, &["## Pass-back", "fixed=<IDs|-> needs-user=<IDs|->"]);
     }
 }
+
+/// The implementer guide's `section`, for a seeded run.
+fn implementer_section(section: &str) -> String {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    ok(
+        root,
+        &[
+            "guide",
+            "implementer",
+            "--slug",
+            "demo",
+            "--section",
+            section,
+        ],
+    )
+}
+
+/// GW-R-127 — the implementer guide stages through `ferrule stage commit --add`.
+#[test]
+fn it_implementer_guide_stages_through_add() {
+    let text = implementer_section("Stage flow");
+    assert!(text.contains("-m <msg> --add"), "{text}");
+    assert!(!text.contains("`git add` your stage's files"), "{text}");
+}
+
+/// GW-R-128, S4 — the implementer guide never chains a `git add` with `&&` or a `cd` into the commit call.
+#[test]
+fn it_implementer_guide_forbids_chained_staging() {
+    let text = implementer_section("Stage flow");
+    assert!(text.contains("never chained with"), "{text}");
+    assert!(text.contains("`&&`"), "{text}");
+    assert!(text.contains("`cd`"), "{text}");
+}
+
+/// GW-R-129, S5 — the implementer guide checks `git status` before a blocked report states that anything is staged.
+#[test]
+fn it_implementer_guide_checks_git_status_before_blocked() {
+    let text = implementer_section("Ask or stop — never improvise");
+    let bullet = text
+        .lines()
+        .find(|l| l.contains("`git status`"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(bullet.contains("`status=blocked`"), "{bullet}");
+}
