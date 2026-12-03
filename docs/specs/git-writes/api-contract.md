@@ -10,8 +10,8 @@
 - `commit=refused reason=test-unreplaced tests=<a,b> hint=<fix>` — removed or rewritten tests no `--replaced` pair names (GW-R-070, GW-R-071).
 - `--replaced <old>=<new>` — repeatable, with `-m` or `--adopt`, conflicts with `--no-run`; any test name; `<t>=<t>` on a rewritten test needs a proof as a new test does (GW-R-071, GW-R-072, GW-R-076).
 - The `--no-run` note of the `ferrule stage commit` help names the new-test and removed-test checks as not applying (GW-E-016).
-- `--add <path>…` — the paths after it up to the next flag, the card before it; combines with `-m` and with `--no-run`, requires neither beyond what the command already requires; conflicts with `--adopt` (GW-R-123, GW-R-125)
-- `commit=refused reason=add path=<p> hint=<fix>` — `<p>` is the first `--add` path git cannot stage; nothing is staged; the hint says to check that `<p>` exists, is inside the worktree and is not ignored (GW-R-124)
+- `--add <path>…` — the paths after it up to the next flag, the card before it; combines with `-m` and with `--no-run`, requires neither beyond what the command already requires; conflicts with `--adopt` (GW-R-123, GW-R-125).
+- `commit=refused reason=add path=<p> hint=<fix>` — `<p>` is the first `--add` path git cannot stage; nothing is staged; the hint says to check that `<p>` exists, is inside the worktree and is not ignored (GW-R-124).
 
 ## ferrule stage commit --adopt
 
@@ -85,4 +85,4 @@
 
 ## ferrule setup install allow rules
 
-- `Bash(<cmd>)` and `Bash(<cmd> :*)` in `permissions.allow` for each command GW-R-118 names, in that order; the same shape as the deny rules (GW-R-118)
+- `Bash(<cmd>)` and `Bash(<cmd> :*)` in `permissions.allow` for each command GW-R-118 names, in that order; the same shape as the deny rules (GW-R-118).
