@@ -27,6 +27,8 @@ pub(super) struct Lock {
     pub(super) claude_md: bool,
     /// The `permissions.deny` rules ferrule added to the settings.
     pub(super) deny: Vec<String>,
+    /// The `permissions.allow` rules ferrule added to the settings.
+    pub(super) allow: Vec<String>,
     /// Generated path (or `<file>#ferrule` for a block) → hash.
     pub(super) files: BTreeMap<String, String>,
 }
@@ -48,6 +50,8 @@ impl Lock {
         let _ = writeln!(out, "claude_md = {}", self.claude_md);
         let deny: Vec<String> = self.deny.iter().map(|d| quote(d)).collect();
         let _ = writeln!(out, "deny = [{}]", deny.join(", "));
+        let allow: Vec<String> = self.allow.iter().map(|d| quote(d)).collect();
+        let _ = writeln!(out, "allow = [{}]", allow.join(", "));
         out.push_str("\n[files]\n");
         for (k, v) in &self.files {
             let _ = writeln!(out, "{} = {}", quote(k), quote(v));

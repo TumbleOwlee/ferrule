@@ -1,7 +1,7 @@
 //! ferrule's entries in `.claude/settings.json`: its hooks and its
-//! `permissions.deny` rules, merged into whatever else the file holds.
-//! Ferrule's hook entries are found by their command string; its deny rules
-//! by the list the lock recorded.
+//! `permissions.deny` and `permissions.allow` rules, merged into whatever else the file holds.
+//! Ferrule's hook entries are found by their command string; its deny and allow rules
+//! by the lists the lock recorded.
 
 use std::path::Path;
 
@@ -10,6 +10,14 @@ use serde_json::{Map, Value, json};
 use super::Error;
 
 pub const PATH: &str = ".claude/settings.json";
+
+/// The permission rules ferrule manages: the ones to deny and the ones to
+/// allow.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Rules {
+    pub deny: Vec<String>,
+    pub allow: Vec<String>,
+}
 
 const SHIM: &str = "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook";
 
@@ -84,9 +92,9 @@ fn our_hook(h: &Value) -> bool {
 }
 
 /// Drops ferrule's hooks, also from an entry shared with the user's own
-/// (the entry stays for theirs), and the `old` deny rules; empty
+/// (the entry stays for theirs), and the `old` deny and allow rules; empty
 /// containers ferrule leaves behind go too.
-fn strip(m: &mut Map<String, Value>, old: &[String]) {
+fn strip(m: &mut Map<String, Value>, old: &Rules) {
     if let Some(Value::Object(h)) = m.get_mut("hooks") {
         for (_, entries) in h.iter_mut() {
             if let Value::Array(a) = entries {
@@ -110,10 +118,12 @@ fn strip(m: &mut Map<String, Value>, old: &[String]) {
         m.remove("hooks");
     }
     if let Some(Value::Object(p)) = m.get_mut("permissions") {
-        if let Some(Value::Array(d)) = p.get_mut("deny") {
-            d.retain(|r| r.as_str().is_none_or(|r| !old.iter().any(|o| o == r)));
-            if d.is_empty() {
-                p.remove("deny");
+        for (key, olds) in [("deny", &old.deny), ("allow", &old.allow)] {
+            if let Some(Value::Array(d)) = p.get_mut(key) {
+                d.retain(|r| r.as_str().is_none_or(|r| !olds.iter().any(|o| o == r)));
+                if d.is_empty() {
+                    p.remove(key);
+                }
             }
         }
         if p.is_empty() {
@@ -123,8 +133,8 @@ fn strip(m: &mut Map<String, Value>, old: &[String]) {
 }
 
 /// Refuses a settings file install could not merge into, before anything
-/// else is written: not JSON, or `hooks` or `permissions.deny` of the
-/// wrong shape.
+/// else is written: not JSON, or `hooks` or `permissions.deny` or
+/// `permissions.allow` of the wrong shape.
 pub fn validate(root: &Path) -> Result<(), Error> {
     let mut m = load(root)?;
     let hooks = object(&mut m, "hooks")?;
@@ -132,28 +142,37 @@ pub fn validate(root: &Path) -> Result<(), Error> {
         array(hooks, event)?;
     }
     array(object(&mut m, "permissions")?, "deny")?;
+    array(object(&mut m, "permissions")?, "allow")?;
     Ok(())
 }
 
-/// Merges ferrule's entries in; `locked` holds the deny rules ferrule added
+/// Pushes each of `wanted` the list lacks; the ones pushed, the user's own
+/// being left alone.
+fn push_missing(rules: &mut Vec<Value>, wanted: &[String]) -> Vec<String> {
+    let mut added = Vec::new();
+    for r in wanted {
+        if !rules.iter().any(|v| v.as_str() == Some(r)) {
+            rules.push(Value::String(r.clone()));
+            added.push(r.clone());
+        }
+    }
+    added
+}
+
+/// Merges ferrule's entries in; `locked` holds the rules ferrule added
 /// before and becomes the ones it adds now: a rule the file already holds
 /// (the user's own) is left alone and not recorded. Whether the file changed.
-pub fn apply(root: &Path, deny: &[String], locked: &mut Vec<String>) -> Result<bool, Error> {
+pub fn apply(root: &Path, wanted: &Rules, locked: &mut Rules) -> Result<bool, Error> {
     let before = load(root)?;
     let mut m = before.clone();
     strip(&mut m, locked);
     for (event, entry) in hooks() {
         array(object(&mut m, "hooks")?, event)?.push(entry);
     }
-    let rules = array(object(&mut m, "permissions")?, "deny")?;
-    let mut added = Vec::new();
-    for r in deny {
-        if !rules.iter().any(|v| v.as_str() == Some(r)) {
-            rules.push(Value::String(r.clone()));
-            added.push(r.clone());
-        }
-    }
-    *locked = added;
+    let permissions = object(&mut m, "permissions")?;
+    let deny = push_missing(array(permissions, "deny")?, &wanted.deny);
+    let allow = push_missing(array(permissions, "allow")?, &wanted.allow);
+    *locked = Rules { deny, allow };
     let changed = m != before;
     if changed {
         save(root, &m)?;
@@ -161,9 +180,27 @@ pub fn apply(root: &Path, deny: &[String], locked: &mut Vec<String>) -> Result<b
     Ok(changed)
 }
 
-/// Every ferrule hook present once, every rule of `deny` present, and none
-/// of the `locked` rules ferrule added before that `deny` has dropped.
-pub fn in_step(root: &Path, deny: &[String], locked: &[String]) -> Result<bool, Error> {
+/// The strings of `permissions.<key>`.
+fn held<'a>(m: &'a Map<String, Value>, key: &str) -> Vec<&'a str> {
+    m.get("permissions")
+        .and_then(|p| p.get(key))
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
+
+/// Whether every `wanted` rule is held and no `locked` rule that `wanted`
+/// has dropped is.
+fn rules_in_step(have: &[&str], wanted: &[String], locked: &[String]) -> bool {
+    wanted.iter().all(|d| have.contains(&d.as_str()))
+        && !locked
+            .iter()
+            .any(|l| !wanted.contains(l) && have.contains(&l.as_str()))
+}
+
+/// Every ferrule hook present once, every wanted rule present, and none of
+/// the `locked` rules ferrule added before that `wanted` has dropped.
+pub fn in_step(root: &Path, wanted: &Rules, locked: &Rules) -> Result<bool, Error> {
     let m = load(root)?;
     let hooks_ok = hooks().iter().all(|(event, entry)| {
         m.get("hooks")
@@ -171,21 +208,13 @@ pub fn in_step(root: &Path, deny: &[String], locked: &[String]) -> Result<bool, 
             .and_then(Value::as_array)
             .is_some_and(|a| a.iter().filter(|e| ours(e)).eq(std::iter::once(entry)))
     });
-    let have: Vec<&str> = m
-        .get("permissions")
-        .and_then(|p| p.get("deny"))
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let all = deny.iter().all(|d| have.contains(&d.as_str()));
-    let stale = locked
-        .iter()
-        .any(|l| !deny.contains(l) && have.contains(&l.as_str()));
-    Ok(hooks_ok && all && !stale)
+    Ok(hooks_ok
+        && rules_in_step(&held(&m, "deny"), &wanted.deny, &locked.deny)
+        && rules_in_step(&held(&m, "allow"), &wanted.allow, &locked.allow))
 }
 
 /// Takes ferrule's entries out; whether the file changed.
-pub fn remove(root: &Path, locked: &[String]) -> Result<bool, Error> {
+pub fn remove(root: &Path, locked: &Rules) -> Result<bool, Error> {
     if !root.join(PATH).exists() {
         return Ok(false);
     }
@@ -212,7 +241,7 @@ mod tests {
         ]}]}});
         std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
         std::fs::write(dir.path().join(PATH), shared.to_string()).unwrap();
-        apply(dir.path(), &[], &mut Vec::new()).unwrap();
+        apply(dir.path(), &Rules::default(), &mut Rules::default()).unwrap();
         let text = std::fs::read_to_string(dir.path().join(PATH)).unwrap();
         assert_eq!(text.matches("session-start").count(), 1, "{text}");
         assert!(text.contains("echo mine"), "{text}");
@@ -223,6 +252,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join(".claude")).unwrap();
         std::fs::write(dir.path().join(PATH), r#"{"hooks": []}"#).unwrap();
+        assert!(validate(dir.path()).is_err());
+        std::fs::write(dir.path().join(PATH), r#"{"permissions": {"allow": "x"}}"#).unwrap();
         assert!(validate(dir.path()).is_err());
     }
 }

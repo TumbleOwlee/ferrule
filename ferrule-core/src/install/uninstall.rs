@@ -70,7 +70,13 @@ pub fn uninstall(root: &Path, purge: bool) -> Result<Removed, Error> {
             Err(_) => {}
         }
     }
-    if super::settings::remove(root, &lock.deny)? {
+    if super::settings::remove(
+        root,
+        &super::settings::Rules {
+            deny: lock.deny.clone(),
+            allow: lock.allow.clone(),
+        },
+    )? {
         out.removed.push(super::settings::PATH.to_owned());
     }
     if lock.claude_md {

@@ -499,3 +499,166 @@ fn it_install_writes_the_checker_agent() {
         assert!(agent.contains(want), "missing {want}\n{agent}");
     }
 }
+
+/// The `permissions.<kind>` array of the project's settings, as strings.
+fn rules(root: &Path, kind: &str) -> Vec<String> {
+    let v: serde_json::Value = serde_json::from_str(&read(root, ".claude/settings.json")).unwrap();
+    v["permissions"][kind]
+        .as_array()
+        .map(|a| a.iter().map(|s| s.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default()
+}
+
+/// The 14 allow rules, two per write command, in order.
+fn allow_literals() -> Vec<String> {
+    [
+        "ferrule stage commit",
+        "ferrule pr push",
+        "ferrule issue post",
+        "ferrule pr open",
+        "ferrule pr publish",
+        "ferrule board move",
+        "ferrule pr feedback reply",
+    ]
+    .iter()
+    .flat_map(|c| [format!("Bash({c})"), format!("Bash({c} :*)")])
+    .collect()
+}
+
+fn write_settings(root: &Path, json: &str) {
+    std::fs::create_dir_all(root.join(".claude")).unwrap();
+    std::fs::write(root.join(".claude/settings.json"), json).unwrap();
+}
+
+/// GW-R-118, GW-R-121 — a fresh install allows exactly the seven write
+/// commands in both rule shapes, none for `run cleanup` or `gate approve`,
+/// and `[guard] allow` leaves the allow rules unchanged.
+#[test]
+fn it_install_allows_the_ferrule_write_commands() {
+    let dir = repo();
+    let root = dir.path();
+    ferrule(root, &["install"]);
+    assert_eq!(rules(root, "allow"), allow_literals());
+    assert!(rules(root, "deny").contains(&"Bash(git push :*)".to_owned()));
+    for r in rules(root, "allow") {
+        assert!(!r.starts_with("Bash(ferrule run cleanup"), "{r}");
+        assert!(!r.starts_with("Bash(ferrule gate approve"), "{r}");
+    }
+    assert!(read(root, ".ferrule/ferrule.lock").contains("allow = ["));
+
+    let config = read(root, ".ferrule/ferrule.toml") + "\n[guard]\nallow = [\"git push\"]\n";
+    std::fs::write(root.join(".ferrule/ferrule.toml"), config).unwrap();
+    ferrule(root, &["install"]);
+    assert_eq!(rules(root, "allow"), allow_literals());
+}
+
+/// GW-R-119 — install on existing settings adds each missing allow rule,
+/// keeps the user's entries and does not record a rule the user held.
+#[test]
+fn it_install_adds_allow_rules_to_existing_settings() {
+    let dir = repo();
+    let root = dir.path();
+    write_settings(
+        root,
+        r#"{"permissions": {"deny": ["Bash(git push :*)"], "allow": ["Bash(ls)", "Bash(ferrule pr push)"]}}"#,
+    );
+    ferrule(root, &["install"]);
+    let allow = rules(root, "allow");
+    for r in allow_literals() {
+        assert!(allow.contains(&r), "{r}");
+    }
+    assert!(allow.contains(&"Bash(ls)".to_owned()));
+    assert_eq!(
+        allow
+            .iter()
+            .filter(|r| *r == "Bash(ferrule pr push)")
+            .count(),
+        1
+    );
+    assert!(!read(root, ".ferrule/ferrule.lock").contains("\"Bash(ferrule pr push)\""));
+    assert!(ferrule(root, &["setup", "check"]).starts_with("install-check=ok"));
+}
+
+/// GW-R-120 — a second install lists each allow rule once and writes nothing.
+#[test]
+fn it_install_twice_lists_allow_rules_once() {
+    let dir = repo();
+    let root = dir.path();
+    ferrule(root, &["install"]);
+    let again = ferrule(root, &["install"]);
+    let allow = rules(root, "allow");
+    for r in allow_literals() {
+        assert_eq!(allow.iter().filter(|a| **a == r).count(), 1, "{r}");
+    }
+    assert!(
+        again.lines().next().unwrap().contains(" written=0 "),
+        "{again}"
+    );
+}
+
+/// A missing allow rule is drift: `setup check` reports it as edited.
+#[test]
+fn it_setup_check_reports_a_missing_allow_rule() {
+    let dir = repo();
+    let root = dir.path();
+    ferrule(root, &["install"]);
+    let text = read(root, ".claude/settings.json")
+        .replace("\"Bash(ferrule stage commit :*)\"", "\"Bash(true)\"");
+    std::fs::write(root.join(".claude/settings.json"), text).unwrap();
+    let out = ferrule(root, &["setup", "check"]);
+    assert!(!out.starts_with("install-check=ok"), "{out}");
+    assert!(out.contains("reason=edited"), "{out}");
+}
+
+/// GW-R-122 — uninstall removes the allow rules install added, keeps the
+/// ones the file held before, and leaves no `permissions` key when none stay.
+#[test]
+fn it_uninstall_keeps_allow_rules_the_user_had() {
+    let dir = repo();
+    let root = dir.path();
+    write_settings(
+        root,
+        r#"{"permissions": {"allow": ["Bash(ferrule pr push)", "Bash(ls)"]}}"#,
+    );
+    ferrule(root, &["install"]);
+    ferrule(root, &["uninstall"]);
+    assert_eq!(
+        rules(root, "allow"),
+        ["Bash(ferrule pr push)", "Bash(ls)"].map(str::to_owned)
+    );
+
+    let fresh = repo();
+    let root = fresh.path();
+    ferrule(root, &["install"]);
+    ferrule(root, &["uninstall"]);
+    let settings = root.join(".claude/settings.json");
+    assert!(
+        !settings.exists() || !read(root, ".claude/settings.json").contains("permissions"),
+        "permissions key left"
+    );
+}
+
+/// A lock written by an older binary has no `allow` list; install adds the
+/// rules and records them.
+#[test]
+fn it_install_upgrades_a_lock_without_allow() {
+    let dir = repo();
+    let root = dir.path();
+    ferrule(root, &["install"]);
+    let lock: Vec<String> = read(root, ".ferrule/ferrule.lock")
+        .lines()
+        .filter(|l| !l.starts_with("allow = ["))
+        .map(str::to_owned)
+        .collect();
+    std::fs::write(root.join(".ferrule/ferrule.lock"), lock.join("\n") + "\n").unwrap();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&read(root, ".claude/settings.json")).unwrap();
+    v["permissions"].as_object_mut().unwrap().remove("allow");
+    write_settings(root, &v.to_string());
+
+    ferrule(root, &["install"]);
+    assert_eq!(rules(root, "allow"), allow_literals());
+    let lock = read(root, ".ferrule/ferrule.lock");
+    let line = lock.lines().find(|l| l.starts_with("allow = [")).unwrap();
+    assert!(line.contains("\"Bash(ferrule stage commit)\""), "{line}");
+}

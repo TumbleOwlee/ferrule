@@ -296,7 +296,18 @@ pub fn install(root: &Path, opts: &Options) -> Result<Report, Error> {
         apply(root, item, &mut lock, &mut report)?;
     }
     let config = config::Config::load(root).map_err(|e| Error::Config(e.to_string()))?;
-    if settings::apply(root, &deny_rules(&config.guard.allow), &mut lock.deny)? {
+    let wanted = settings::Rules {
+        deny: deny_rules(&config.guard.allow),
+        allow: allow_rules(),
+    };
+    let mut locked = settings::Rules {
+        deny: std::mem::take(&mut lock.deny),
+        allow: std::mem::take(&mut lock.allow),
+    };
+    let changed = settings::apply(root, &wanted, &mut locked);
+    lock.deny = locked.deny;
+    lock.allow = locked.allow;
+    if changed? {
         report.written.push(settings::PATH.to_owned());
     }
     ensure_claude_md(root, &mut lock, &mut report)?;
@@ -371,6 +382,28 @@ pub fn deny_rules(allow: &[String]) -> Vec<String> {
     out
 }
 
+/// The ferrule commands that replace a denied git or GitHub write and that
+/// `ferrule setup install` allows; `run cleanup` and `gate approve` are left out.
+pub const ALLOWED: &[&str] = &[
+    "ferrule stage commit",
+    "ferrule pr push",
+    "ferrule issue post",
+    "ferrule pr open",
+    "ferrule pr publish",
+    "ferrule board move",
+    "ferrule pr feedback reply",
+];
+
+/// The `permissions.allow` rules: an exact rule and one for the command
+/// followed by arguments, per command of [`ALLOWED`].
+#[must_use]
+pub fn allow_rules() -> Vec<String> {
+    ALLOWED
+        .iter()
+        .flat_map(|c| [format!("Bash({c})"), format!("Bash({c} :*)")])
+        .collect()
+}
+
 /// Whether `[guard] allow` re-opens the whole of `raw`, as the guard reads
 /// it: an entry's words must be a word prefix of the command. A longer
 /// entry (`git push --dry-run`) re-opens one form only, which a deny rule
@@ -435,7 +468,15 @@ pub fn check(root: &Path) -> Result<Vec<String>, Error> {
         Err(_) if !root.join(CONFIG).exists() => config::Config::default(),
         Err(e) => return Err(Error::Config(e.to_string())),
     };
-    if !settings::in_step(root, &deny_rules(&config.guard.allow), &lock.deny)? {
+    let wanted = settings::Rules {
+        deny: deny_rules(&config.guard.allow),
+        allow: allow_rules(),
+    };
+    let locked = settings::Rules {
+        deny: lock.deny.clone(),
+        allow: lock.allow.clone(),
+    };
+    if !settings::in_step(root, &wanted, &locked)? {
         drift.push(format!("path={} reason=edited", settings::PATH));
     }
     Ok(drift)
