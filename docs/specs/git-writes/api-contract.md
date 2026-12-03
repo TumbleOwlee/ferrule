@@ -10,6 +10,8 @@
 - `commit=refused reason=test-unreplaced tests=<a,b> hint=<fix>` — removed or rewritten tests no `--replaced` pair names (GW-R-070, GW-R-071).
 - `--replaced <old>=<new>` — repeatable, with `-m` or `--adopt`, conflicts with `--no-run`; any test name; `<t>=<t>` on a rewritten test needs a proof as a new test does (GW-R-071, GW-R-072, GW-R-076).
 - The `--no-run` note of the `ferrule stage commit` help names the new-test and removed-test checks as not applying (GW-E-016).
+- `--add <path>…` — the paths after it up to the next flag, the card before it; combines with `-m` and with `--no-run`, requires neither beyond what the command already requires; conflicts with `--adopt` (GW-R-123, GW-R-125)
+- `commit=refused reason=add path=<p> hint=<fix>` — `<p>` is the first `--add` path git cannot stage; nothing is staged; the hint says to check that `<p>` exists, is inside the worktree and is not ignored (GW-R-124)
 
 ## ferrule stage commit --adopt
 
@@ -80,3 +82,7 @@
 - `files-outside=<path>`, one per path outside the card's `files` list, logged only by `ferrule stage commit` after `commit=` (GW-R-077).
 - `test-checks=skipped reason=no-command|no-detection [prefixes=<a,b>]` on a stage card, one per stage commit, logged only by `ferrule stage commit` (GW-E-017, GW-E-044).
 - `pushed=<sha>` on the run card, logged only by `ferrule pr push` (GA-R-075, GW-R-066)
+
+## ferrule setup install allow rules
+
+- `Bash(<cmd>)` and `Bash(<cmd> :*)` in `permissions.allow` for each command GW-R-118 names, in that order; the same shape as the deny rules (GW-R-118)

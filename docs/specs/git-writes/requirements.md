@@ -16,6 +16,20 @@
 
 **GW-R-026** — The `--no-run` note of the `ferrule stage commit` help names the nothing-staged check as applying.
 
+**GW-R-123** — `ferrule stage commit` with paths to stage stages them before the nothing-staged check and the commit.
+
+**GW-R-124** — `ferrule stage commit` naming a path git cannot stage refuses with `reason=add path=<p>`, the first such path, and stages and commits nothing.
+
+**GW-R-125** — `ferrule stage commit --add` conflicts with `--adopt`.
+
+**GW-R-126** — `ferrule stage commit` refused with `reason=main`, `reason=rebasing`, `reason=card`, `reason=state` or `reason=branch` stages none of the `--add` paths.
+
+**GW-R-127** — The implementer guide directs staging through `ferrule stage commit`'s path-staging option.
+
+**GW-R-128** — The implementer guide states that a separate `git add` is never chained with `&&` or a `cd` into the `ferrule stage commit` call.
+
+**GW-R-129** — The implementer guide directs checking `git status` before a `status=blocked` report states that anything is staged.
+
 ## Adopted commit
 
 **GW-R-030** — `ferrule stage commit <card> --adopt <sha>` logs `commit=<sha>` on the card as a normal stage commit would, creating no commit and leaving the commit's message and history unchanged.
@@ -251,3 +265,15 @@
 **GW-R-094** — A full body written by a sync after publish reflects the run's state at that sync, as the draft body does before publish.
 
 **GW-R-095** — A PR body sync before `ferrule pr publish` has run writes the draft body.
+
+## Write permissions
+
+**GW-R-118** — `ferrule setup install` writes an allow rule into `.claude/settings.json` for each of `ferrule stage commit`, `ferrule pr push`, `ferrule issue post`, `ferrule pr open`, `ferrule pr publish`, `ferrule board move` and `ferrule pr feedback reply`, whatever `[guard] allow` re-opens.
+
+**GW-R-119** — `ferrule setup install` on an existing `.claude/settings.json` adds each missing allow rule and keeps every entry already present.
+
+**GW-R-120** — Running `ferrule setup install` twice leaves the allow rules listed once each.
+
+**GW-R-121** — `ferrule setup install` writes no allow rule for `ferrule run cleanup`, the replacement of `git worktree remove`, or `ferrule gate approve`, the replacement of `git worktree add`.
+
+**GW-R-122** — `ferrule setup uninstall` removes the allow rules `ferrule setup install` added and keeps an allow rule the file held before.
