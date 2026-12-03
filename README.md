@@ -91,7 +91,7 @@ Then, in Claude Code:
 | `.ferrule/lefthook.yml` | yes | The git hooks, when the project uses lefthook (an `extends` block is added to its config) |
 | `.claude/agents/fe-{author,architect,planner,implementer,reviewer}.md` | yes | Identity, status line, never-do rules, the first `ferrule guide` topic |
 | `.claude/skills/fe-{feature,request,review,bootstrap}/SKILL.md` | yes | The entry points |
-| `.claude/settings.json` | yes | The hooks and the `permissions.deny` backstop, merged into the file |
+| `.claude/settings.json` | yes | The hooks, the `permissions.deny` backstop and the `permissions.allow` rules for ferrule's write commands, merged into the file |
 | `AGENTS.md` | yes | A block between `<!-- ferrule:begin -->` and `<!-- ferrule:end -->` |
 | `CLAUDE.md` | yes | An `@AGENTS.md` line when it has none |
 | `docs/specs/README.md` | yes | The ID and numbering rules, when the file is missing |
@@ -157,6 +157,7 @@ Commands are grouped by what they act on. Most are run by the orchestrating agen
 | `ferrule stage stop <slug> s<n> [--threads n]` | Stop or auto-continue a clean stage, logged on its card |
 | `ferrule stage tier <slug> s<n> [--after-blocker]` | Decide a green stage's tier and review point, logged on its card |
 | `ferrule stage commit <card> -m <msg>` | Commit for a stage in review: never on the main branch, trailers stripped, `commit=` logged |
+| `ferrule stage commit <card> -m <msg> --add <path>…` | Stage the paths first, then commit; refused with `reason=add` when git cannot stage one |
 | `ferrule stage commit <card> --adopt <sha>` | Log HEAD, committed outside ferrule, as the stage's `commit=` after strict checks; no new commit |
 | `ferrule stage commit <card> -m <msg> --replaced <old>=<new>` | Name a removed or rewritten test's replacement (repeatable, also with `--adopt`); logged on the card |
 | `ferrule stage commit --no-run -m <msg>` | The same outside a run |
@@ -395,7 +396,7 @@ Ferrule installs two layers that keep an agent on the workflow.
 
 Some calls are refused only in some forms: `git update-ref` on branches, `gh api` when it writes (while a run's live check is open, a write to that run's `live-repo` runs; a `--hostname`, or any call that sets `GH_HOST` (a bare assignment included), is still refused), `gh run view` with `--log` or `--log-failed` (`ferrule ci failed` replaces those).
 
-`[guard] allow` in `ferrule.toml` re-opens a call in the guard and the deny rules alike, a raw `git rebase` included; it re-opens nothing in a worktree with a rebase in progress. An entry matches by whole words as a prefix of the command: `gh issue` re-opens every `gh issue …`, while `gh iss` re-opens nothing. An entry longer than the command (`git push --dry-run`) re-opens that form in the guard only, since a deny rule cannot express it. Each denied call gets an exact deny rule and one with arguments (`Bash(git merge)`, `Bash(git merge :*)`), so `git merge-base` stays open.
+`[guard] allow` in `ferrule.toml` re-opens a call in the guard and the deny rules alike, a raw `git rebase` included; it re-opens nothing in a worktree with a rebase in progress. An entry matches by whole words as a prefix of the command: `gh issue` re-opens every `gh issue …`, while `gh iss` re-opens nothing. An entry longer than the command (`git push --dry-run`) re-opens that form in the guard only, since a deny rule cannot express it. Each denied call gets an exact deny rule and one with arguments (`Bash(git merge)`, `Bash(git merge :*)`), so `git merge-base` stays open. Install also allows the seven ferrule write commands (`ferrule stage commit`, `ferrule pr push`, `ferrule issue post`, `ferrule pr open`, `ferrule pr publish`, `ferrule board move`, `ferrule pr feedback reply`) with the same two rule shapes, so they skip Claude Code's per-call classifier; `[guard] allow` does not change these rules, and `ferrule run cleanup` and `ferrule gate approve` get none.
 
 **What it is not: a sandbox.** It reads text and never runs it, so it cannot follow a program that builds a command at run time: a script written in an earlier call, code that assembles `git` and `push` from parts, a binary that calls git itself. A command it cannot read (`$'…'`, a variable where the program goes) it refuses rather than guess.
 

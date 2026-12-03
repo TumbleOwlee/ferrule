@@ -78,6 +78,8 @@
 
 **GW-E-045** — Lines of an enclosing test after a nested test's declaration belong to no test's body.
 
+**GW-E-046** — `ferrule stage commit --add` refused after staging (`reason=test-unproven`, `reason=test-unreplaced`, `reason=git`; see GW-R-069, GW-R-070) leaves the paths staged.
+
 ## Body checks
 
 **GW-E-024** — A code span or fenced block whose whole content is a bare stage id or a bare agent name is refused with `reason=stage-ref`.

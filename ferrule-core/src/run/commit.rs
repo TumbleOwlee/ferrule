@@ -12,6 +12,17 @@ use crate::run::gauntlet;
 use crate::run::testproof::{self, Skipped, TestChanges, TestCheck};
 use crate::store::Board;
 
+/// What `commit` is asked to commit.
+#[derive(Debug, Clone, Copy)]
+pub struct CommitArgs<'a> {
+    /// The stage card, none outside a run.
+    pub card: Option<&'a str>,
+    /// The commit message.
+    pub message: &'a str,
+    /// Paths to stage before the nothing-staged check.
+    pub add: &'a [String],
+}
+
 /// Why nothing was committed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommitRefused {
@@ -27,6 +38,8 @@ pub enum CommitRefused {
     Rebasing,
     /// `git commit` failed.
     Git,
+    /// `--add`: git cannot stage this path, the first such; nothing was staged.
+    Add { path: String },
     /// The index equals HEAD: HEAD's short sha, and whether the worktree holds changes.
     NothingStaged { head: String, dirty: bool },
     /// `--adopt`: the worktree holds changes.
@@ -76,6 +89,11 @@ impl CommitRefused {
             ),
             CommitRefused::Git => Refusal::new("commit", "git")
                 .hint("git commit failed; read the message git prints on stderr"),
+            CommitRefused::Add { path } => Refusal::new("commit", "add")
+                .field("path", path)
+                .hint(format!(
+                    "git cannot stage `{path}`: check that it exists, is inside the worktree and is not ignored"
+                )),
             CommitRefused::NothingStaged { head, dirty } => {
                 Refusal::new("commit", "nothing-staged")
                     .field("head", head)
@@ -149,11 +167,11 @@ pub fn commit(
     db: Option<&mut Board>,
     here: &Path,
     main: &str,
-    card: Option<&str>,
-    message: &str,
+    args: CommitArgs<'_>,
     tests: TestCheck<'_>,
     now: &str,
 ) -> rusqlite::Result<Result<Committed, CommitRefused>> {
+    let CommitArgs { card, message, add } = args;
     let branch = git::out(here, &["symbolic-ref", "--short", "-q", "HEAD"]);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
@@ -167,6 +185,9 @@ pub fn commit(
             Ok(pair) => on = Some(pair),
             Err(r) => return Ok(Err(r)),
         }
+    }
+    if let Err(r) = stage_paths(here, add) {
+        return Ok(Err(r));
     }
     if git::ok(here, &["diff", "--cached", "--quiet"]) && git::commit(here, "MERGE_HEAD").is_none()
     {
@@ -198,6 +219,24 @@ pub fn commit(
     let sha = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
     let logged = on.map(|(db, id)| log_commit(db, id, &sha, tests.replaced, &notes, now));
     Ok(Ok(Committed { sha, logged }))
+}
+
+/// Stages `add`: every path is dry-run first, so a path git cannot stage
+/// refuses before anything is staged. A later refusal leaves them staged.
+fn stage_paths(here: &Path, add: &[String]) -> Result<(), CommitRefused> {
+    for p in add {
+        if !git::ok(here, &["add", "--dry-run", "--", p]) {
+            return Err(CommitRefused::Add { path: p.clone() });
+        }
+    }
+    if let Some(first) = add.first() {
+        let mut args = vec!["add", "--"];
+        args.extend(add.iter().map(String::as_str));
+        git::run(here, &args).map_err(|_| CommitRefused::Add {
+            path: first.clone(),
+        })?;
+    }
+    Ok(())
 }
 
 /// What a commit notes on the card besides `commit=`.

@@ -1136,3 +1136,18 @@ fn it_every_board_opening_command_names_the_dev_copy_notice() {
 fn it_board_vocab_help_has_no_dev_copy_notice() {
     assert!(!help_of("board vocab").contains("ferrule=dev-copy"));
 }
+
+/// The `stage commit` help lists `--add`, its refusal and its conflict with `--adopt`.
+#[test]
+fn it_stage_commit_help_lists_add() {
+    let help = help_of("stage commit");
+    assert!(help.contains("--add"), "{help}");
+    assert!(
+        help.contains("commit=refused reason=add path=<p>"),
+        "{help}"
+    );
+    assert!(
+        help.contains("--adopt conflicts with -m, --no-run and --add."),
+        "{help}"
+    );
+}

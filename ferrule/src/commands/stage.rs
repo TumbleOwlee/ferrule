@@ -41,6 +41,10 @@ Refusals (checked in this order; each line ends in `hint=<fix>`):
   commit=refused reason=branch want=<b>
                                  The run's `branch` field is <b> and another
                                  branch is checked out; check out <b>
+  commit=refused reason=add path=<p>
+                                 --add: git cannot stage <p>, the first such;
+                                 check that it exists, is inside the worktree
+                                 and is not ignored; nothing is staged
   commit=refused reason=nothing-staged head=<sha>
                                  Nothing is staged: on a dirty worktree stage
                                  the changes with `git add`; on a clean one
@@ -77,7 +81,8 @@ as the stage's commit; no commit is created and history is unchanged:
   commit=refused reason=trailers
                                  The message carries attribution trailers;
                                  amend it if it is not pushed
---adopt conflicts with -m and --no-run.
+--adopt conflicts with -m, --no-run and --add.
+--add <path>... stages the paths before the nothing-staged check; it combines with --no-run.
 --replaced <old>=<new> names a removed or rewritten test's replacement
 (repeatable, also with --adopt; conflicts with --no-run).
 Notes logged on the card after `commit=`: `files-outside=<path>` per path
@@ -260,6 +265,9 @@ pub enum StageCommand {
         /// Name the replacement of a removed or rewritten test, `<old>=<new>`; repeatable.
         #[arg(long, value_name = "OLD=NEW", value_parser = parse_replaced, conflicts_with = "no_run")]
         replaced: Vec<(String, String)>,
+        /// Stage these paths first; the paths run up to the next flag.
+        #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "adopt")]
+        add: Vec<String>,
     },
     /// Run a test and record each failure it reports.
     ///
@@ -366,8 +374,9 @@ pub fn run(command: &StageCommand, out: &mut impl Write) -> io::Result<u8> {
             card,
             message,
             replaced,
+            add,
             ..
-        } => super::board::commit(card.as_deref(), message, replaced, out),
+        } => super::board::commit(card.as_deref(), message, replaced, add, out),
         StageCommand::Red {
             card,
             test,
