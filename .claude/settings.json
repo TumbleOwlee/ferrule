@@ -1,31 +1,4 @@
 {
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook shell"
-          },
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook attribution"
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook session-start"
-          }
-        ]
-      }
-    ]
-  },
   "permissions": {
     "deny": [
       "Bash(git commit)",
@@ -77,6 +50,49 @@
       "Edit(**/.claude/settings.local.json)",
       "Edit(**/.claude/agents/fe-*.md)",
       "Edit(**/.claude/skills/fe-*/SKILL.md)"
+    ],
+    "allow": [
+      "Bash(ferrule stage commit)",
+      "Bash(ferrule stage commit :*)",
+      "Bash(ferrule pr push)",
+      "Bash(ferrule pr push :*)",
+      "Bash(ferrule issue post)",
+      "Bash(ferrule issue post :*)",
+      "Bash(ferrule pr open)",
+      "Bash(ferrule pr open :*)",
+      "Bash(ferrule pr publish)",
+      "Bash(ferrule pr publish :*)",
+      "Bash(ferrule board move)",
+      "Bash(ferrule board move :*)",
+      "Bash(ferrule pr feedback reply)",
+      "Bash(ferrule pr feedback reply :*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook shell"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook attribution"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.ferrule/ferrule hook session-start"
+          }
+        ]
+      }
     ]
   }
 }
