@@ -324,9 +324,10 @@ pub fn rebase(
     }))
 }
 
-/// The run worktrees under `.ferrule/worktrees/` with a rebase in progress.
+/// The run worktrees under `.ferrule/worktrees/` with a rebase or a merge in
+/// progress, each with which.
 #[must_use]
-pub fn rebasing_worktrees(layout: &Layout) -> Vec<PathBuf> {
+pub fn underway_worktrees(layout: &Layout) -> Vec<(PathBuf, git::Underway)> {
     let Some(parent) = layout.worktree("x").parent().map(Path::to_path_buf) else {
         return Vec::new();
     };
@@ -336,7 +337,10 @@ pub fn rebasing_worktrees(layout: &Layout) -> Vec<PathBuf> {
     entries
         .filter_map(Result::ok)
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && git::rebase_in_progress(p))
+        .filter_map(|p| {
+            let u = git::underway(&p)?;
+            p.is_dir().then_some((p, u))
+        })
         .collect()
 }
 

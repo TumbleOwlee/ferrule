@@ -4126,6 +4126,23 @@ fn it_guard_lets_an_agent_finish_a_stopped_rebase() {
     assert!(!hook_allows(&p, "git rebase --continue"));
 }
 
+/// SG-R-029, SG-R-030 — during a merge only staging and `--abort` pass the guard, and only until it is aborted.
+#[test]
+fn it_guard_lets_through_only_staging_during_a_merge() {
+    let p = pushed_s1();
+    merge_conflicted(&p);
+    assert!(hook_allows(&p, "git add src/client.rs"));
+    assert!(hook_allows(&p, "git merge --abort"));
+    assert!(!hook_allows(&p, "git commit -m x"));
+    assert!(!hook_allows(&p, "git push"));
+    assert!(!hook_allows(&p, "git merge --continue"));
+    let wt = p.worktree();
+    let abort = git_status(&wt, &["merge", "--abort"]);
+    assert!(abort.status.success(), "{abort:?}");
+    assert!(hook_allows(&p, "git add src/client.rs"));
+    assert!(!hook_allows(&p, "git merge --abort"));
+}
+
 /// GW-R-057 — a rebase already in progress refuses another and logs nothing.
 #[test]
 fn it_rebase_refuses_while_a_rebase_is_in_progress() {

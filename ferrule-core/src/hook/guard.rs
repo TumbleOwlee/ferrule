@@ -187,8 +187,8 @@ pub struct Policy<'a> {
     pub live_repos: &'a [String],
     /// `[guard] allow`: raw commands re-opened.
     pub allow: &'a [String],
-    /// Run worktrees with a rebase in progress.
-    pub rebasing: &'a [PathBuf],
+    /// Run worktrees with a rebase or a merge in progress.
+    pub underway: &'a [(PathBuf, crate::git::Underway)],
 }
 
 /// The commands every session may not run raw: writes to the files only
@@ -287,6 +287,7 @@ fn guard_list(
             }
             continue;
         }
+        let progress = underway_check(name, args, cwd, policy);
         let reason = owned_redirect(c, cwd)
             .or_else(|| fed_shell(c, name, args))
             .or_else(|| owned_edit(c, name, args, cwd))
@@ -297,8 +298,17 @@ fn guard_list(
             .or_else(|| git_settings(c, name, args, cwd, policy, depth))
             .or_else(|| flood(c, name, args, cwd, policy.limits))
             .or_else(|| hidden(&c.words, name, args, policy))
-            .or_else(|| rebase_check(name, args, cwd, policy))
-            .or_else(|| replaced(name, args, policy))
+            .or_else(|| match &progress {
+                InProgress::Refuse(r) => Some(r.clone()),
+                _ => None,
+            })
+            .or_else(|| {
+                if matches!(progress, InProgress::Open) {
+                    None
+                } else {
+                    replaced(name, args, policy)
+                }
+            })
             .or_else(|| behind(name, args, cwd, policy))
             .or_else(|| interpreted(c, name, args, cwd, policy))
             .or_else(|| nested(name, args, cwd, policy, depth));
@@ -573,10 +583,13 @@ fn behind(name: &str, args: &[String], cwd: &Path, policy: Policy) -> Option<Str
 
 /// [`replaced`] for a program named `git`, `gh` or `git-<sub>`.
 fn replaced_as(name: &str, args: &[String], cwd: &Path, policy: Policy) -> Option<String> {
-    replaced_only(name, args, policy).or_else(|| rebase_as(name, args, cwd, policy))
+    replaced_only(name, args, policy).or_else(|| match underway_as(name, args, cwd, policy) {
+        InProgress::Refuse(r) => Some(r),
+        _ => None,
+    })
 }
 
-/// [`replaced_as`] without the rebase rules.
+/// [`replaced_as`] without the in-progress rules.
 fn replaced_only(name: &str, args: &[String], policy: Policy) -> Option<String> {
     match name {
         "git" | "gh" => replaced(name, args, policy),
@@ -1118,6 +1131,8 @@ const REBASE_REASON: &str = "A raw 'git rebase' is ferrule's to run in this proj
 
 const REBASING_REASON: &str = "A rebase is in progress in this worktree: only git add, git rm, git rebase --continue, git rebase --abort and read-only git run until it is continued or aborted. Resolve the conflicts, stage them, GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>.";
 
+const MERGING_REASON: &str = "A merge is in progress in this worktree: only git add, git rm, git merge --abort and read-only git run until it is concluded or aborted. Resolve the conflicts, stage them, then run the same ferrule run merge <slug> again; it concludes and records the merge.";
+
 /// Git subcommands that only read; with [`classify::readonly_git`] for the
 /// ones whose arguments decide.
 const REBASING_READS: &[&str] = &[
@@ -1200,19 +1215,22 @@ fn builtin_git(sub: &str) -> bool {
     BUILTIN_WRITES.contains(&sub) || REBASING_READS.contains(&sub)
 }
 
-/// [`rebase_check`] for a program named `git` or `git-<sub>`.
-fn rebase_as(name: &str, args: &[String], cwd: &Path, policy: Policy) -> Option<String> {
+/// [`underway_check`] for a program named `git` or `git-<sub>`.
+fn underway_as(name: &str, args: &[String], cwd: &Path, policy: Policy) -> InProgress {
     let sub = if name == "git" {
         None
     } else {
-        Some(name.strip_prefix("git-").filter(|s| !s.is_empty())?)
+        let Some(sub) = name.strip_prefix("git-").filter(|s| !s.is_empty()) else {
+            return InProgress::Pass;
+        };
+        Some(sub)
     };
     let full: Vec<String> = sub
         .map(str::to_owned)
         .into_iter()
         .chain(args.iter().cloned())
         .collect();
-    rebase_check("git", if sub.is_some() { &full } else { args }, cwd, policy)
+    underway_check("git", if sub.is_some() { &full } else { args }, cwd, policy)
 }
 
 /// The alias `sub` stands for, from `-c alias.<sub>=…` or the checkout's
@@ -1238,21 +1256,34 @@ fn alias_words(args: &[String], sub: &str, dir: &Path) -> Option<Vec<String>> {
         .filter(|w| !w.is_empty())
 }
 
-fn rebase_check(name: &str, args: &[String], cwd: &Path, policy: Policy) -> Option<String> {
-    rebase_depth(name, args, cwd, policy, 0)
+/// What a worktree with a rebase or a merge in progress makes of a command.
+enum InProgress {
+    /// The command is the way out of the stopped operation: the replaced
+    /// list does not apply to it.
+    Open,
+    /// The command is refused, with this reason.
+    Refuse(String),
+    /// Nothing to say: the other rules decide.
+    Pass,
 }
 
-fn rebase_depth(
+fn underway_check(name: &str, args: &[String], cwd: &Path, policy: Policy) -> InProgress {
+    underway_depth(name, args, cwd, policy, 0)
+}
+
+fn underway_depth(
     name: &str,
     args: &[String],
     cwd: &Path,
     policy: Policy,
     depth: usize,
-) -> Option<String> {
+) -> InProgress {
     if name != "git" {
-        return None;
+        return InProgress::Pass;
     }
-    let g = shell::git(args)?;
+    let Some(g) = shell::git(args) else {
+        return InProgress::Pass;
+    };
     let dir = g.dir.map_or_else(|| cwd.to_path_buf(), |d| resolve(cwd, d));
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let dir = real(&dir);
@@ -1266,28 +1297,47 @@ fn rebase_depth(
         }
         full.extend(words);
         full.extend(g.args.iter().cloned());
-        return rebase_depth(name, &full, cwd, policy, depth + 1);
+        return underway_depth(name, &full, cwd, policy, depth + 1);
     }
-    let rebasing = policy.rebasing.iter().any(|p| dir.starts_with(real(p)));
-    if g.sub == "rebase" {
-        if rebasing
-            && g.args
-                .first()
-                .is_some_and(|a| a == "--continue" || a == "--abort")
-        {
-            return None;
-        }
-        if rebasing {
-            return Some(REBASING_REASON.to_owned());
-        }
-        let allowed = has_prefix(name, args, policy.allow)
-            || verb_words(name, args).is_some_and(|w| word_prefix(&w, policy.allow));
-        return (!allowed).then(|| REBASE_REASON.to_owned());
-    }
+    let state = policy
+        .underway
+        .iter()
+        .find(|(p, _)| dir.starts_with(real(p)))
+        .map(|(_, u)| *u);
     let reads = REBASING_READS.contains(&g.sub)
         || (matches!(g.sub, "stash" | "worktree" | "branch" | "tag" | "config")
             && crate::hook::classify::readonly_git(g.sub, g.args));
-    (rebasing && !matches!(g.sub, "add" | "rm") && !reads).then(|| REBASING_REASON.to_owned())
+    let first = g.args.first().map(String::as_str);
+    match state {
+        Some(crate::git::Underway::Merge) => {
+            if g.sub == "merge" && first == Some("--abort") {
+                InProgress::Open
+            } else if matches!(g.sub, "add" | "rm") || reads {
+                InProgress::Pass
+            } else {
+                InProgress::Refuse(MERGING_REASON.to_owned())
+            }
+        }
+        Some(crate::git::Underway::Rebase) => {
+            if g.sub == "rebase" && matches!(first, Some("--continue" | "--abort")) {
+                InProgress::Open
+            } else if matches!(g.sub, "add" | "rm") || (g.sub != "rebase" && reads) {
+                InProgress::Pass
+            } else {
+                InProgress::Refuse(REBASING_REASON.to_owned())
+            }
+        }
+        None if g.sub == "rebase" => {
+            let allowed = has_prefix(name, args, policy.allow)
+                || verb_words(name, args).is_some_and(|w| word_prefix(&w, policy.allow));
+            if allowed {
+                InProgress::Pass
+            } else {
+                InProgress::Refuse(REBASE_REASON.to_owned())
+            }
+        }
+        None => InProgress::Pass,
+    }
 }
 
 /// The [`REPLACED`] entry whose words start `words`.
@@ -1469,7 +1519,7 @@ mod tests {
                 limits: ReadLimits::DEFAULT,
                 live_repos: &[],
                 allow: &[],
-                rebasing: &[],
+                underway: &[],
             },
         )
     }
@@ -1671,7 +1721,7 @@ mod tests {
                     limits: ReadLimits::DEFAULT,
                     live_repos: &[],
                     allow: &[],
-                    rebasing: &[],
+                    underway: &[],
                 },
             )
         };
@@ -1739,7 +1789,7 @@ mod tests {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &allow,
-            rebasing: &[],
+            underway: &[],
         };
         assert_eq!(
             shell(
@@ -1763,12 +1813,12 @@ mod tests {
         std::os::unix::fs::symlink(&wt, &link).unwrap();
         let other = root.path().join("other");
         std::fs::create_dir(&other).unwrap();
-        let rebasing = [wt.clone()];
+        let rebasing = [(wt.clone(), crate::git::Underway::Rebase)];
         let policy = Policy {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &[],
-            rebasing: &rebasing,
+            underway: &rebasing,
         };
         let at = |cmd: &str, cwd: &Path| shell(cmd, cwd, policy);
         for cwd in [&wt, &sub, &link] {
@@ -1804,7 +1854,7 @@ mod tests {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &allow,
-            rebasing: &rebasing,
+            underway: &rebasing,
         };
         for cmd in ["git rebase --skip", "git commit -m x"] {
             let r = shell(cmd, &wt, opened).unwrap_or_else(|| panic!("{cmd} allowed"));
@@ -1813,6 +1863,37 @@ mod tests {
         let r = at(&format!("git -C {} commit -m x", wt.display()), &other);
         assert!(r.is_some_and(|r| r.contains("rebase is in progress")));
         assert_eq!(at("git add f", &other), None);
+    }
+
+    /// SG-R-029, SG-R-030 — in a worktree with a merge in progress only
+    /// staging, `--abort` and read-only git run.
+    #[test]
+    fn ut_a_merging_worktree_opens_staging_and_abort() {
+        let root = tempfile::tempdir().unwrap();
+        let wt = root.path().join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        let merging = [(wt.clone(), crate::git::Underway::Merge)];
+        let policy = Policy {
+            limits: ReadLimits::DEFAULT,
+            live_repos: &[],
+            allow: &[],
+            underway: &merging,
+        };
+        for cmd in ["git add a", "git rm a", "git merge --abort", "git status"] {
+            assert_eq!(shell(cmd, &wt, policy), None, "{cmd}");
+        }
+        for cmd in [
+            "git commit -m x",
+            "git push",
+            "git merge --continue",
+            "git merge origin/main",
+            "git rebase --continue",
+        ] {
+            let r = shell(cmd, &wt, policy).unwrap_or_else(|| panic!("{cmd} allowed"));
+            assert_eq!(r, MERGING_REASON, "{cmd}");
+        }
+        assert!(MERGING_REASON.contains("git merge --abort"));
+        assert!(MERGING_REASON.contains("ferrule run merge"));
     }
 
     /// SG-R-007, SG-R-008 — plumbing writes, wrappers, interpreter code and
@@ -1824,12 +1905,12 @@ mod tests {
         std::fs::create_dir_all(&wt).unwrap();
         let other = root.path().join("other");
         std::fs::create_dir(&other).unwrap();
-        let rebasing = [wt.clone()];
+        let rebasing = [(wt.clone(), crate::git::Underway::Rebase)];
         let policy = Policy {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &[],
-            rebasing: &rebasing,
+            underway: &rebasing,
         };
         for cmd in [
             "git update-index --refresh",
@@ -1875,12 +1956,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let wt = root.path().join("wt");
         std::fs::create_dir_all(&wt).unwrap();
-        let rebasing = [wt.clone()];
+        let rebasing = [(wt.clone(), crate::git::Underway::Rebase)];
         let policy = Policy {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &[],
-            rebasing: &rebasing,
+            underway: &rebasing,
         };
         let other = root.path();
         let guard = |c: &str| shell(c, other, policy);
@@ -1896,12 +1977,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let wt = root.path().join("wt");
         std::fs::create_dir_all(&wt).unwrap();
-        let rebasing = [wt.clone()];
+        let rebasing = [(wt.clone(), crate::git::Underway::Rebase)];
         let policy = Policy {
             limits: ReadLimits::DEFAULT,
             live_repos: &[],
             allow: &[],
-            rebasing: &rebasing,
+            underway: &rebasing,
         };
         for cmd in [
             "rtk git add f",
@@ -1924,7 +2005,7 @@ mod tests {
                 limits: ReadLimits::DEFAULT,
                 live_repos: &repos,
                 allow: &[],
-                rebasing: &[],
+                underway: &[],
             },
         )
     }
