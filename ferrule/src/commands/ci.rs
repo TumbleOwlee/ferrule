@@ -27,7 +27,7 @@ review point's base touches, at push with --stage to `-p <crate>` for each
 crate the stage's diff touches, and is dropped when `stack` is not rust.
 --stage s<n> also runs the tests the stage's diff adds or rewrites, all of
 one test command's tests in one call when its `run` holds a repeat group or
-join, else one call per test (`stack = \"rust\"` only); for a stage that
+join, else one call per test, whatever the stack; for a stage that
 commits before any review (batched or skipped) also the review-level steps,
 when its diff touches a crate (`stack = \"rust\"` only).
 Output (the steps' own output goes to .ferrule/runs/<slug>/gauntlet.log):
