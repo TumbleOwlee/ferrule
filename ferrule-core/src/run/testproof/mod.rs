@@ -869,4 +869,39 @@ mod tests {
             "test command `vt:`: escape must be `regex`, got `glob`"
         );
     }
+
+    /// Both escaping settings, the failure pattern `^FAIL {test}$` over a joined `run`.
+    fn pattern_commands() -> [TestCommands; 2] {
+        let run = ["sh", "-c", "true", "sh", "{test,}"];
+        let plain = cfg(None, &run, Some("^FAIL {test}$"));
+        let escaped = TestCommandConfig {
+            escape: Some("regex".into()),
+            ..plain.clone()
+        };
+        [cmds(vec![plain]), cmds(vec![escaped])]
+    }
+
+    /// GW-R-107 — a bracketed name in the failure pattern matches itself, not a character class.
+    #[test]
+    fn ut_judge_matches_a_bracketed_name_literally() {
+        for c in pattern_commands() {
+            let ok = gauntlet::StepResult::Ok;
+            assert!(judged(&c, "test_x[a-b]", ok, "FAIL test_x[a-b]"));
+            assert!(!judged(&c, "test_x[a-b]", ok, "FAIL test_xa"));
+        }
+    }
+
+    /// GA-R-186 — a failed call names the bracketed test its output holds, not both.
+    #[test]
+    fn ut_failures_name_a_bracketed_name_alone() {
+        for c in pattern_commands() {
+            let command = c.iter().next().unwrap();
+            let got = command.failures(
+                &["test_x[a-b]", "test_xa"],
+                gauntlet::StepResult::Failed,
+                "FAIL test_x[a-b]\n",
+            );
+            assert_eq!(got, vec![0]);
+        }
+    }
 }

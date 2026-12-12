@@ -1247,6 +1247,25 @@ fn it_gauntlet_stage_checks_escape_the_names_of_a_batch() {
     assert!(!out.contains("formats"), "{out}");
 }
 
+/// GA-R-186, S4 — a failing name holding regex characters is matched literally, with or without escaping.
+#[test]
+fn it_gauntlet_stage_checks_match_a_failing_name_literally() {
+    let s = crate_scratch("");
+    for extra in ["", "escape = \"regex\"\n"] {
+        write_vt_tests(&s, &["test_x[a-b]", "test_y"]);
+        with_test_table(
+            &s,
+            "",
+            &vt_command("echo 'FAIL test_x[a-b]'; exit 1", extra),
+        );
+        let (out, _) = stage_checks(&s);
+        assert!(
+            out.starts_with("gauntlet=fail step=test:test_x[a-b] "),
+            "{out}"
+        );
+    }
+}
+
 /// GA-R-186, GA-R-188, S2 — a failing batched call reports the tests its failure pattern names, as one `step=` value.
 #[test]
 fn it_gauntlet_stage_checks_name_the_failing_tests_of_a_batch() {
