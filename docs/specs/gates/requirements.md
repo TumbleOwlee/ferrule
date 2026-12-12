@@ -284,7 +284,7 @@
 
 **GA-R-185** — A stage-check call that exits zero passes, even when its output matches its command's failure pattern, the regular expression of the command's `failed` key.
 
-**GA-R-186** — A stage-check call with a failure pattern that exits non-zero reports as failed each test whose pattern, `{test}` replaced by the test's name without its prefix, matches a line of the call's output.
+**GA-R-186** — A stage-check call with a failure pattern that exits non-zero reports as failed each test whose pattern, `{test}` replaced by the test's name without its prefix, escaped so it matches literally whatever the command's escaping setting, matches a line of the call's output.
 
 **GA-R-187** — A stage-check call that fails with no test attributed reports every test of that call as failed.
 

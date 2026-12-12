@@ -4,7 +4,38 @@
 //! starts with `{`, ends with `}` and holds `{test}` between those braces is a
 //! repeat group, its whitespace-separated words expanded once per name;
 //! `{test<sep>}` (`<sep>` the non-empty text up to the next `}`) is a join of
-//! all names by `<sep>`; anything else is literal text.
+//! all names by `<sep>`; anything else is literal text. Names enter through
+//! `Escape`, which never touches the template's own text.
+
+use std::borrow::Cow;
+
+/// How a test name enters `run`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Escape {
+    /// The name as given.
+    #[default]
+    AsGiven,
+    /// Each regex metacharacter backslash-escaped; a `/` stays.
+    Regex,
+}
+
+impl Escape {
+    /// The name as it enters `run`.
+    pub(crate) fn apply(self, name: &str) -> Cow<'_, str> {
+        const META: &str = "\\^$.|?*+()[]{}";
+        if self == Escape::AsGiven || !name.contains(|c| META.contains(c)) {
+            return Cow::Borrowed(name);
+        }
+        let mut out = String::with_capacity(name.len() + 4);
+        for c in name.chars() {
+            if META.contains(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        Cow::Owned(out)
+    }
+}
 
 /// A test command's `run`, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,5 +283,19 @@ mod tests {
     fn ut_join_of_one_name() {
         let t = parse(&["npx", "vitest", "run", "-t", "{test|}"]);
         assert_eq!(t.argv(&["A"]), run(&["npx", "vitest", "run", "-t", "A"]));
+    }
+
+    /// GW-R-132 — each of the 14 regex metacharacters gets a backslash, nothing else changes.
+    #[test]
+    fn ut_escape_regex_backslashes_each_metacharacter() {
+        let name = "a\\^$.|?*+()[]{}b";
+        assert_eq!(Escape::Regex.apply(name), r"a\\\^\$\.\|\?\*\+\(\)\[\]\{\}b");
+        assert_eq!(Escape::AsGiven.apply(name), name);
+    }
+
+    /// GW-E-055 — a `/` stays unescaped, so go's `-run` reads it as a subtest separator.
+    #[test]
+    fn ut_escape_regex_leaves_a_slash() {
+        assert_eq!(Escape::Regex.apply("TestX/sub.case"), r"TestX/sub\.case");
     }
 }

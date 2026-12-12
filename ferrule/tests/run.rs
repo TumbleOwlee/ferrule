@@ -1180,6 +1180,25 @@ fn script_command(timeout: &str, script: &str, failed: Option<&str>) -> String {
     )
 }
 
+/// A `[test]` table of one unprefixed command over `**/*.vt.test`: it runs `script` with the joined names as `$1`.
+fn vt_command(script: &str, extra: &str) -> String {
+    let script = script.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "[test]\ntimeout = \"30m\"\n\n[[test.command]]\nrun = [\"sh\", \"-c\", \"{script}\", \"sh\", \"{{test|}}\"]\nfailed = '^FAIL {{test}}$'\nfiles = [\"**/*.vt.test\"]\ndeclare = '^test \"(?P<name>[^\"]+)\"'\n{extra}"
+    )
+}
+
+/// Writes `x.vt.test` into the scratch, one `test "<name>"` line per name.
+fn write_vt_tests(s: &Scratch, names: &[&str]) {
+    let mut body = String::new();
+    for n in names {
+        body.push_str("test \"");
+        body.push_str(n);
+        body.push_str("\"\n");
+    }
+    std::fs::write(s.wt.join("x.vt.test"), body).unwrap();
+}
+
 /// GA-R-176, GA-R-185, GA-E-046, S1 — a batching command runs all the stage's tests in one call, and a call that exits zero passes even when its output matches the failure pattern.
 #[test]
 fn it_gauntlet_stage_checks_run_a_batching_command_once() {
@@ -1206,6 +1225,45 @@ fn it_gauntlet_stage_checks_run_a_batching_command_once() {
     );
     let (out, _) = stage_checks(&s);
     assert!(out.starts_with("gauntlet=pass"), "{out}");
+}
+
+/// GW-R-132, GW-R-133, S1 — a batch of names holding metacharacters reaches the command escaped and is reported by its full names.
+#[test]
+fn it_gauntlet_stage_checks_escape_the_names_of_a_batch() {
+    let s = crate_scratch("");
+    write_vt_tests(&s, &["formats (rounded)", "a|b"]);
+    let pass = "printf 'arg=%s\\n' \"$1\"; exit 0";
+    with_test_table(&s, "", &vt_command(pass, "escape = \"regex\"\n"));
+    let (out, log) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=pass"), "{out}");
+    assert!(
+        log.lines().any(|l| l == r"arg=a\|b|formats \(rounded\)"),
+        "{log}"
+    );
+    let fail = "echo 'FAIL a|b'; exit 1";
+    with_test_table(&s, "", &vt_command(fail, "escape = \"regex\"\n"));
+    let (out, _) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=fail step=test:a|b "), "{out}");
+    assert!(!out.contains("formats"), "{out}");
+}
+
+/// GA-R-186, S4 — a failing name holding regex characters is matched literally, with or without escaping.
+#[test]
+fn it_gauntlet_stage_checks_match_a_failing_name_literally() {
+    let s = crate_scratch("");
+    for extra in ["", "escape = \"regex\"\n"] {
+        write_vt_tests(&s, &["test_x[a-b]", "test_y"]);
+        with_test_table(
+            &s,
+            "",
+            &vt_command("echo 'FAIL test_x[a-b]'; exit 1", extra),
+        );
+        let (out, _) = stage_checks(&s);
+        assert!(
+            out.starts_with("gauntlet=fail step=test:test_x[a-b] "),
+            "{out}"
+        );
+    }
 }
 
 /// GA-R-186, GA-R-188, S2 — a failing batched call reports the tests its failure pattern names, as one `step=` value.
@@ -2412,6 +2470,23 @@ fn it_test_command_without_placeholder_exits_4() {
     assert!(err.starts_with("ferrule: ferrule.toml: "), "{err}");
     assert!(
         err.contains("test command needs a {test} argument"),
+        "{err}"
+    );
+    assert!(out.stdout.is_empty());
+}
+
+/// GW-E-054, S5 — a test command with an unknown escape is refused when
+/// `ferrule.toml` loads: exit 4, nothing on stdout.
+#[test]
+fn it_test_command_with_unknown_escape_exits_4() {
+    let s = Scratch::new(1);
+    s.config("[[test.command]]\nprefix = \"vt:\"\nrun = [\"x\", \"{test}\"]\nescape = \"glob\"\n");
+    let out = s.run(&["run", "status", "ss"]).output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.starts_with("ferrule: ferrule.toml: "), "{err}");
+    assert!(
+        err.contains("test command `vt:`: escape must be `regex`, got `glob`"),
         "{err}"
     );
     assert!(out.stdout.is_empty());

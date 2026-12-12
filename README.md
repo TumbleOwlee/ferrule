@@ -347,6 +347,7 @@ timeout = "30m"              # bounds each stage red run and each stage-check ca
 prefix = "cargo:"            # optional with one command
 run = ["cargo", "test", "--workspace", "--", "{test}", "--include-ignored"]   # {test} (the name without the prefix) is required, or a repeat group "{-t {test}}" (-t A -t B) or a join {test|} (A|B)
 failed = '^test (?:\S+::)?{test} \.\.\. FAILED$'   # optional: a line of output matching it is the failure; unset: a non-zero exit is
+# escape = "regex" backslash-escapes the regex metacharacters of every test name in run, for runners whose filter is a regex (vitest/jest -t, go -run; a / stays a subtest separator); unset, names pass as given (cargo, pytest -k).
 # A run with a repeat group or join takes a stage's tests in one call; a plain {test} beside one is refused.
 files = ["**/*.rs"]          # with declare: where stage commit looks for new, removed and rewritten tests
 declare = '^\s*fn (?P<name>(?:ut|it)_\w+)\('   # a test's declaration; the name group is its name

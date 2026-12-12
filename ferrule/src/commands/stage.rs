@@ -103,10 +103,12 @@ const RED_AFTER_LONG_HELP: &str = "\
 Runs the tests matching <test> in the current directory with the
 `[[test.command]]` of ferrule.toml whose prefix <test> starts with, <test>
 without the prefix in place of `{test}`, or as the one name of its repeat
-groups and joins. Logs `test-red test=<test>` when the run failed it (the
-command's `failed` pattern matched, or without one it exited non-zero);
-with --mutation <text> the line also carries `mutation=<text>`, the proof
-that the test fails when the code under it is broken.
+groups and joins. With `escape = \"regex\"` the name's regex metacharacters
+are backslash-escaped first; output names the test as given. Logs
+`test-red test=<test>` when the run failed it (the command's `failed`
+pattern matched, or without one it exited non-zero); with --mutation <text>
+the line also carries `mutation=<text>`, the proof that the test fails when
+the code under it is broken.
 Output:
   red=recorded tests=<test>        One `test-red` logged for the named test
 Refusals (each line ends in `hint=<fix>`):

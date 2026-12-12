@@ -754,6 +754,7 @@ mod tests {
             prefix: prefix.map(str::to_owned),
             run: run.iter().map(|&a| a.to_owned()).collect(),
             failed: failed.map(str::to_owned),
+            escape: None,
             files: Vec::new(),
             declare: None,
         };
