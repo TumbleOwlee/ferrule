@@ -25,10 +25,11 @@ with no `at` runs only at full. `{crates}` in a step's `cmd` expands to
 `--workspace`, at review to `-p <crate>` for each crate the diff since the
 review point's base touches, at push with --stage to `-p <crate>` for each
 crate the stage's diff touches, and is dropped when `stack` is not rust.
---stage s<n> also runs the tests the stage's diff adds or rewrites (`stack =
-\"rust\"` only); for a stage that commits before any review (batched or
-skipped) also the review-level steps, when its diff touches a crate
-(`stack = \"rust\"` only).
+--stage s<n> also runs the tests the stage's diff adds or rewrites, all of
+one test command's tests in one call when its `run` holds a repeat group or
+join, else one call per test, whatever the stack; for a stage that
+commits before any review (batched or skipped) also the review-level steps,
+when its diff touches a crate (`stack = \"rust\"` only).
 Output (the steps' own output goes to .ferrule/runs/<slug>/gauntlet.log):
   gauntlet=pass cov=<pct> sha=<sha> [cached] [dirty]
       Every step passed; `cov` is the line coverage of the step marked
@@ -43,6 +44,9 @@ Failures:
       The step exited non-zero; read the log, fix, rerun.
   gauntlet=fail step=<name> sha=<sha> reason=timeout log=<path>
       The step ran past its timeout and was killed.
+  gauntlet=fail step=test:<name>[,test:<name>...] sha=<sha> [reason=timeout] log=<path>
+      A stage-check call failed: the tests its failure pattern names, or
+      every test of the call when it names none or timed out.
 Refusals (nothing ran):
   gauntlet=refused reason=card hint=check the slug with `ferrule board list`
       There is no board yet, so no run; nothing is created.

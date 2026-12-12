@@ -42,7 +42,13 @@
 
 **GA-E-020** — A stage change that breaks only a dependent crate's tests is caught at the review point or gate 3, not at the stage's checks.
 
-**GA-E-040** — A test the stage checks run that exceeds the test command's timeout ends the checks with `gauntlet=fail step=test:<name> reason=timeout`.
+**GA-E-040** — A call the stage checks run that exceeds the test command's timeout ends the checks with `gauntlet=fail step=test:<name>[,test:<name>…] reason=timeout`, naming every test of that call.
+
+**GA-E-046** — A batched test whose name the runner's filter matches no test of passes the stage checks when the call exits zero.
+
+**GA-E-047** — A failing test whose name holds a comma reads ambiguously in the fail line's `step=` value, which joins names by commas.
+
+**GA-E-048** — A batched call whose command line exceeds the system's argument-length limit fails the stage checks naming every test of that call; the checks never split it.
 
 ## Review rules
 

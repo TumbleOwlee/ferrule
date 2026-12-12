@@ -341,12 +341,13 @@ cmd = ["cargo", "llvm-cov", "--workspace", "--fail-under-lines", "80"]
 coverage = "llvm-cov"        # how the pass's cov= is read from the output
 
 [test]
-timeout = "30m"              # bounds each stage red run and each stage-check test, for every command
+timeout = "30m"              # bounds each stage red run and each stage-check call, for every command
 
 [[test.command]]             # one per stack; with several, each needs a prefix and test names start with it (cargo:my_test)
 prefix = "cargo:"            # optional with one command
-run = ["cargo", "test", "--workspace", "--", "{test}", "--include-ignored"]   # {test} (the name without the prefix) is required
+run = ["cargo", "test", "--workspace", "--", "{test}", "--include-ignored"]   # {test} (the name without the prefix) is required, or a repeat group "{-t {test}}" (-t A -t B) or a join {test|} (A|B)
 failed = '^test (?:\S+::)?{test} \.\.\. FAILED$'   # optional: a line of output matching it is the failure; unset: a non-zero exit is
+# A run with a repeat group or join takes a stage's tests in one call; a plain {test} beside one is refused.
 files = ["**/*.rs"]          # with declare: where stage commit looks for new, removed and rewritten tests
 declare = '^\s*fn (?P<name>(?:ut|it)_\w+)\('   # a test's declaration; the name group is its name
 # The old form `[test] command = ["cargo", "test", ..., "{test}"]` still loads as one unprefixed command with no failed, files or declare.

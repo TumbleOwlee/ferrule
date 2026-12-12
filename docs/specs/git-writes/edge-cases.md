@@ -14,7 +14,7 @@
 
 **GW-E-029** — On any project with no configured test command, `ferrule stage red` and `ferrule stage pins` refuse with `reason=no-command`.
 
-**GW-E-031** — A `ferrule.toml` in which any test command has no argument containing `{test}` is refused when it loads.
+**GW-E-031** — A `ferrule.toml` in which any test command has no argument containing `{test}` or a join is refused when it loads.
 
 **GW-E-034** — A test command that declares no failure pattern and exits zero gets `red=refused reason=no-failure` from `ferrule stage red`.
 
@@ -29,6 +29,18 @@
 **GW-E-043** — A `ferrule.toml` in which a test command declares test files without a declaration pattern, or a pattern without files, is refused when it loads.
 
 **GW-E-044** — With no configured test command, `ferrule stage commit` applies neither the new-test check nor the removed-test check and logs a note on the card.
+
+**GW-E-047** — A `run` argument other than `{test}` itself that starts with `{`, ends with `}` and holds `{test}` between those braces is read as a repeat group, including one written before repeat groups existed.
+
+**GW-E-048** — A join passes test names as given, unescaped, so a name holding the runner's filter syntax, such as a regex character, changes the filter for every name in that call.
+
+**GW-E-049** — A repeat group cannot hold an argument containing whitespace: the text between its braces always splits there.
+
+**GW-E-050** — A `run` argument holding `{test` followed by other text up to a `}`, such as `{test_name}`, is read as a join, including one written before joins existed.
+
+**GW-E-051** — A `ferrule.toml` in which a test command's `run` holds `{test}` outside a repeat group anywhere beside a repeat group or join, in the same argument or another, is refused when it loads.
+
+**GW-E-052** — A join inside a repeat group's word expands to all names joined in every repetition of the group.
 
 ## Known gaps
 
