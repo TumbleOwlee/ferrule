@@ -20,6 +20,14 @@
 
 **SG-R-008** — Outside a run's worktree with a rebase in progress, the session guard refuses a raw `git rebase`, `--continue` and `--abort` included, with a hint naming the rebase command.
 
+## Merge in progress
+
+**SG-R-029** — While a merge is in progress in a run's worktree, the session guard lets through `git add`, `git rm` and `git merge --abort` in that worktree.
+
+**SG-R-030** — While a merge is in progress in a run's worktree, the session guard refuses every other git write in that worktree, `git push` included, with a hint naming what still runs and the merge command.
+
+**SG-R-031** — Outside a run's worktree with a merge in progress, the session guard's refusal of a raw `git merge` names the merge command as the way to merge the base into a run's branch.
+
 ## Commands through rtk
 
 **SG-R-009** — The read-only guard gives `rtk <program> <args>` the verdict it gives `<program> <args>` when `<program>` is `git`, `cargo`, `grep`, `rg`, `find`, `ls`, `tree`, `wc` or `diff`, so SG-R-001 to SG-R-005, SG-E-001 and SG-E-002 hold through `rtk`, except where SG-R-017 refuses.

@@ -5,6 +5,7 @@
 - `commit=refused reason=nothing-staged head=<sha> hint=<fix>`
 - `commit=refused reason=git hint=<fix>` — the underlying commit failed with changes staged, a refusing hook for example; nothing staged is no longer among its causes.
 - `commit=refused reason=rebasing hint=<fix>` — a rebase is in progress in the run's worktree, with and without `--adopt` (GW-R-048).
+- `commit=refused reason=merging hint=<fix>` — a merge is in progress in the run's worktree, with and without `--adopt` (GW-R-146).
 - The `ferrule stage commit` help lists the `--adopt` refusals of `## ferrule stage commit --adopt`.
 - `commit=refused reason=test-unproven tests=<a,b> hint=<fix>` — new tests, each named with its prefix, with no recorded failure, mutation proof or pins-existing mark on the card, with and without `--adopt` (GW-R-069, GW-R-108).
 - `commit=refused reason=test-unreplaced tests=<a,b> hint=<fix>` — removed or rewritten tests no `--replaced` pair names (GW-R-070, GW-R-071).
@@ -57,7 +58,7 @@
 ## ferrule prompt render blocked
 
 - `--local <sha> --remote <sha>` — each requires the other (GW-R-028).
-- The diverged stop offers three options (GW-R-017): `a) rebase through ferrule`, `b) resolved outside ferrule, push again` and `c) stop`.
+- The diverged stop offers four options (GW-R-017): `a) rebase through ferrule`, `b) merge through ferrule`, `c) resolved outside ferrule, push again` and `d) stop`.
 - `--mismatch <why>` — the refusal's `mismatch=`; renders the sha stop and shows it; a usage error with `--local` or `--remote` (GW-R-087, GW-R-088, GW-R-089).
 - The sha stop offers `a) continue with the next stage, push after its commit` (only while a stage is left), `b) fixed outside ferrule, push again` and `c) stop` (GW-R-083, GW-R-084).
 
@@ -71,11 +72,21 @@
 - `rebase=done head=<sha> mapped=<n>` (GW-R-042).
 - `rebase=unchanged head=<sha>` (GW-R-054).
 - `rebase=conflict paths=<n> hint=<fix>`, exit 1 (GW-R-041).
-- Refusals, each ending in `hint=<fix>`: `rebase=refused reason=card|branch|no-worktree`, `reason=dirty` (GW-R-040), `reason=state card=<id>` (GW-R-053), `reason=in-progress` (GW-R-057), `reason=no-merge-base`, `reason=count old=<n> new=<n>` and `reason=mismatch at=<n> old=<sha> new=<sha>` (GW-R-043), `reason=git detail="<git's error>"`.
+- Refusals, each ending in `hint=<fix>`: `rebase=refused reason=card|branch|no-worktree`, `reason=dirty` (GW-R-040), `reason=state card=<id>` (GW-R-053), `reason=in-progress` (GW-R-057; a rebase or a merge in progress), `reason=no-merge-base`, `reason=count old=<n> new=<n>` and `reason=mismatch at=<n> old=<sha> new=<sha>` (GW-R-043), `reason=git detail="<git's error>"`.
+
+## ferrule run merge
+
+- `ferrule run merge <slug> [--base <ref>]` — merges `<ref>` into the run's branch with a merge commit, by default `origin/<main branch>` after a fetch (GW-R-134, GW-R-135).
+- `merge=done head=<sha> base=<base>` (GW-R-134, GW-R-140).
+- `merge=recorded head=<sha>` — HEAD, a merge made by hand or a resolved merge the command concluded first, recorded without a new commit (GW-R-141, GW-R-149).
+- `merge=unchanged head=<sha>` (GW-R-142).
+- `merge=conflict paths=<n> hint=<fix>`, exit 1 (GW-R-139).
+- Refusals, each ending in `hint=<fix>`: `merge=refused reason=card|branch|no-worktree`, `reason=dirty` (GW-R-136), `reason=state card=<id>` (GW-R-137), `reason=in-progress` (GW-R-138), `reason=git detail="<git's error>"`, unrelated histories included.
 
 ## Card events
 
 - `rebase=<head> base=<base> from=<old head>` on the run card, logged only by `ferrule run rebase` (GW-R-042, GW-R-045, GW-R-050).
+- `merge=<head> base=<base> from=<previous head>` on the run card, logged only by `ferrule run merge` (GW-R-140, GW-R-144, GW-R-153).
 - `test-red test=<test> [mutation=<text>]` on a stage card, logged only by `ferrule stage red` (GW-R-068, GW-R-073).
 - `test-pins test=<test> -- <text>` on a stage card, logged only by `ferrule stage pins` (GW-R-074).
 - `test-replaced old=<old> new=<new>`, one per `--replaced` pair, never cut or refused for its length, logged only by `ferrule stage commit` after `commit=` (GW-R-076, GW-R-092).

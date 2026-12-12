@@ -52,13 +52,11 @@
 
 **GW-E-001** — A remote that moves after the divergence check passes fails at the push with the existing `reason=push` refusal.
 
-**GW-E-002** — After a merge outside ferrule resolves a divergence, `ferrule pr push` in a run refuses with `reason=sha` until the next `ferrule stage commit` lands on top of it.
+**GW-E-002** — After a merge outside ferrule resolves a divergence, `ferrule pr push` in a run refuses with `reason=sha` until the merge command records the merge or the next `ferrule stage commit` lands on top of it.
 
 **GW-E-003** — No command adopts a merge commit made outside ferrule as a stage's `commit=`, so a stage whose changes were committed that way stays blocked.
 
-**GW-E-004** — A merge in progress whose index equals HEAD gets no nothing-staged refusal; `git commit` concludes it as before.
-
-**GW-E-005** — A run in the state GW-E-002 describes with no further change to commit stays refused, because `ferrule stage commit` needs staged changes.
+**GW-E-004** — Outside a run (`ferrule stage commit --no-run`), a merge in progress whose index equals HEAD gets no nothing-staged refusal; `git commit` concludes it as before.
 
 **GW-E-006** — A retry after the failed push of GW-E-001 gets the diverged refusal.
 
@@ -80,8 +78,6 @@
 
 **GW-E-022** — Tests are told apart by their prefixed name as the declaration pattern captures it, so two tests of one name in different files of one command count as one test.
 
-**GW-E-025** — With no stage left to commit after a merge outside ferrule, the sha stop's push again returns the same refusal to the same stop; only stop ends it (GW-E-002, GW-E-005).
-
 **GW-E-030** — A non-zero exit of a test command that declares no failure pattern is recorded as the named test's red whatever its cause, a failure of the environment it needs included.
 
 **GW-E-033** — With a configured test command, a test marked ignored runs only when that command's own arguments include ignored tests; ferrule adds none.
@@ -97,6 +93,18 @@
 **GW-E-045** — Lines of an enclosing test after a nested test's declaration belong to no test's body.
 
 **GW-E-046** — `ferrule stage commit --add` refused after staging (`reason=test-unproven`, `reason=test-unreplaced`, `reason=git`; see GW-R-069, GW-R-070) leaves the paths staged.
+
+**GW-E-056** — A merge whose conflict resolution changed a stage's content is recorded, and no review sees the resolution; only the gauntlet steps run at push, CI and a gate 3 (the whole-branch review before the PR is proposed) still ahead check it.
+
+**GW-E-057** — The merge command records a merge made by hand whenever the base is contained in HEAD, whatever else that merge brought in.
+
+**GW-E-058** — Commits made by hand on top of a hand-made merge are not recorded, so `ferrule pr push` keeps refusing with `reason=sha` until a stage commit lands on top of them.
+
+**GW-E-059** — `ferrule stage commit --adopt <sha>`, which logs a commit made outside ferrule as a stage's `commit=` and refuses with `reason=unlogged` when an earlier commit since the branch point is logged on no card, refuses so for a commit made on top of a recorded merge, because the merge and the base commits it brought in are logged on no stage card.
+
+**GW-E-060** — A review covering several stages at once whose stages span a recorded merge reads the changes the merge brought in, since its base sits before the merge.
+
+**GW-E-061** — A rebase of a branch holding a recorded merge replays the stage commits without the merge, so conflicts the merge resolved come back as rebase conflicts.
 
 ## Body checks
 

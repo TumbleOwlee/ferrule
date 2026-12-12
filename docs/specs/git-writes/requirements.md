@@ -62,7 +62,7 @@
 
 **GW-R-012** — `ferrule pr push --no-run` applies the same divergence check and gives the same refusal fields.
 
-**GW-R-013** — The diverged refusal's hint names the rebase command as the way to resolve it in a run and says never to force-push by hand.
+**GW-R-013** — The diverged refusal's hint names the rebase and merge commands as the ways to resolve it in a run and says never to force-push by hand.
 
 **GW-R-021** — In a run, the `reason=dirty` and `reason=sha` refusals take precedence over the diverged refusal.
 
@@ -78,15 +78,15 @@
 
 **GW-R-015** — The blocked stop for a diverged refusal shows the `local=` and `remote=` heads.
 
-**GW-R-016** — The blocked stop for a diverged refusal says to rebase through ferrule or resolve it outside ferrule, and never to force-push by hand.
+**GW-R-016** — The blocked stop for a diverged refusal says to rebase or merge through ferrule or resolve it outside ferrule and record it with the rebase or merge command, and never to force-push by hand.
 
-**GW-R-017** — The blocked stop for a diverged refusal offers only `a) rebase through ferrule`, `b) resolved outside ferrule, push again` and `c) stop`.
+**GW-R-017** — The blocked stop for a diverged refusal offers only `a) rebase through ferrule`, `b) merge through ferrule`, `c) resolved outside ferrule, push again` and `d) stop`.
 
 **GW-R-018** — `ferrule run reconcile` reports a diverged branch as a `differ` row with `local=` and `remote=`, using the same check as `ferrule pr push`, unless a rebase was recorded in the run since its last push.
 
 **GW-R-019** — `ferrule run reconcile` adds no diverged row when the check cannot complete.
 
-**GW-R-020** — The resume guide states that a diverged row is resolved with the rebase command or outside ferrule, never by a force-push by hand.
+**GW-R-020** — The resume guide states that a diverged row is resolved with the rebase or merge command or outside ferrule, never by a force-push by hand.
 
 **GW-R-023** — `ferrule run reconcile --local` does not run the divergence check.
 
@@ -95,6 +95,8 @@
 **GW-R-027** — The diverged stop names no stage.
 
 **GW-R-028** — `ferrule prompt render blocked` given only one of `--local` and `--remote` is a usage error.
+
+**GW-R-152** — The stages guide answers the diverged stop's merge option by running the merge command with the refusal's `remote=` head as the base, then `ferrule pr push`.
 
 ## Sha routing
 
@@ -118,6 +120,8 @@
 
 **GW-R-091** — The stages guide sends the sha stop's `1: b` to `ferrule pr push` again.
 
+**GW-R-151** — The sha stop says a merge of the base made by hand is recorded by running the merge command, then pushing again.
+
 ## Rebased branch
 
 **GW-R-039** — A ferrule command rebases the run's branch onto a named base, moving only the commits from the branch point with the base branch up to HEAD.
@@ -128,7 +132,7 @@
 
 **GW-R-042** — Once the rebase completes, every commit logged as `commit=` on a stage card of the run between the branch point and the old head is mapped to the rebased commit at the same position, and that commit is appended to the same card as a new `commit=`, in the old order, its old `commit=` lines kept.
 
-**GW-R-043** — The mapping refuses, logging no `commit=`, when the commits from the branch point with the base up to the newest `commit=` logged on the run's cards differ from those up to the rebased HEAD in count, order or commit message.
+**GW-R-043** — The mapping refuses, logging no `commit=`, when the commits from the branch point with the base up to the newest `commit=` logged on the run's cards differ from those up to the rebased HEAD in count, order or commit message, merge commits left out of both.
 
 **GW-R-044** — Only committed stages are mapped; a stage not yet committed commits on the rebased branch as usual.
 
@@ -146,7 +150,7 @@
 
 **GW-R-051** — The force-push refuses, pushing nothing, when the remote head is not the one ferrule last pushed.
 
-**GW-R-052** — The resume guide names the rebase command for a run whose PR conflicts with its base.
+**GW-R-052** — The resume guide names the rebase and merge commands for a run whose PR conflicts with its base.
 
 **GW-R-053** — The rebase command refuses, changing nothing, while a stage card of the run is `inprogress`.
 
@@ -156,7 +160,7 @@
 
 **GW-R-056** — Without a named base, the rebase command fetches the main branch from origin and rebases onto `origin/<main branch>`.
 
-**GW-R-057** — The rebase command refuses, changing nothing, while a rebase is already in progress in the run's worktree, with a hint to resolve and continue it or abort it.
+**GW-R-057** — The rebase command refuses, changing nothing, while a rebase or a merge is already in progress in the run's worktree, with a hint to conclude or abort it.
 
 **GW-R-058** — The stages guide sends a rebase stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
 
@@ -171,6 +175,44 @@
 **GW-R-064** — After a mapped rebase, `ferrule run status` prints `gauntlet=-` until a later gauntlet line is logged.
 **GW-R-065** — After a mapped rebase, the PR body's status line takes its coverage only from a gauntlet line logged after the run's last `rebase=`.
 **GW-R-066** — After a mapped rebase, a stage's auto-continue notice takes its coverage only from a `gauntlet=pass`, and its commit only from a push, each logged after the run's last `rebase=`.
+
+## Merged base
+
+**GW-R-134** — A ferrule command merges a named base into the run's branch with a merge commit, leaving the commits on the branch unchanged.
+
+**GW-R-135** — Without a named base, the merge command fetches the main branch from origin and merges `origin/<main branch>`.
+
+**GW-R-136** — The merge command refuses, changing nothing, when the run's worktree has uncommitted changes, untracked files included, other than the staged changes of a merge in progress with no file still conflicted.
+
+**GW-R-137** — The merge command refuses, changing nothing, while a stage card of the run is `inprogress`.
+
+**GW-R-138** — The merge command refuses, changing nothing, while a rebase, a merge with a file still conflicted, or a merge of a commit the base does not contain is in progress in the run's worktree, with a hint to resolve or abort it.
+
+**GW-R-139** — A merge that hits a conflict is left in progress, and the command's output says to resolve the conflict and stage the files, then run the same merge command again, with the same base.
+
+**GW-R-140** — Once the merge completes, the merge command records the merge on the run with its head, base and previous head.
+
+**GW-R-141** — When the base is already contained in HEAD and HEAD is a merge commit not yet recorded, the merge command records HEAD as the merge without creating a commit.
+
+**GW-R-142** — When the base is already contained in HEAD and nothing is left to record, the merge command logs nothing and says the branch is unchanged.
+
+**GW-R-143** — A recorded merge leaves the stages' approved reviews and their `commit=` lines in place.
+
+**GW-R-144** — `ferrule pr push` in a run whose HEAD is the last recorded merge pushes it without the `reason=sha` refusal.
+
+**GW-R-145** — A merge aborted with `git merge --abort` leaves the branch and the stage cards as before and logs nothing.
+
+**GW-R-146** — `ferrule stage commit <card>` in a run refuses, with and without `--adopt`, while a merge is in progress in the run's worktree.
+
+**GW-R-147** — The stages guide sends a merge stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
+
+**GW-R-148** — The implementer guide has an implementer briefed with a merge conflict edit only the files git reports as conflicted, stage them and report `status=merged`, never concluding the merge.
+
+**GW-R-149** — Run while a merge of a commit the base contains is in progress with no file still conflicted, the merge command first concludes that merge with git's default message, then goes on as GW-R-134 and GW-R-141 describe with the base this invocation names, or `origin/<main branch>` without one, so the merge is recorded.
+
+**GW-R-150** — The stages guide answers `status=merged` by running the same merge command again, with the same base, then `ferrule pr push`.
+
+**GW-R-153** — A stage not yet committed when a merge is recorded takes the merge head as its diff base for its review, for the diff size that picks whether it is reviewed alone or with others, and for the gauntlet steps that run on changed files.
 
 ## Push checks
 
