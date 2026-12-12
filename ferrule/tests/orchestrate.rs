@@ -4349,6 +4349,264 @@ fn it_rebase_keeps_the_approved_reviews() {
     assert!(p.ok(&["board", "show", "demo.s1"]).contains("done"));
 }
 
+/// `ferrule run merge demo <args>` in the run's worktree.
+fn merge(p: &Project, args: &[&str]) -> String {
+    let mut all = vec!["run", "merge", "demo"];
+    all.extend_from_slice(args);
+    p.gh.on(Run::new(all))
+        .env("CLAUDE_PROJECT_DIR", &p.root)
+        .env("FERRULE_NOW", "2026-10-05T09:00")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@t")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@t")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
+        .env("GIT_CONFIG_VALUE_0", "false")
+        .cwd(p.worktree())
+        .text()
+}
+
+/// Moves `main` so that it conflicts with stage s1 and starts the merge
+/// through ferrule.
+fn merge_conflict(p: &Project) {
+    push_main(p, "src/client.rs", "base\n");
+    let got = merge(p, &[]);
+    assert!(got.starts_with("merge=conflict paths=1 hint="), "{got}");
+    assert!(got.contains("ferrule run merge"), "{got}");
+    assert!(got.contains("same base"), "{got}");
+    assert!(got.ends_with("exit=1"), "{got}");
+}
+
+fn parents(p: &Project) -> usize {
+    git(&p.worktree(), &["rev-list", "--parents", "-n", "1", "HEAD"])
+        .split_whitespace()
+        .count()
+        - 1
+}
+
+fn is_ancestor(p: &Project, rev: &str) -> bool {
+    git_status(&p.worktree(), &["merge-base", "--is-ancestor", rev, "HEAD"])
+        .status
+        .success()
+}
+
+/// GW-R-134, GW-R-135, GW-R-140, GW-R-143 — the fetched base is merged with a merge commit and recorded; commits and approved reviews stay.
+#[test]
+fn it_merge_brings_the_base_in_with_a_merge_commit() {
+    let p = pushed_s1();
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo",
+        &["review=approved", "scope=s1"],
+    );
+    let old = wt_head(&p);
+    let s0 = p.ok(&["board", "show", "demo.s0"]);
+    let s1 = p.ok(&["board", "show", "demo.s1"]);
+    push_main(&p, "a.txt", "a\n");
+    let got = merge(&p, &[]);
+    let head = wt_head(&p);
+    assert!(
+        got.starts_with(&format!("merge=done head={head} base=origin/main")),
+        "{got}"
+    );
+    assert_eq!(parents(&p), 2);
+    assert!(is_ancestor(&p, "origin/main"));
+    assert!(is_ancestor(&p, &old));
+    let run = p.ok(&["board", "show", "demo"]);
+    assert!(
+        run.contains(&format!("merge={head} base=origin/main from={old}")),
+        "{run}"
+    );
+    assert!(run.contains("review=approved scope=s1"), "{run}");
+    assert_eq!(p.ok(&["board", "show", "demo.s0"]), s0);
+    assert_eq!(p.ok(&["board", "show", "demo.s1"]), s1);
+}
+
+/// GW-R-134 — a named base is merged as given.
+#[test]
+fn it_merge_takes_a_named_base() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    git(&p.worktree(), &["fetch", "-q", "origin", "main"]);
+    let got = merge(&p, &["--base", "origin/main"]);
+    let head = wt_head(&p);
+    assert!(
+        got.starts_with(&format!("merge=done head={head} base=origin/main")),
+        "{got}"
+    );
+}
+
+/// GW-R-136 — uncommitted changes refuse the merge.
+#[test]
+fn it_merge_refuses_a_dirty_worktree() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let before = wt_head(&p);
+    std::fs::write(p.worktree().join("loose.txt"), "x\n").unwrap();
+    let got = merge(&p, &[]);
+    assert!(got.starts_with("merge=refused reason=dirty hint="), "{got}");
+    assert_eq!(wt_head(&p), before);
+}
+
+/// GW-R-137 — a stage in progress refuses the merge.
+#[test]
+fn it_merge_refuses_with_a_stage_in_progress() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let before = wt_head(&p);
+    p.ok(&["board", "move", "demo.s1", "inprogress"]);
+    let got = merge(&p, &[]);
+    assert!(
+        got.starts_with("merge=refused reason=state card=demo.s1 hint="),
+        "{got}"
+    );
+    assert_eq!(wt_head(&p), before);
+}
+
+/// GW-R-138 — a rebase, a conflicted merge or a merge of a commit the base lacks refuses the merge.
+#[test]
+fn it_merge_refuses_during_a_rebase_or_a_foreign_merge() {
+    let p = pushed_s1();
+    conflicted(&p);
+    let got = merge(&p, &[]);
+    assert!(
+        got.starts_with("merge=refused reason=in-progress hint="),
+        "{got}"
+    );
+    assert!(got.contains("git rebase --abort"), "{got}");
+    git(&p.worktree(), &["rebase", "--abort"]);
+
+    let p = pushed_s1();
+    let wt = p.worktree();
+    git(&wt, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(wt.join("side.txt"), "s\n").unwrap();
+    git(&wt, &["add", "side.txt"]);
+    git(&wt, &["commit", "-q", "-m", "side"]);
+    git(&wt, &["checkout", "-q", "feat/demo"]);
+    git(&wt, &["merge", "--no-commit", "--no-ff", "side"]);
+    let head = wt_head(&p);
+    let before = cards(&p);
+    let got = merge(&p, &[]);
+    assert!(
+        got.starts_with("merge=refused reason=in-progress hint="),
+        "{got}"
+    );
+    assert!(got.contains("git merge --abort"), "{got}");
+    assert!(got.contains("ferrule run merge demo"), "{got}");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+
+    let p = pushed_s1();
+    merge_conflict(&p);
+    let before = cards(&p);
+    let got = merge(&p, &[]);
+    assert!(
+        got.starts_with("merge=refused reason=in-progress hint="),
+        "{got}"
+    );
+    assert!(got.contains("git merge --abort"), "{got}");
+    assert!(got.contains("ferrule run merge demo"), "{got}");
+    assert_eq!(cards(&p), before);
+}
+
+/// GW-R-136, GW-R-139, GW-R-149, GW-E-056 — a resolved conflict is concluded with git's message and recorded.
+#[test]
+fn it_merge_concludes_a_resolved_conflict() {
+    let p = pushed_s1();
+    merge_conflict(&p);
+    let wt = p.worktree();
+    std::fs::write(wt.join("src/client.rs"), "resolved\n").unwrap();
+    git(&wt, &["add", "src/client.rs"]);
+    std::fs::write(wt.join("loose.txt"), "x\n").unwrap();
+    let got = merge(&p, &[]);
+    assert!(got.starts_with("merge=refused reason=dirty hint="), "{got}");
+    std::fs::remove_file(wt.join("loose.txt")).unwrap();
+    let got = merge(&p, &[]);
+    let head = wt_head(&p);
+    assert!(
+        got.starts_with(&format!("merge=recorded head={head}")),
+        "{got}"
+    );
+    assert_eq!(parents(&p), 2);
+    assert!(git(&wt, &["log", "-1", "--format=%s"]).starts_with("Merge "));
+    let run = p.ok(&["board", "show", "demo"]);
+    assert!(
+        run.contains(&format!("merge={head} base=origin/main")),
+        "{run}"
+    );
+}
+
+/// GW-R-141, GW-E-057 — a merge made by hand is recorded without a new commit.
+#[test]
+fn it_merge_records_a_merge_made_by_hand() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let wt = p.worktree();
+    git(&wt, &["fetch", "-q", "origin", "main"]);
+    git(&wt, &["merge", "-q", "--no-edit", "origin/main"]);
+    let before = wt_head(&p);
+    let got = merge(&p, &[]);
+    assert!(
+        got.starts_with(&format!("merge=recorded head={before}")),
+        "{got}"
+    );
+    assert_eq!(wt_head(&p), before);
+    assert!(
+        p.ok(&["board", "show", "demo"])
+            .contains(&format!("merge={before} "))
+    );
+}
+
+/// GW-R-142 — merging again logs nothing and says unchanged.
+#[test]
+fn it_merge_again_is_unchanged() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let got = merge(&p, &[]);
+    assert!(got.starts_with("merge=done "), "{got}");
+    let before = cards(&p);
+    let got = merge(&p, &[]);
+    let head = wt_head(&p);
+    assert!(
+        got.starts_with(&format!("merge=unchanged head={head}")),
+        "{got}"
+    );
+    assert_eq!(cards(&p), before);
+}
+
+/// GW-R-145 — a merge aborted with git leaves the branch and the cards as before.
+#[test]
+fn it_aborted_merge_logs_nothing() {
+    let p = pushed_s1();
+    let head = wt_head(&p);
+    let before = cards(&p);
+    merge_conflict(&p);
+    let abort = git_status(&p.worktree(), &["merge", "--abort"]);
+    assert!(abort.status.success(), "{abort:?}");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+}
+
+/// Unrelated histories are a git refusal.
+#[test]
+fn it_merge_refuses_unrelated_histories() {
+    let p = pushed_s1();
+    let orphan = p.root.parent().unwrap().join("orphan");
+    std::fs::create_dir(&orphan).unwrap();
+    git(&orphan, &["init", "-q", "-b", "main"]);
+    std::fs::write(orphan.join("o.txt"), "o\n").unwrap();
+    git(&orphan, &["add", "."]);
+    git(&orphan, &["commit", "-q", "-m", "orphan"]);
+    let wt = p.worktree();
+    git(&wt, &["fetch", "-q", orphan.to_str().unwrap(), "main"]);
+    let before = cards(&p);
+    let got = merge(&p, &["--base", "FETCH_HEAD"]);
+    assert!(got.starts_with("merge=refused reason=git "), "{got}");
+    assert_eq!(cards(&p), before);
+}
+
 /// A pushed run with its main branch moved and rebased through ferrule: the
 /// project and the head pushed before the rebase.
 fn rebased_after_push() -> (Project, String) {

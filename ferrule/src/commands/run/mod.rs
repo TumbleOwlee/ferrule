@@ -166,6 +166,48 @@ Dev build: the open that takes a copy of an older shared board prints to stderr
 `ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
 See: ferrule guide show stages";
 
+/// Shown after `ferrule run merge --help`.
+const MERGE_AFTER_LONG_HELP: &str = "\
+Merges the base (default `origin/<main branch>`, fetched first) into the run's
+branch with a merge commit and records the merge on the run card. A resolved
+merge this command stopped on is concluded first; a merge made by hand is
+recorded. Run it from the run's worktree or the main checkout.
+Output:
+  merge=done head=<sha> base=<base>
+      The base is merged with a merge commit and recorded
+  merge=recorded head=<sha>
+      HEAD, a merge made by hand or a resolved merge concluded first, is
+      recorded without a new commit
+  merge=unchanged head=<sha>
+      The base is already in HEAD and nothing is left to record; nothing logged
+  merge=conflict paths=<n> hint=resolve the conflicts and stage them with git add
+  or git rm, then run the same ferrule run merge again, with the same base
+      Git stopped on a conflict and the merge stays in progress: resolve it,
+      stage the files, then run this command again with the same base (exit 1)
+Logged on the run card: `merge=<head> base=<base> from=<previous head>`.
+Refusals (stdout, exit 1):
+  merge=refused reason=card hint=check the slug with `ferrule board list`
+      No card for the slug
+  merge=refused reason=branch want=<branch>
+      The worktree's HEAD is not the run's branch
+  merge=refused reason=no-worktree
+      The run's worktree is missing
+  merge=refused reason=dirty
+      The worktree holds uncommitted changes, untracked files included, beyond
+      the staged resolution of a merge in progress
+  merge=refused reason=state card=<id>
+      A stage card is inprogress
+  merge=refused reason=in-progress
+      A rebase, a merge with a file still conflicted or a merge of a commit the
+      base lacks is in progress in the worktree
+  merge=refused reason=git detail=\"<git's error>\"
+      A git command failed, unrelated histories included
+Refusals end in ` hint=<fix>`.
+Exit codes: 0 done, recorded or unchanged, 1 conflict or refused, 2 usage, 4 internal error.
+Dev build: the open that takes a copy of an older shared board prints to stderr
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+See: ferrule guide show stages";
+
 /// Shown after `ferrule run rebuild --help`.
 const REBUILD_AFTER_LONG_HELP: &str = "\
 Output:
@@ -498,6 +540,15 @@ pub enum RunCommand {
         #[arg(long)]
         onto: Option<String>,
     },
+    /// Merge a run's base into its branch and record the merge.
+    #[command(after_long_help = MERGE_AFTER_LONG_HELP)]
+    Merge {
+        /// The run's slug.
+        slug: Slug,
+        /// The base to merge [default: origin/<main branch>, fetched first].
+        #[arg(long)]
+        base: Option<String>,
+    },
     /// Recreate a lost board from the issue, its draft PR and git.
     ///
     /// Also adds the worktree back.
@@ -627,6 +678,7 @@ pub fn run(command: &RunCommand, out: &mut impl Write) -> io::Result<u8> {
         RunCommand::Reconcile { slug, local } => start::reconcile(slug, *local, out),
         RunCommand::LiveCheck { slug, action } => start::live_check(slug, *action, out),
         RunCommand::Rebase { slug, onto } => start::rebase(slug, onto.as_deref(), out),
+        RunCommand::Merge { slug, base } => start::merge(slug, base.as_deref(), out),
         RunCommand::Rebuild { issue, pr } => start::rebuild(issue, pr, out),
         RunCommand::Abandon { slug, confirm } => finish::abandon(slug, *confirm, out),
         RunCommand::Cleanup { slug } => finish::cleanup(slug, out),

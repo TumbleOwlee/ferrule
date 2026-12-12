@@ -1,5 +1,5 @@
 //! Starting a run and putting one back: `run init`, `run reconcile`,
-//! `run rebase` and `run rebuild`.
+//! `run rebase`, `run merge` and `run rebuild`.
 
 use std::io::{self, Write};
 
@@ -8,6 +8,7 @@ use ferrule_core::project;
 use ferrule_core::refusal::Refusal;
 use ferrule_core::remote::{self, CodeHost, IssueTracker, Item, ItemRef};
 use ferrule_core::run::live::{self, LiveRefused};
+use ferrule_core::run::merge::{self as core_merge, Merged};
 use ferrule_core::run::preflight::{self, Preflight};
 use ferrule_core::run::rebase::{self as core_rebase, Rebased};
 use ferrule_core::run::{self as core_run, Error, diverged, gate, rebuild};
@@ -120,6 +121,27 @@ pub(super) fn rebase(slug: &str, onto: Option<&str>, out: &mut impl Write) -> io
         }
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("rebase")),
+        Err(Error::Sql(e)) => Err(internal(e)),
+    }
+}
+
+pub(super) fn merge(slug: &str, base: Option<&str>, out: &mut impl Write) -> io::Result<u8> {
+    let layout = layout();
+    let config = crate::commands::config()?;
+    let Some(mut s) = store()? else {
+        return refuse(out, &Refusal::card("merge"));
+    };
+    match core_merge::merge(&mut s, &layout, &config, slug, base, &board::now()) {
+        Ok(Ok(r @ Merged::Conflict { .. })) => {
+            writeln!(out, "{r}")?;
+            Ok(exit::REFUSED)
+        }
+        Ok(Ok(r)) => {
+            writeln!(out, "{r}")?;
+            Ok(exit::OK)
+        }
+        Ok(Err(r)) => refuse(out, &r.refusal(slug)),
+        Err(Error::Card) => refuse(out, &Refusal::card("merge")),
         Err(Error::Sql(e)) => Err(internal(e)),
     }
 }

@@ -38,13 +38,14 @@ pub enum Name {
     TestReplaced,
     Posted,
     Rebase,
+    Merge,
     LiveCheck,
     Abandoned,
     Tier,
 }
 
 impl Name {
-    pub const ALL: [Name; 32] = [
+    pub const ALL: [Name; 33] = [
         Name::Commit,
         Name::Gauntlet,
         Name::Pushed,
@@ -74,6 +75,7 @@ impl Name {
         Name::TestReplaced,
         Name::Posted,
         Name::Rebase,
+        Name::Merge,
         Name::LiveCheck,
         Name::Abandoned,
         Name::Tier,
@@ -112,6 +114,7 @@ impl Name {
             Name::TestReplaced => "test-replaced",
             Name::Posted => "posted=",
             Name::Rebase => "rebase=",
+            Name::Merge => "merge=",
             Name::LiveCheck => "live-check=",
             Name::Abandoned => "abandoned",
             Name::Tier => "tier=",
@@ -130,7 +133,7 @@ impl Name {
             Name::Overturned => &["count"],
             Name::DesignCheck => &["scope", "findings", "changed", "fixed", "round"],
             Name::Posted => &["issue", "sum", "k"],
-            Name::Rebase => &["base", "from"],
+            Name::Rebase | Name::Merge => &["base", "from"],
             Name::TestRed => &["test", "mutation"],
             Name::TestPins => &["test"],
             Name::TestReplaced => &["old", "new"],
@@ -277,6 +280,12 @@ pub enum Typed<'a> {
         base: Option<&'a str>,
         from: Option<&'a str>,
     },
+    /// A merge of the base into the run's branch, `merge=<head>`.
+    Merge {
+        head: &'a str,
+        base: Option<&'a str>,
+        from: Option<&'a str>,
+    },
     /// The run's live check opened or closed, `live-check=open|closed`.
     LiveCheck {
         open: bool,
@@ -325,6 +334,7 @@ impl Typed<'_> {
             Typed::TestReplaced { .. } => Name::TestReplaced,
             Typed::Posted { .. } => Name::Posted,
             Typed::Rebase { .. } => Name::Rebase,
+            Typed::Merge { .. } => Name::Merge,
             Typed::LiveCheck { .. } => Name::LiveCheck,
             Typed::Abandoned => Name::Abandoned,
             Typed::Tier { .. } => Name::Tier,
@@ -362,6 +372,11 @@ impl Event {
                 },
             },
             Name::Rebase => Typed::Rebase {
+                head: value?,
+                base: key("base"),
+                from: key("from"),
+            },
+            Name::Merge => Typed::Merge {
                 head: value?,
                 base: key("base"),
                 from: key("from"),
@@ -566,6 +581,15 @@ mod tests {
         assert_eq!(
             e.typed(),
             Typed::Rebase {
+                head: "abc",
+                base: Some("origin/main"),
+                from: Some("def"),
+            }
+        );
+        let e = Event::parsed("merge=abc base=origin/main from=def");
+        assert_eq!(
+            e.typed(),
+            Typed::Merge {
                 head: "abc",
                 base: Some("origin/main"),
                 from: Some("def"),

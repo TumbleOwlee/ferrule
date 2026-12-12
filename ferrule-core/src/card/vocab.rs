@@ -247,6 +247,15 @@ pub const VOCABULARY: &[Event] = &[
     .by("ferrule run rebase <slug>"),
     ev(
         Parent,
+        "merge=",
+        V::Any,
+        P::None,
+        &["base", "from"],
+        Text::No,
+    )
+    .by("ferrule run merge <slug>"),
+    ev(
+        Parent,
         "live-check=",
         V::OneOf(&["open", "closed"]),
         P::None,

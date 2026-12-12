@@ -134,6 +134,7 @@ Commands are grouped by what they act on. Most are run by the orchestrating agen
 | `ferrule run reconcile <slug> [--local]` | Cards against git, the run's branch against origin, and the issue, PR and PR body on the host, before an interrupted run resumes |
 | `ferrule run live-check <slug> start\|end` | Open or close the run's live check: while open, a `gh api` write to the `live-repo` named at gate 2 (`ferrule gate approve <slug> gate2 --live-repo <owner/name>`) is allowed |
 | `ferrule run rebase <slug> [--onto <base>]` | Rebase the run's branch onto its base (default `origin/<main>`, fetched) and log the rebased commits on the stage cards |
+| `ferrule run merge <slug> [--base <ref>]` | Merge the base (default `origin/<main>`, fetched) into the run's branch with a merge commit and record it; records a merge made by hand |
 | `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git; re-adds the worktree |
 | `ferrule run cleanup <slug>` | Remove worktree and branch, archive cards and artifacts |
 | `ferrule run abandon <slug> [--confirm]` | List, then on the user's word close the PR, delete branches and worktree, archive as abandoned |
@@ -393,7 +394,7 @@ Ferrule installs two layers that keep an agent on the workflow.
 
 - writes to `.ferrule/state.db`, `.ferrule/ferrule.lock` and the settings the guard comes from (`.ferrule/ferrule.toml`, `.claude/settings.json`, `.claude/settings.local.json`), so an agent cannot switch it off. `Edit` deny rules cover the file tools too; you edit those files yourself.
 - the raw git and `gh` calls ferrule replaces, naming the ferrule command to run instead.
-- a raw `git rebase`, naming `ferrule run rebase`. While a rebase is in progress in a run's worktree, only `git add`, `git rm`, `git rebase --continue`, `git rebase --abort` and read-only git run there: every other git write, every other `git rebase` included, is refused. While a merge is in progress in a run's worktree, only `git add`, `git rm`, `git merge --abort` and read-only git run there.
+- a raw `git rebase`, naming `ferrule run rebase`. While a rebase is in progress in a run's worktree, only `git add`, `git rm`, `git rebase --continue`, `git rebase --abort` and read-only git run there: every other git write, every other `git rebase` included, is refused. A raw `git merge` names `ferrule run merge`. While a merge is in progress in a run's worktree, only `git add`, `git rm`, `git merge --abort` and read-only git run there.
 - the usual ways around it, however they are spelled: wrappers, `sh -c` and `eval`, aliases, git settings and environment variables that run commands, interpreter one-liners, a script written and run in one call.
 
 Some calls are refused only in some forms: `git update-ref` on branches, `gh api` when it writes (while a run's live check is open, a write to that run's `live-repo` runs; a `--hostname`, or any call that sets `GH_HOST` (a bare assignment included), is still refused), `gh run view` with `--log` or `--log-failed` (`ferrule ci failed` replaces those).

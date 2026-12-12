@@ -67,6 +67,9 @@ const COMMIT_WHY: &str = "commits land through ferrule stage commit, which check
 /// What to run instead of a commit-making git command.
 const COMMIT_INSTEAD: &str = "bring the change in without committing (git diff <rev> | git apply; add -R to undo one), then ferrule stage commit <card> -m <msg> (outside a run: ferrule stage commit --no-run -m <msg>)";
 
+/// What to run instead of a raw `git merge`.
+const MERGE_INSTEAD: &str = "ferrule run merge <slug> [--base <ref>] to merge the base into a run's branch; for any other change: bring the change in without committing (git diff <rev> | git apply; add -R to undo one), then ferrule stage commit <card> -m <msg> (outside a run: ferrule stage commit --no-run -m <msg>)";
+
 /// Every raw command ferrule runs itself. `ferrule setup install` writes the
 /// `permissions.deny` backstop from this list, so the guard and the rules
 /// cannot drift apart.
@@ -83,7 +86,7 @@ pub const REPLACED: &[Replaced] = &[
     },
     Replaced {
         raw: "git merge",
-        instead: COMMIT_INSTEAD,
+        instead: MERGE_INSTEAD,
         why: COMMIT_WHY,
     },
     Replaced {
@@ -1913,6 +1916,19 @@ mod tests {
         }
         assert!(MERGING_REASON.contains("git merge --abort"));
         assert!(MERGING_REASON.contains("ferrule run merge"));
+    }
+
+    /// SG-R-031 — a raw `git merge` outside a merge names the merge command.
+    #[test]
+    fn ut_a_raw_merge_names_the_merge_command() {
+        let policy = Policy {
+            limits: ReadLimits::DEFAULT,
+            live_repos: &[],
+            allow: &[],
+            underway: &[],
+        };
+        let r = shell("git merge feat", Path::new("/tmp"), policy).unwrap();
+        assert!(r.contains("ferrule run merge"), "{r}");
     }
 
     /// SG-R-007, SG-R-008 — plumbing writes, wrappers, interpreter code and

@@ -199,6 +199,10 @@ impl From<Pre> for RebaseRefused {
 /// an `inprogress` stage; then the base, named or `origin/<main branch>`
 /// after a fetch.
 ///
+/// `concludable` is the merge command's flag: a merge in progress with no
+/// conflicted path whose `MERGE_HEAD` the base contains passes, its staged
+/// changes not counted as dirty. The rebase command passes false.
+///
 /// # Errors
 /// The board could not be read.
 pub(crate) fn prepare(
@@ -207,6 +211,7 @@ pub(crate) fn prepare(
     config: &Config,
     slug: &str,
     base: Option<&str>,
+    concludable: bool,
 ) -> Result<Result<Prepared, Pre>, Error> {
     let (state, wt, branch, stages) = db.read(|r| {
         Ok::<_, rusqlite::Error>((
@@ -222,14 +227,26 @@ pub(crate) fn prepare(
     if !wt.is_dir() {
         return Ok(Err(Pre::NoWorktree));
     }
-    if let Some(u) = git::underway(&wt) {
-        return Ok(Err(Pre::InProgress(u)));
+    let underway = git::underway(&wt);
+    let merging = concludable && underway == Some(git::Underway::Merge);
+    if let Some(u) = underway {
+        let conflicted = merging
+            && git::out(&wt, &["diff", "--name-only", "--diff-filter=U"])
+                .is_none_or(|s| !s.trim().is_empty());
+        if !merging || conflicted {
+            return Ok(Err(Pre::InProgress(u)));
+        }
     }
     let branch = branch.unwrap_or_default();
     if git::out(&wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() != Some(&branch) {
         return Ok(Err(Pre::Branch(branch)));
     }
-    if gauntlet::dirty(&wt) {
+    let dirty = if merging {
+        gauntlet::tree(&wt) != git::out(&wt, &["write-tree"])
+    } else {
+        gauntlet::dirty(&wt)
+    };
+    if dirty {
         return Ok(Err(Pre::Dirty));
     }
     if let Some((_, id, _)) = stages.iter().find(|(_, _, s)| *s == State::InProgress) {
@@ -243,6 +260,9 @@ pub(crate) fn prepare(
         }
         format!("origin/{}", config.main_branch)
     };
+    if merging && !git::is_ancestor(&wt, "MERGE_HEAD", &base) {
+        return Ok(Err(Pre::InProgress(git::Underway::Merge)));
+    }
     Ok(Ok(Prepared { wt, base }))
 }
 
@@ -260,7 +280,7 @@ pub fn rebase(
     onto: Option<&str>,
     now: &str,
 ) -> Result<Result<Rebased, RebaseRefused>, Error> {
-    let Prepared { wt, base } = match prepare(db, layout, config, slug, onto)? {
+    let Prepared { wt, base } = match prepare(db, layout, config, slug, onto, false)? {
         Ok(p) => p,
         Err(r) => return Ok(Err(r.into())),
     };

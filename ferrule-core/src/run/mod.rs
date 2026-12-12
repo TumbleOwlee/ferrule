@@ -13,6 +13,7 @@ pub mod gauntlet;
 pub mod ids;
 pub mod inspect;
 pub mod live;
+pub mod merge;
 pub mod next;
 pub mod preflight;
 pub mod push;
