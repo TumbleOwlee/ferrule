@@ -226,7 +226,7 @@
 
 **GW-R-106** — While any test command declares a prefix, `ferrule stage red` refuses a test name that starts with no configured prefix, naming the prefixes, and runs nothing.
 
-**GW-R-107** — `ferrule stage red` with a command that declares a failure pattern records the named test as failed only when the command's output matches the pattern, `{test}` replaced by the name without its prefix.
+**GW-R-107** — `ferrule stage red` with a command that declares a failure pattern records the named test as failed only when the command's output matches the pattern, `{test}` replaced by the name without its prefix, escaped so it matches literally whatever the command's escaping setting.
 
 **GW-R-108** — `ferrule stage commit` finds new, removed and rewritten tests only in the files a test command declares, by that command's declaration pattern, each named with the command's prefix.
 
@@ -251,6 +251,10 @@
 **GW-R-130** — A repeat group, a whole `run` argument other than `{test}` itself that starts with `{`, ends with `}` and holds `{test}` between those braces, expands once per test name, in order, into the whitespace-separated words between its braces, `{test}` in each replaced by that name.
 
 **GW-R-131** — A join `{test<sep>}` in a `run` argument, `<sep>` being the non-empty text up to the next `}`, expands in place to the test names joined by `<sep>`.
+
+**GW-R-132** — A test command with regex escaping set puts each test name into its `run`, through a plain `{test}`, a repeat group or a join alike, without its prefix and with each of `\` `^` `$` `.` `|` `?` `*` `+` `(` `)` `[` `]` `{` `}` in it preceded by a backslash, in `ferrule stage red` and the stage checks alike.
+
+**GW-R-133** — `ferrule stage red` and the stage checks name a test in their output by its full name, prefix included, never in its escaped form.
 
 ## Files list
 
