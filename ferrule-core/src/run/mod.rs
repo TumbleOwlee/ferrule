@@ -318,8 +318,9 @@ pub(crate) fn diff_size(wt: &Path, base: &str) -> Option<(usize, usize)> {
 }
 
 /// The commit a stage's diff starts from: the newest `commit=` of a stage
-/// before `me`, else the branch point with `main`; `None` when neither
-/// names a commit.
+/// before `me`, else the branch point with `main`; the run's newest merge
+/// head instead when it follows that base on the branch and `me` has no
+/// commit at or before it. `None` when none names a commit.
 pub fn stage_base(
     conn: &Connection,
     wt: &Path,
@@ -339,7 +340,19 @@ pub fn stage_base(
         }
     }
     let base = base.or_else(|| git::out(wt, &["merge-base", "HEAD", main]));
-    Ok(base.filter(|b| git::commit(wt, b).is_some()))
+    let base = base.filter(|b| git::commit(wt, b).is_some());
+    let Some(b) = base.as_deref() else {
+        return Ok(None);
+    };
+    let Some(m) = board::last_value(conn, slug, Name::Merge)? else {
+        return Ok(base);
+    };
+    let mine = board::last_value(conn, &format!("{slug}.s{me}"), Name::Commit)?;
+    let own_before = mine.is_some_and(|c| git::is_ancestor(wt, &c, &m));
+    if !own_before && git::is_ancestor(wt, b, &m) && git::is_ancestor(wt, &m, "HEAD") {
+        return Ok(Some(m));
+    }
+    Ok(base)
 }
 
 /// Whether a green stage reviewed on its own, once clean, stops for approval;

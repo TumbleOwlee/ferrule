@@ -195,17 +195,22 @@ impl Run<'_> {
                 stage = Some(n);
             }
         }
-        let Some(stage) = stage else {
-            return Ok(Err(PushRefused::Sha("card-commit".to_owned())));
-        };
-        if let Err(m) = crate::run::sha_check(
-            &Reader::new(self.conn),
-            self.layout,
-            self.slug,
-            &format!("s{stage}"),
-            &head,
-        )? {
-            return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+        let merged = board::last_value(self.conn, self.slug, Name::Merge)?
+            .is_some_and(|m| board::same_commit(&head, &m));
+        match stage {
+            Some(stage) => {
+                if let Err(m) = crate::run::sha_check(
+                    &Reader::new(self.conn),
+                    self.layout,
+                    self.slug,
+                    &format!("s{stage}"),
+                    &head,
+                )? {
+                    return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+                }
+            }
+            None if merged => {}
+            None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
         }
         let forced = board::rebased_since_push(self.conn, self.slug)?;
         let lease = if forced {

@@ -228,6 +228,40 @@ fn lines_of(n: usize) -> String {
     "x\n".repeat(n)
 }
 
+/// Merges a side branch with `lines` new lines into the worktree and records
+/// the merge on the run card; local `main` stays at the branch point.
+fn merge_big(s: &Scratch, lines: usize) {
+    git(&s.root, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(s.root.join("big.txt"), lines_of(lines)).unwrap();
+    git(&s.root, &["add", "big.txt"]);
+    git(&s.root, &["commit", "-q", "-m", "big"]);
+    git(&s.root, &["checkout", "-q", "main"]);
+    git(&s.wt, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+    let sha = git(&s.wt, &["rev-parse", "--short", "HEAD"]);
+    seed_log(&s.root, NOW, "ss", &[&format!("merge={sha}")]);
+}
+
+/// GW-R-153 — a stage with no commit before the merge counts its lines from
+/// the merge head, not from the branch point.
+#[test]
+fn it_stage_tier_counts_from_the_merge_head() {
+    let s = tiered(&["batched", "batched", "batched"]);
+    merge_big(&s, 1300);
+    std::fs::write(s.wt.join("f1.txt"), "a\n").unwrap();
+    assert_eq!(tier_of(&s, 1), "tier=batched review=none");
+}
+
+/// GW-E-060 — a batch whose first stage precedes the merge keeps its base,
+/// so the merged lines count.
+#[test]
+fn it_batch_spanning_a_merge_counts_the_merged_lines() {
+    let s = tiered(&["batched", "batched", "batched"]);
+    land_stage(&s, 1, "a\n");
+    merge_big(&s, 1300);
+    std::fs::write(s.wt.join("f2.txt"), "b\n").unwrap();
+    assert_eq!(tier_of(&s, 2), "tier=batched review=batch stages=s1,s2");
+}
+
 /// GA-R-086 — a batch of two closes at its second stage, before the
 /// own stage; its first stage has no review point.
 #[test]
