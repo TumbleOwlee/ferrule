@@ -3,7 +3,7 @@
 ## Per-stage review
 
 A review point is the stage `ferrule stage tier {slug} s<n>` names (`review=stage`) or the batch it closes (`review=batch stages=…`); a stage with `review=none` has none.
-- Fresh `fe-reviewer`. Scope `stage s<n>`: base = the previous stage's commit (branch point for the first stage). Scope `batch s<a>,s<b>`: base = the commit before `s<a>`, the review reads the commits of every listed stage and the uncommitted fixes. Both scopes run `ferrule ci gauntlet {slug} --level review` first.
+- Fresh `fe-reviewer`. Scope `stage s<n>`: base = the previous stage's commit (branch point for the first stage), or the newest `merge=` head on the run card when that merge came after it and before this stage's commit. Scope `batch s<a>,s<b>`: base = the commit before `s<a>`, the review reads the commits of every listed stage and the uncommitted fixes. Both scopes run `ferrule ci gauntlet {slug} --level review` first.
 - Every stage or batch status line → `ferrule gate next {slug} stage <status line>` (a batch's stop prompt names its stages); its answer:
   - `fix` → the `count>0` bullet below.
   - `minors` → resume the stage's implementer with the verdict's minors (`ferrule guide show verify`); no review after the fix; then the stage stop step printed below it.

@@ -2831,6 +2831,8 @@ fn it_push_refuses_a_diverged_branch() {
     assert!(got.contains("outside ferrule"), "{got}");
     assert!(got.contains("rebas"), "{got}");
     assert!(got.contains("ferrule run rebase"), "{got}");
+    assert!(got.contains("ferrule run merge"), "{got}");
+    assert!(got.contains(&format!("--base {remote}")), "{got}");
     assert!(got.contains("never force-push by hand"), "{got}");
     assert!(got.ends_with("exit=1"), "{got}");
     assert_eq!(p.origin_head("feat/demo"), remote);
@@ -2904,7 +2906,7 @@ fn it_diverged_push_refuses_again_on_retry() {
     assert_eq!(push_text(&p), first);
 }
 
-/// S4 — the diverged refusal's heads feed the blocked stop, which offers no re-plan.
+/// GW-R-017, S3 — the diverged refusal's heads feed the blocked stop, which offers no re-plan.
 #[test]
 fn it_diverged_refusal_feeds_the_blocked_stop() {
     let (p, local, remote) = diverged_run();
@@ -2927,11 +2929,25 @@ fn it_diverged_refusal_feeds_the_blocked_stop() {
     assert!(!stop.contains("re-plan"), "{stop}");
     assert!(stop.contains("never force-push"), "{stop}");
     assert!(stop.contains("a) rebase through ferrule"), "{stop}");
+    assert!(stop.contains("b) merge through ferrule"), "{stop}");
     assert!(
-        stop.contains("b) resolved outside ferrule, push again"),
+        stop.contains("c) resolved outside ferrule, push again"),
         "{stop}"
     );
-    assert!(stop.contains("c) stop"), "{stop}");
+    assert!(stop.contains("d) stop"), "{stop}");
+}
+
+/// GW-R-152, S3 — merging the refusal's remote head resolves the divergence and the push goes without force.
+#[test]
+fn it_diverged_merge_of_the_remote_head_pushes() {
+    let (p, _, remote) = diverged_run();
+    let got = push_text(&p);
+    assert!(got.starts_with("push=refused reason=diverged "), "{got}");
+    let got = merge(&p, &["--base", &remote]);
+    assert!(got.starts_with("merge=done "), "{got}");
+    let pushed = push_text(&p);
+    assert!(pushed.starts_with("push=done "), "{pushed}");
+    assert!(!pushed.contains("forced"), "{pushed}");
 }
 
 /// Serves the issue and the PR of `pushed_run` as the host would show them.
@@ -3105,7 +3121,7 @@ fn sha_stop(p: &Project, why: &str) -> String {
         .text()
 }
 
-/// GW-R-083, GW-R-084, GW-R-087, GW-R-089, S1 — after an outside merge with a stage left the sha stop offers continue, and that stage's commit pushes.
+/// GW-R-083, GW-R-084, GW-R-087, GW-R-089, GW-R-151, S1 — after an outside merge with a stage left the sha stop offers continue, and that stage's commit pushes.
 #[test]
 fn it_sha_refusal_after_an_outside_merge_offers_continue() {
     let (p, _, _) = diverged_run();
@@ -3116,6 +3132,7 @@ fn it_sha_refusal_after_an_outside_merge_offers_continue() {
     let stop = sha_stop(&p, &why);
     assert!(stop.contains(&format!("mismatch={why}")), "{stop}");
     assert!(stop.contains("a) continue with the next stage"), "{stop}");
+    assert!(stop.contains("ferrule run merge demo"), "{stop}");
     assert!(
         stop.contains("b) fixed outside ferrule, push again"),
         "{stop}"

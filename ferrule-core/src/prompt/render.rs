@@ -705,6 +705,10 @@ fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
         format!("Question · {} · 1 decision", run.slug),
         format!("## 1. the push is refused: mismatch={mismatch}"),
         "The push stays refused until a stage commit lands on top of the current head.".to_owned(),
+        format!(
+            "A merge of the base made by hand is recorded with ferrule run merge {}; push again after it.",
+            run.slug
+        ),
         "Options:".to_owned(),
     ];
     let left = run.stage_left()?;
@@ -735,13 +739,14 @@ fn blocked(run: &mut Run, args: &[(String, String)]) -> Result<Vec<String>, Erro
             return Ok(vec![
                 format!("Question · {} · 1 decision", run.slug),
                 format!("## 1. the branch has diverged: local={local} remote={remote}"),
-                "Rebase it through ferrule or resolve it outside ferrule; never force-push by hand."
+                "Rebase or merge it through ferrule, or resolve it outside ferrule and record it with the rebase or merge command; never force-push by hand."
                     .to_owned(),
                 "Options:".to_owned(),
                 "- a) rebase through ferrule".to_owned(),
-                "- b) resolved outside ferrule, push again".to_owned(),
-                "- c) stop".to_owned(),
-                "Answer: <1: a | b | c>".to_owned(),
+                "- b) merge through ferrule".to_owned(),
+                "- c) resolved outside ferrule, push again".to_owned(),
+                "- d) stop".to_owned(),
+                "Answer: <1: a | b | c | d>".to_owned(),
             ]);
         }
         (None, None, Some(mismatch)) => return sha(run, mismatch),

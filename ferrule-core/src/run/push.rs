@@ -61,7 +61,7 @@ impl PushRefused {
             PushRefused::Diverged(d) => Refusal::new("push", "diverged")
                 .field("local", &d.local)
                 .field("remote", &d.remote)
-                .hint("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug>, or resolve it outside ferrule; never force-push by hand"),
+                .hint(format!("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> or merge it with ferrule run merge <slug> --base {}, or resolve it outside ferrule; never force-push by hand", d.remote)),
             PushRefused::Lease { remote, pushed } => Refusal::new("push", "lease")
                 .field("remote", remote)
                 .field("pushed", pushed.as_deref().unwrap_or("none"))

@@ -155,15 +155,17 @@ Refusals (stdout, exit 1):
   push=refused reason=no-branch hint=check out a branch first
       `--no-run` on a detached head. Fix: check out a branch.
   push=refused reason=sha mismatch=<why> hint=push a stage's last commit= on the run's branch: ferrule stage verify
-      The worktree head is not a stage's last verified `commit=`. <why> is
+      The worktree head is neither a stage's last verified `commit=` nor the
+      run's recorded merge head. <why> is
       card, missing, off-branch or card-commit (see `ferrule stage verify`).
-  push=refused reason=diverged local=<sha> remote=<sha> hint=the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug>, or resolve it outside ferrule; never force-push by hand
+  push=refused reason=diverged local=<sha> remote=<sha> hint=the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> or merge it with ferrule run merge <slug> --base <remote>, or resolve it outside ferrule; never force-push by hand
       The remote branch's head is not an ancestor of the local head: the
       local branch is behind it or both moved. Checked after `git fetch`,
       before the fast checks, with `--no-run` too. A check that cannot complete
       (no network, a remote asking for credentials, 60 seconds) lets the push
-      go on. Fix: `ferrule run rebase <slug>` in a run, or resolve it outside
-      ferrule; never force-push by hand.
+      go on. Fix: `ferrule run rebase <slug>` or `ferrule run merge <slug> --base
+      <remote>` in a run, or resolve it outside ferrule; never force-push by
+      hand.
   push=refused reason=lease remote=<sha|none> pushed=<sha|none> hint=origin's branch moved since ferrule last pushed it: someone else pushed; ask the user, never force-push by hand
       Only after a rebase recorded since the last push: origin's branch is
       not the head ferrule last pushed (`none`: absent). Checked before the
@@ -273,8 +275,8 @@ pub enum PrCommand {
     },
     /// Push the run's branch and update or open the draft PR.
     ///
-    /// The branch head must be a stage's verified commit and pass the
-    /// fast checks; the push is logged.
+    /// The branch head must be a stage's verified commit or the run's
+    /// recorded merge head, and pass the fast checks; the push is logged.
     #[command(after_long_help = PR_PUSH_AFTER_LONG_HELP)]
     Push {
         /// The run's slug; omitted with `--no-run`.

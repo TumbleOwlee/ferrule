@@ -514,11 +514,12 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
     );
     assert!(!bullet.contains("guide show replan"), "{bullet}");
     assert!(bullet.contains("rebase through ferrule"), "{bullet}");
+    assert!(bullet.contains("merge through ferrule"), "{bullet}");
     assert!(bullet.contains("resolve it outside ferrule"), "{bullet}");
     assert!(bullet.contains("never force-push by hand"), "{bullet}");
 }
 
-/// GW-R-016 — the blocked stop's `1: a` rebases, `1: b` pushes again, `1: c` halts the run.
+/// GW-R-016, GW-R-152 — the blocked stop's `1: a` rebases, `1: b` merges the remote head, `1: c` pushes again, `1: d` halts the run.
 #[test]
 fn it_stages_guide_rebases_or_pushes_again_after_a_divergence() {
     let tmp = tempfile::tempdir().unwrap();
@@ -534,10 +535,14 @@ fn it_stages_guide_rebases_or_pushes_again_after_a_divergence() {
         "{bullet}"
     );
     assert!(
-        bullet.contains("`1: b` → `ferrule pr push demo` again"),
+        bullet.contains("`1: b` → `ferrule run merge demo --base <remote>`"),
         "{bullet}"
     );
-    assert!(bullet.contains("`1: c` → the run halts"), "{bullet}");
+    assert!(
+        bullet.contains("`1: c` → `ferrule pr push demo` again"),
+        "{bullet}"
+    );
+    assert!(bullet.contains("`1: d` → the run halts"), "{bullet}");
 }
 
 /// GW-R-082 — a sha push refusal goes to the sha stop with the refusal's `mismatch=`, never to a re-plan.
@@ -631,6 +636,84 @@ fn it_stages_guide_reruns_the_rebase_after_status_rebased() {
     assert!(bullet.contains("rebase=refused"), "{bullet}");
 }
 
+/// GW-R-147 — a merge conflict goes to the implementer of the newest committed stage.
+#[test]
+fn it_stages_guide_sends_a_merge_conflict_to_the_implementer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let bullet = text
+        .lines()
+        .find(|l| l.contains("`merge=conflict paths=<n>`"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(bullet.contains("newest on the run's cards"), "{bullet}");
+    assert!(bullet.contains("status=merged"), "{bullet}");
+}
+
+/// GW-R-150 — `status=merged` reruns the merge command, then pushes.
+#[test]
+fn it_stages_guide_reruns_the_merge_after_status_merged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let bullet = text
+        .lines()
+        .find(|l| l.contains("`status=merged` →"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(
+        bullet.contains("`ferrule run merge demo` again"),
+        "{bullet}"
+    );
+    assert!(bullet.contains("`ferrule pr push demo`"), "{bullet}");
+    assert!(bullet.contains("merge=refused"), "{bullet}");
+}
+
+/// GW-R-148 — the implementer resolves a merge conflict without concluding it and ends on `status=merged`.
+#[test]
+fn it_implementer_guide_resolves_a_merge_without_concluding_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let section = ok(
+        root,
+        &[
+            "guide",
+            "show",
+            "implementer",
+            "--slug",
+            "demo",
+            "--section",
+            "Merge conflict",
+        ],
+    );
+    assert!(section.contains("--diff-filter=U"), "{section}");
+    assert!(section.contains("status=merged"), "{section}");
+    assert!(!section.contains("git commit"), "{section}");
+    assert!(!section.contains("git merge --continue"), "{section}");
+}
+
+/// GW-R-153 — both review guides take the newest merge head as a stage's base.
+#[test]
+fn it_review_guides_take_the_merge_head_as_the_stage_base() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let review = ok(root, &["guide", "show", "stage-review", "--slug", "demo"]);
+    let line = review
+        .lines()
+        .find(|l| l.contains("base = the previous stage's commit"))
+        .unwrap_or_else(|| panic!("{review}"));
+    assert!(line.contains("newest `merge=` head"), "{line}");
+    let reviewer = ok(root, &["guide", "show", "reviewer", "--slug", "demo"]);
+    let line = reviewer
+        .lines()
+        .find(|l| l.contains("Scope token from caller"))
+        .unwrap_or_else(|| panic!("{reviewer}"));
+    assert!(line.contains("newest `merge=` head"), "{line}");
+}
+
 /// GW-R-059 — the implementer resolves only the conflicted files and ends on `status=rebased`.
 #[test]
 fn it_implementer_guide_resolves_only_the_conflicted_files() {
@@ -669,6 +752,7 @@ fn it_resume_guide_rebases_a_pr_conflicting_with_its_base() {
         .find(|l| l.contains("conflicts with its base"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.contains("`ferrule run rebase demo`"), "{line}");
+    assert!(line.contains("`ferrule run merge demo`"), "{line}");
     assert!(line.contains("`ferrule pr push demo`"), "{line}");
 }
 
@@ -685,6 +769,10 @@ fn it_resume_guide_resolves_a_diverged_row_outside_ferrule() {
         .unwrap_or_else(|| panic!("{text}"));
     assert!(row.contains("outside ferrule"), "{row}");
     assert!(row.contains("`ferrule run rebase demo`"), "{row}");
+    assert!(
+        row.contains("`ferrule run merge demo --base <remote>`"),
+        "{row}"
+    );
     assert!(row.contains("never by a force-push by hand"), "{row}");
 }
 

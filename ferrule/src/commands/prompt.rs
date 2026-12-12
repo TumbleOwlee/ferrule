@@ -30,14 +30,17 @@ Output:
   blocked              a one-decision question: a) answer, b) re-plan, c) stop;
                        with `--local <sha> --remote <sha>` (a diverged push
                        refusal's `local=` and `remote=`) a question naming no
-                       stage, saying to rebase through ferrule or resolve it
-                       outside ferrule and never force-push by hand:
-                       a) rebase through ferrule, b) resolved outside
-                       ferrule, push again, c) stop; with `--mismatch <why>`
-                       (a sha push refusal's `mismatch=`) a question naming no
-                       stage, saying the push stays refused until a stage
-                       commit lands on top: a) continue with the next stage,
-                       push after its commit (only while a stage is left),
+                       stage, saying to rebase or merge through ferrule, or
+                       resolve it outside ferrule and record it with the
+                       rebase or merge command, never force-push by hand:
+                       a) rebase through ferrule, b) merge through ferrule,
+                       c) resolved outside ferrule, push again, d) stop; with
+                       `--mismatch <why>` (a sha push refusal's `mismatch=`) a
+                       question naming no stage, saying the push stays refused
+                       until a stage commit lands on top and a merge of the
+                       base made by hand is recorded with `ferrule run merge
+                       <slug>`, then pushed again: a) continue with the next
+                       stage, push after its commit (only while a stage is left),
                        b) fixed outside ferrule, push again, c) stop
   auto                 `Landed <stage> · ... · next: <s<n>|gate 4>`; no log
   gate2-notice, replan-notice
