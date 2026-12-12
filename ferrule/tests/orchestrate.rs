@@ -1879,6 +1879,54 @@ fn it_stage_red_runs_the_prefixed_command() {
     );
 }
 
+/// GW-R-132, GW-R-133, S2 — an escaping command gets the escaped bare name; the card logs the full name.
+#[test]
+fn it_stage_red_escapes_the_name_for_an_escaping_command() {
+    let p = stage_project();
+    append_config(
+        &p,
+        r#"[[test.command]]
+prefix = "vt:"
+escape = "regex"
+run = ["sh", "-c", "printf '%s\n' \"$1\" > vt.arg; exit 1", "sh", "{test}"]
+"#,
+    );
+    let got = in_dir(
+        &p,
+        &p.worktree(),
+        &["stage", "red", "demo.s1", "vt:formats (rounded)"],
+    );
+    assert_eq!(got, "red=recorded tests=vt:formats (rounded)\nexit=0");
+    let arg = std::fs::read_to_string(p.worktree().join("vt.arg")).unwrap();
+    assert_eq!(arg.trim_end(), r"formats \(rounded\)");
+    let card = p.ok(&["board", "show", "demo.s1"]);
+    assert!(
+        card.contains("test-red test=\"vt:formats (rounded)\""),
+        "{card}"
+    );
+}
+
+/// GW-E-048, S3 — a command without `escape` gets the name as given.
+#[test]
+fn it_stage_red_passes_the_name_as_given_without_escape() {
+    let p = stage_project();
+    append_config(
+        &p,
+        r#"[[test.command]]
+prefix = "py:"
+run = ["sh", "-c", "printf '%s\n' \"$1\" > py.arg; exit 1", "sh", "{test|}"]
+"#,
+    );
+    let got = in_dir(
+        &p,
+        &p.worktree(),
+        &["stage", "red", "demo.s1", "py:test_x[a-b]"],
+    );
+    assert_eq!(got, "red=recorded tests=py:test_x[a-b]\nexit=0");
+    let arg = std::fs::read_to_string(p.worktree().join("py.arg")).unwrap();
+    assert_eq!(arg.trim_end(), "test_x[a-b]");
+}
+
 /// S4 — a join given the one name of `stage red` reads as that name.
 #[test]
 fn it_stage_red_runs_a_join_with_one_name() {

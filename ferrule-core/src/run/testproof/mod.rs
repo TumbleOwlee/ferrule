@@ -16,7 +16,7 @@ use crate::config::Step;
 use crate::run::commit::CommitRefused;
 use crate::run::gauntlet;
 use crate::store::{Board, Reader};
-use template::Template;
+use template::{Escape, Template};
 
 /// The tests a diff adds, removes or rewrites, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -239,6 +239,7 @@ pub struct TestCommand {
     template: Template,
     /// Source of the failure pattern, `{test}` still in it.
     failed: Option<String>,
+    escape: Escape,
     pub detect: Option<Detector>,
     pub timeout: Duration,
 }
@@ -251,10 +252,13 @@ impl TestCommand {
     }
 
     /// The template expanded with the test names `bare`: `{test}` takes the
-    /// first, a repeat group repeats per name, a join joins them all.
+    /// first, a repeat group repeats per name, a join joins them all. With
+    /// regex escaping each name is escaped first; the template's own text never.
     #[must_use]
     pub fn argv(&self, bare: &[&str]) -> Vec<String> {
-        self.template.argv(bare)
+        let names: Vec<_> = bare.iter().map(|n| self.escape.apply(n)).collect();
+        let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+        self.template.argv(&names)
     }
 
     /// Whether one call takes many tests: `run` holds a repeat group or a join.
@@ -325,7 +329,8 @@ impl TestCommands {
     /// beside a repeat group or join, one of several without a prefix,
     /// a prefix starting another, a pattern that is no regular expression, a
     /// declaration pattern without a `name` group, or `files` and `declare`
-    /// not set together; the message names the command.
+    /// not set together, or an `escape` other than `regex`; the message names
+    /// the command.
     pub fn from_config(test: &crate::config::Test) -> Result<TestCommands, String> {
         let several = test.command.len() > 1;
         let mut commands = Vec::new();
@@ -344,6 +349,11 @@ impl TestCommands {
             if let Some(f) = &c.failed {
                 check(f).map_err(|e| format!("{who}: failed is no regular expression: {e}"))?;
             }
+            let escape = match c.escape.as_deref() {
+                None => Escape::AsGiven,
+                Some("regex") => Escape::Regex,
+                Some(v) => return Err(format!("{who}: escape must be `regex`, got `{v}`")),
+            };
             if c.files.is_empty() != c.declare.is_none() {
                 return Err(format!("{who}: files and declare go together"));
             }
@@ -367,6 +377,7 @@ impl TestCommands {
                 prefix: c.prefix.clone().filter(|p| !p.is_empty()),
                 template,
                 failed: c.failed.clone(),
+                escape,
                 detect,
                 timeout: test.timeout,
             });
@@ -443,6 +454,7 @@ mod tests {
             prefix: prefix.map(str::to_owned),
             run: strings(run),
             failed: failed.map(str::to_owned),
+            escape: None,
             files: Vec::new(),
             declare: None,
         }
@@ -783,5 +795,78 @@ mod tests {
         };
         let argv = command.argv(&[bare]);
         assert_eq!(argv, strings(&["run", "--filter=a::b", "xa::by"]));
+    }
+
+    fn escaping(run: &[&str]) -> TestCommand {
+        let c = TestCommandConfig {
+            escape: Some("regex".into()),
+            ..cfg(None, run, None)
+        };
+        cmds(vec![c]).commands.remove(0)
+    }
+
+    /// GW-R-132 — a plain `{test}`, a repeat group and a join all take escaped names.
+    #[test]
+    fn ut_argv_escapes_names_in_every_expansion() {
+        let names = ["a.b", "c*"];
+        assert_eq!(
+            escaping(&["x", "{test}"]).argv(&names),
+            strings(&["x", r"a\.b"])
+        );
+        assert_eq!(
+            escaping(&["x", "{-t {test}}"]).argv(&names),
+            strings(&["x", "-t", r"a\.b", "-t", r"c\*"])
+        );
+        assert_eq!(
+            escaping(&["x", "{test|}"]).argv(&names),
+            strings(&["x", r"a\.b|c\*"])
+        );
+    }
+
+    /// GW-E-053 — a join's separator and the argument's own text pass as written.
+    #[test]
+    fn ut_argv_escapes_only_the_names() {
+        assert_eq!(
+            escaping(&["x", "--t=^a.{test|}$"]).argv(&["b.c", "d"]),
+            strings(&["x", r"--t=^a.b\.c|d$"])
+        );
+    }
+
+    /// GW-E-048 — without escaping, names pass as given in all three forms.
+    #[test]
+    fn ut_argv_without_escape_passes_names_as_given() {
+        let names = ["a.b", "c*"];
+        let plain = cmds(vec![cfg(None, &["x", "{test}"], None)]);
+        assert_eq!(plain.commands[0].argv(&names), strings(&["x", "a.b"]));
+        let group = cmds(vec![cfg(None, &["x", "{-t {test}}"], None)]);
+        assert_eq!(
+            group.commands[0].argv(&names),
+            strings(&["x", "-t", "a.b", "-t", "c*"])
+        );
+        let join = cmds(vec![cfg(None, &["x", "{test|}"], None)]);
+        assert_eq!(join.commands[0].argv(&names), strings(&["x", "a.b|c*"]));
+    }
+
+    /// GW-E-054 — an escape other than `regex` is refused, naming the command.
+    #[test]
+    fn ut_test_escape_must_be_regex() {
+        let bad = |prefix: Option<&str>| {
+            let t = Test {
+                command: vec![TestCommandConfig {
+                    escape: Some("glob".into()),
+                    ..cfg(prefix, &["x", "{test}"], None)
+                }],
+                timeout: Duration::from_secs(30),
+            };
+            TestCommands::from_config(&t).unwrap_err()
+        };
+        assert_eq!(
+            bad(None),
+            "test command 1: escape must be `regex`, got `glob`"
+        );
+        assert_eq!(
+            bad(Some("vt:")),
+            "test command `vt:`: escape must be `regex`, got `glob`"
+        );
     }
 }

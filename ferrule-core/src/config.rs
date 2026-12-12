@@ -185,6 +185,9 @@ pub struct TestCommandConfig {
     /// A regular expression a failing run prints a line of; `{test}` stands
     /// for the escaped name. Unset: a non-zero exit is the failure.
     pub failed: Option<String>,
+    /// `"regex"`: every test name in `run` gets its regex metacharacters
+    /// backslash-escaped. Unset: names unescaped.
+    pub escape: Option<String>,
     /// Globs of the files this command's tests live in.
     #[serde(default)]
     pub files: Vec<String>,
@@ -249,6 +252,7 @@ fn test_commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<TestCommandConfi
             prefix: None,
             run,
             failed: None,
+            escape: None,
             files: Vec::new(),
             declare: None,
         }]);
@@ -422,6 +426,7 @@ mod tests {
                 prefix: None,
                 run: vec!["sh".into(), "-c".into(), "run --filter={test}".into()],
                 failed: None,
+                escape: None,
                 files: Vec::new(),
                 declare: None,
             }]
