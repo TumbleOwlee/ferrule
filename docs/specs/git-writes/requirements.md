@@ -248,6 +248,10 @@
 
 **GW-R-117** — A test's body holds at least the lines of its declaration's match, even when the next declaration starts on the match's last line.
 
+**GW-R-130** — A repeat group, a whole `run` argument other than `{test}` itself that starts with `{`, ends with `}` and holds `{test}` between those braces, expands once per test name, in order, into the whitespace-separated words between its braces, `{test}` in each replaced by that name.
+
+**GW-R-131** — A join `{test<sep>}` in a `run` argument, `<sep>` being the non-empty text up to the next `}`, expands in place to the test names joined by `<sep>`.
+
 ## Files list
 
 **GW-R-077** — A stage changing a file outside its `files` list is noted on the card and blocks neither the commit nor the review.

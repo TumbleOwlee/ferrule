@@ -280,7 +280,17 @@
 
 **GA-R-115** — A batched or skipped stage's checks also run the review-level steps, `{crates}` as the crates its own diff touches.
 
-**GA-R-176** — `ferrule ci gauntlet --stage` runs each test the stage adds or rewrites with the test command `ferrule stage red` would pick for that test and the same timeout.
+**GA-R-176** — `ferrule ci gauntlet --stage` runs each test the stage adds or rewrites with the test command `ferrule stage red` would pick for that test and the same timeout, all of one command's tests in one call, a batched call, when its `run` holds a repeat group or a join, else one call per test.
+
+**GA-R-185** — A stage-check call that exits zero passes, even when its output matches its command's failure pattern, the regular expression of the command's `failed` key.
+
+**GA-R-186** — A stage-check call with a failure pattern that exits non-zero reports as failed each test whose pattern, `{test}` replaced by the test's name without its prefix, matches a line of the call's output.
+
+**GA-R-187** — A stage-check call that fails with no test attributed reports every test of that call as failed.
+
+**GA-R-188** — A failing stage-check call reports its failed tests as one `step=` value, `test:<name>` entries joined by commas, so a single failing test reads `step=test:<name>` as before.
+
+**GA-R-189** — The first failing stage-check call ends the checks; the calls after it do not run.
 
 ## Stage questions
 
