@@ -287,7 +287,15 @@ fn guard_list(
             }
             continue;
         }
-        let progress = underway_check(name, args, cwd, policy);
+        // Only the words `git merge --abort` open the way out: `git -C <dir>
+        // merge --abort`, `rtk git`, `env git`, `/usr/bin/git`, `X=1 git` and an
+        // alias stay with the replaced list. A stopped rebase's `--continue` and
+        // `--abort` need no opening: the replaced list never refuses them.
+        let bare = matches!(c.words.as_slice(), [g, m, a, ..] if g == "git" && m == "merge" && a == "--abort");
+        let progress = match underway_check(name, args, cwd, policy) {
+            InProgress::Open if !bare => InProgress::Pass,
+            p => p,
+        };
         let reason = owned_redirect(c, cwd)
             .or_else(|| fed_shell(c, name, args))
             .or_else(|| owned_edit(c, name, args, cwd))
@@ -1866,7 +1874,7 @@ mod tests {
     }
 
     /// SG-R-029, SG-R-030 — in a worktree with a merge in progress only
-    /// staging, `--abort` and read-only git run.
+    /// staging, the bare `--abort` and read-only git run.
     #[test]
     fn ut_a_merging_worktree_opens_staging_and_abort() {
         let root = tempfile::tempdir().unwrap();
@@ -1891,6 +1899,17 @@ mod tests {
         ] {
             let r = shell(cmd, &wt, policy).unwrap_or_else(|| panic!("{cmd} allowed"));
             assert_eq!(r, MERGING_REASON, "{cmd}");
+        }
+        for cmd in [
+            "git -C wt merge --abort",
+            "rtk git merge --abort",
+            "env git merge --abort",
+            "/usr/bin/git merge --abort",
+            "X=1 git merge --abort",
+            "git -c alias.x='merge --abort' x",
+        ] {
+            let r = shell(cmd, &wt, policy).unwrap_or_else(|| panic!("{cmd} allowed"));
+            assert!(!r.is_empty(), "{cmd}");
         }
         assert!(MERGING_REASON.contains("git merge --abort"));
         assert!(MERGING_REASON.contains("ferrule run merge"));
