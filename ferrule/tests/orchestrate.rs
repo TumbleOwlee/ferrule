@@ -163,9 +163,13 @@ impl Project {
         self.root.parent().unwrap().join("origin.git")
     }
 
-    /// A sibling clone of the origin on `branch`.
+    /// A sibling clone of the origin on `branch`, brought up to date when it exists.
     fn sibling(&self, name: &str, branch: &str) -> PathBuf {
         let dir = self.root.parent().unwrap().join(name);
+        if dir.is_dir() {
+            git(&dir, &["pull", "-q", "--ff-only", "origin", branch]);
+            return dir;
+        }
         git(
             self.root.parent().unwrap(),
             &[
@@ -2416,7 +2420,7 @@ fn it_commit_reports_reason_git_for_a_refusing_hook() {
     assert!(got.contains("stderr"), "{got}");
 }
 
-/// GW-E-004 — a merge in progress whose index equals HEAD is concluded by the commit, not refused.
+/// GW-E-004 — outside a run, a merge in progress whose index equals HEAD is concluded by the commit, not refused.
 #[test]
 fn it_commit_concludes_a_merge_whose_index_equals_head() {
     let p = stage_project();
@@ -2444,7 +2448,7 @@ fn it_commit_concludes_a_merge_whose_index_equals_head() {
     assert_eq!(quiet.code(), Some(0));
     assert!(!git(&wt, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_empty());
 
-    let got = in_dir(&p, &wt, &["stage", "commit", "demo.s1", "-m", "merge"]);
+    let got = in_dir(&p, &wt, &["stage", "commit", "--no-run", "-m", "merge"]);
     assert!(got.starts_with("commit=done sha="), "{got}");
     let parents = git(&wt, &["rev-list", "--parents", "-n", "1", "HEAD"]);
     assert_eq!(parents.split_whitespace().count(), 3, "{parents}");
@@ -4141,6 +4145,93 @@ fn it_rebase_refuses_while_a_rebase_is_in_progress() {
         assert!(got.contains(want), "{want}: {got}");
     }
     assert_eq!(cards(&p), before);
+}
+
+/// A raw merge of a moved `origin/main` that conflicts with stage s1's file and stops.
+fn merge_conflicted(p: &Project) {
+    push_main(p, "src/client.rs", "base\n");
+    let wt = p.worktree();
+    git(&wt, &["fetch", "-q", "origin", "main"]);
+    let got = git_status(&wt, &["merge", "--no-edit", "origin/main"]);
+    assert!(!got.status.success(), "{got:?}");
+    assert!(
+        git_status(&wt, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+            .status
+            .success()
+    );
+}
+
+/// GW-R-146 — a stage commit, with and without `--adopt`, is refused while a merge is in progress.
+#[test]
+fn it_stage_commit_refuses_during_a_merge() {
+    let p = pushed_s1();
+    merge_conflicted(&p);
+    for args in [
+        &["stage", "commit", "demo.s1", "-m", "x"][..],
+        &["stage", "commit", "demo.s1", "--adopt", "HEAD"][..],
+    ] {
+        let got = p.in_wt(args);
+        assert!(
+            got.starts_with("commit=refused reason=merging hint="),
+            "{got}"
+        );
+    }
+}
+
+/// GW-R-057 — a merge in progress refuses a rebase and logs nothing.
+#[test]
+fn it_rebase_refuses_while_a_merge_is_in_progress() {
+    let p = pushed_s1();
+    merge_conflicted(&p);
+    let before = cards(&p);
+    let head = wt_head(&p);
+    let got = rebase(&p, &[]);
+    assert!(
+        got.starts_with("rebase=refused reason=in-progress hint="),
+        "{got}"
+    );
+    assert!(got.contains("git merge --abort"), "{got}");
+    assert_eq!(cards(&p), before);
+    assert_eq!(wt_head(&p), head);
+}
+
+/// GW-R-043 — merge commits are left out of the comparison, so a branch holding a merge maps.
+#[test]
+fn it_rebase_maps_a_branch_holding_a_merge() {
+    let p = pushed_s1();
+    let wt = p.worktree();
+    push_main(&p, "a.txt", "a\n");
+    git(&wt, &["fetch", "-q", "origin", "main"]);
+    git(&wt, &["merge", "-q", "--no-edit", "origin/main"]);
+    p.land("s2", "src/tab.rs");
+    push_main(&p, "b.txt", "b\n");
+    let got = rebase(&p, &[]);
+    let head = wt_head(&p);
+    assert!(
+        got.starts_with(&format!("rebase=done head={head} mapped=3")),
+        "{got}"
+    );
+}
+
+/// GW-R-042, GW-R-050 — a branch rebased by hand is recorded and then force-pushed with a lease.
+#[test]
+fn it_rebase_records_a_branch_rebased_by_hand() {
+    let p = pushed_s1();
+    p.diverge_branch("main");
+    let wt = p.worktree();
+    git(&wt, &["fetch", "-q", "origin", "main"]);
+    git(&wt, &["rebase", "-q", "origin/main"]);
+    let got = rebase(&p, &[]);
+    let head = wt_head(&p);
+    assert!(got.starts_with("rebase=done "), "{got}");
+    assert!(got.contains("mapped=2"), "{got}");
+    let s1 = p.ok(&["board", "show", "demo.s1"]);
+    assert!(s1.contains(&format!("commit={head}")), "{s1}");
+    let pushed = push_text(&p);
+    assert!(
+        pushed.starts_with(&format!("push=done sha={head} checks=fast forced")),
+        "{pushed}"
+    );
 }
 
 /// GW-R-047 — an aborted rebase leaves the branch and the cards as before.

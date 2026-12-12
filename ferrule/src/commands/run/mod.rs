@@ -151,7 +151,7 @@ Refusals (stdout, exit 1):
   rebase=refused reason=state card=<id>
       A stage card is inprogress
   rebase=refused reason=in-progress
-      A rebase is already in progress in the worktree
+      A rebase or a merge is already in progress in the worktree
   rebase=refused reason=no-merge-base
       The branch point with the base cannot be found
   rebase=refused reason=count old=<n> new=<n>

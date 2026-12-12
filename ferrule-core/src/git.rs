@@ -154,6 +154,25 @@ pub fn rebase_in_progress(dir: &Path) -> bool {
     git_dir(dir).is_some_and(|g| g.join("rebase-merge").exists() || g.join("rebase-apply").exists())
 }
 
+/// What is stopped in a checkout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Underway {
+    Rebase,
+    Merge,
+}
+
+/// `Rebase` per [`rebase_in_progress`], else `Merge` when the git dir holds
+/// `MERGE_HEAD`; a `dir` that is no checkout has neither.
+#[must_use]
+pub fn underway(dir: &Path) -> Option<Underway> {
+    if rebase_in_progress(dir) {
+        return Some(Underway::Rebase);
+    }
+    git_dir(dir)
+        .is_some_and(|g| g.join("MERGE_HEAD").exists())
+        .then_some(Underway::Merge)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +216,36 @@ mod tests {
         assert!(g(&wt, &["rebase", "--abort"]));
         assert!(!rebase_in_progress(&wt));
         assert!(!rebase_in_progress(t.path()));
+    }
+
+    /// A conflicted merge reads as `Merge`, a stopped rebase as `Rebase`.
+    #[test]
+    fn ut_underway_tells_a_merge_from_a_rebase() {
+        let t = tempfile::tempdir().unwrap();
+        let main = t.path().join("m");
+        let wt = t.path().join("w");
+        std::fs::create_dir(&main).unwrap();
+        assert!(g(&main, &["init", "-q", "-b", "main"]));
+        std::fs::write(main.join("f"), "0\n").unwrap();
+        assert!(g(&main, &["add", "f"]));
+        assert!(g(&main, &["commit", "-qm", "0"]));
+        assert!(g(
+            &main,
+            &["worktree", "add", "-q", "-b", "feat", wt.to_str().unwrap()]
+        ));
+        std::fs::write(wt.join("f"), "feat\n").unwrap();
+        assert!(g(&wt, &["commit", "-qam", "feat"]));
+        std::fs::write(main.join("f"), "main\n").unwrap();
+        assert!(g(&main, &["commit", "-qam", "main"]));
+        assert_eq!(underway(&wt), None);
+        assert!(!g(&wt, &["rebase", "main"]));
+        assert_eq!(underway(&wt), Some(Underway::Rebase));
+        assert!(g(&wt, &["rebase", "--abort"]));
+        assert!(!g(&wt, &["merge", "--no-edit", "main"]));
+        assert_eq!(underway(&wt), Some(Underway::Merge));
+        assert!(g(&wt, &["merge", "--abort"]));
+        assert_eq!(underway(&wt), None);
+        assert_eq!(underway(t.path()), None);
     }
 
     #[test]

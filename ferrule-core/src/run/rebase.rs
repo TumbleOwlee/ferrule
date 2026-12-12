@@ -49,7 +49,8 @@ pub enum RebaseRefused {
     State {
         card: String,
     },
-    InProgress,
+    /// A rebase or a merge is stopped in the worktree.
+    InProgress(git::Underway),
     NoMergeBase,
     Count {
         old: usize,
@@ -85,8 +86,11 @@ impl RebaseRefused {
                 .hint(format!(
                     "wait for {card} to reach inreview, then rebase again"
                 )),
-            RebaseRefused::InProgress => Refusal::new("rebase", "in-progress").hint(format!(
+            RebaseRefused::InProgress(git::Underway::Rebase) => Refusal::new("rebase", "in-progress").hint(format!(
                 "a rebase is already in progress: resolve the conflicts, stage them and run `GIT_EDITOR=true git rebase --continue`, or run `git rebase --abort`, then run `ferrule run rebase {slug}` again"
+            )),
+            RebaseRefused::InProgress(git::Underway::Merge) => Refusal::new("rebase", "in-progress").hint(format!(
+                "a merge is in progress: resolve the conflicts, stage them and run the same ferrule run merge again, or run git merge --abort, then run `ferrule run rebase {slug}` again"
             )),
             RebaseRefused::NoMergeBase => Refusal::new("rebase", "no-merge-base").hint(
                 "the branch point with the base cannot be found: ask the user",
@@ -117,7 +121,15 @@ fn short(wt: &Path, rev: &str) -> String {
 
 fn list(wt: &Path, tip: &str, base: &str) -> Option<Vec<String>> {
     let point = git::out(wt, &["merge-base", tip, base]).filter(|s| !s.is_empty())?;
-    let out = git::out(wt, &["rev-list", "--reverse", &format!("{point}..{tip}")])?;
+    let out = git::out(
+        wt,
+        &[
+            "rev-list",
+            "--reverse",
+            "--no-merges",
+            &format!("{point}..{tip}"),
+        ],
+    )?;
     Some(out.split_whitespace().map(str::to_owned).collect())
 }
 
@@ -149,6 +161,91 @@ fn pairs(
     pairs
 }
 
+/// A run's worktree and base, ready for a rebase.
+pub(crate) struct Prepared {
+    /// The run's worktree.
+    pub wt: PathBuf,
+    /// The named base, or `origin/<main branch>` after the fetch.
+    pub base: String,
+}
+
+/// Why a run is not ready for a rebase.
+pub(crate) enum Pre {
+    Card,
+    Branch(String),
+    NoWorktree,
+    Dirty,
+    State { card: String },
+    InProgress(git::Underway),
+    Git(git::GitError),
+}
+
+impl From<Pre> for RebaseRefused {
+    fn from(p: Pre) -> Self {
+        match p {
+            Pre::Card => RebaseRefused::Card,
+            Pre::Branch(b) => RebaseRefused::Branch(b),
+            Pre::NoWorktree => RebaseRefused::NoWorktree,
+            Pre::Dirty => RebaseRefused::Dirty,
+            Pre::State { card } => RebaseRefused::State { card },
+            Pre::InProgress(u) => RebaseRefused::InProgress(u),
+            Pre::Git(e) => RebaseRefused::Git(e),
+        }
+    }
+}
+
+/// The checks every base-moving command shares, in order: the card, the
+/// worktree, a rebase or merge in progress, the branch, uncommitted changes,
+/// an `inprogress` stage; then the base, named or `origin/<main branch>`
+/// after a fetch.
+///
+/// # Errors
+/// The board could not be read.
+pub(crate) fn prepare(
+    db: &Board,
+    layout: &Layout,
+    config: &Config,
+    slug: &str,
+    base: Option<&str>,
+) -> Result<Result<Prepared, Pre>, Error> {
+    let (state, wt, branch, stages) = db.read(|r| {
+        Ok::<_, rusqlite::Error>((
+            r.state(slug)?,
+            r.worktree(layout, slug, slug)?,
+            r.field(slug, "branch")?,
+            board::stages(r.conn(), slug)?,
+        ))
+    })?;
+    if state.is_none() {
+        return Ok(Err(Pre::Card));
+    }
+    if !wt.is_dir() {
+        return Ok(Err(Pre::NoWorktree));
+    }
+    if let Some(u) = git::underway(&wt) {
+        return Ok(Err(Pre::InProgress(u)));
+    }
+    let branch = branch.unwrap_or_default();
+    if git::out(&wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() != Some(&branch) {
+        return Ok(Err(Pre::Branch(branch)));
+    }
+    if gauntlet::dirty(&wt) {
+        return Ok(Err(Pre::Dirty));
+    }
+    if let Some((_, id, _)) = stages.iter().find(|(_, _, s)| *s == State::InProgress) {
+        return Ok(Err(Pre::State { card: id.clone() }));
+    }
+    let base = if let Some(b) = base {
+        b.to_owned()
+    } else {
+        if let Err(e) = git::run(&wt, &["fetch", "-q", "origin", &config.main_branch]) {
+            return Ok(Err(Pre::Git(e)));
+        }
+        format!("origin/{}", config.main_branch)
+    };
+    Ok(Ok(Prepared { wt, base }))
+}
+
 /// Rebases run `slug`'s branch onto `onto` (default `origin/<main branch>`,
 /// fetched first), then logs each stage commit's rebased twin on its card
 /// and `rebase=` on the run card.
@@ -163,42 +260,11 @@ pub fn rebase(
     onto: Option<&str>,
     now: &str,
 ) -> Result<Result<Rebased, RebaseRefused>, Error> {
-    let (state, wt, branch, stages, events) = db.read(|r| {
-        Ok::<_, rusqlite::Error>((
-            r.state(slug)?,
-            r.worktree(layout, slug, slug)?,
-            r.field(slug, "branch")?,
-            board::stages(r.conn(), slug)?,
-            r.run_events(slug, &[Name::Commit])?,
-        ))
-    })?;
-    if state.is_none() {
-        return Ok(Err(RebaseRefused::Card));
-    }
-    if !wt.is_dir() {
-        return Ok(Err(RebaseRefused::NoWorktree));
-    }
-    if git::rebase_in_progress(&wt) {
-        return Ok(Err(RebaseRefused::InProgress));
-    }
-    let branch = branch.unwrap_or_default();
-    if git::out(&wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() != Some(&branch) {
-        return Ok(Err(RebaseRefused::Branch(branch)));
-    }
-    if gauntlet::dirty(&wt) {
-        return Ok(Err(RebaseRefused::Dirty));
-    }
-    if let Some((_, id, _)) = stages.iter().find(|(_, _, s)| *s == State::InProgress) {
-        return Ok(Err(RebaseRefused::State { card: id.clone() }));
-    }
-    let base = if let Some(b) = onto {
-        b.to_owned()
-    } else {
-        if let Err(e) = git::run(&wt, &["fetch", "-q", "origin", &config.main_branch]) {
-            return Ok(Err(RebaseRefused::Git(e)));
-        }
-        format!("origin/{}", config.main_branch)
+    let Prepared { wt, base } = match prepare(db, layout, config, slug, onto)? {
+        Ok(p) => p,
+        Err(r) => return Ok(Err(r.into())),
     };
+    let events = db.read(|r| r.run_events(slug, &[Name::Commit]))?;
     if let Err(e) = git::run(&wt, &["rebase", "--no-autosquash", &base]) {
         if git::rebase_in_progress(&wt) {
             let paths = git::out(&wt, &["diff", "--name-only", "--diff-filter=U"])
@@ -310,6 +376,11 @@ mod tests {
             })
             .starts_with("rebase=refused reason=mismatch at=2 old=a new=b hint=")
         );
-        assert!(line(RebaseRefused::InProgress).contains("ferrule run rebase demo"));
+        let rebase = line(RebaseRefused::InProgress(git::Underway::Rebase));
+        assert!(rebase.contains("ferrule run rebase demo"));
+        let merge = line(RebaseRefused::InProgress(git::Underway::Merge));
+        assert!(merge.starts_with("rebase=refused reason=in-progress hint="));
+        assert!(merge.contains("git merge --abort"));
+        assert!(merge.contains("ferrule run rebase demo"));
     }
 }
