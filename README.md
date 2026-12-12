@@ -341,7 +341,7 @@ cmd = ["cargo", "llvm-cov", "--workspace", "--fail-under-lines", "80"]
 coverage = "llvm-cov"        # how the pass's cov= is read from the output
 
 [test]
-timeout = "30m"              # bounds each stage red run and each stage-check test, for every command
+timeout = "30m"              # bounds each stage red run and each stage-check call, for every command
 
 [[test.command]]             # one per stack; with several, each needs a prefix and test names start with it (cargo:my_test)
 prefix = "cargo:"            # optional with one command

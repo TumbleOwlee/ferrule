@@ -263,6 +263,28 @@ impl TestCommand {
         self.template.batches()
     }
 
+    /// The indices of `bare` a call failed: none when it passed; else those
+    /// the failure pattern names, every index when it names none.
+    #[must_use]
+    pub(crate) fn failures(
+        &self,
+        bare: &[&str],
+        result: gauntlet::StepResult,
+        output: &str,
+    ) -> Vec<usize> {
+        if matches!(result, gauntlet::StepResult::Ok) {
+            return Vec::new();
+        }
+        let named: Vec<usize> = (0..bare.len())
+            .filter(|&i| self.judge(bare[i], result, output))
+            .collect();
+        if named.is_empty() {
+            (0..bare.len()).collect()
+        } else {
+            named
+        }
+    }
+
     /// Whether the run failed the test `bare`: with a failure pattern, any
     /// output line matches it; without, the command exited non-zero.
     #[must_use]
@@ -535,6 +557,34 @@ mod tests {
             panic!("no command");
         };
         command.judge(bare, result, out)
+    }
+
+    /// GA-R-186 — a failed call fails the tests whose pattern matches a line of its output.
+    #[test]
+    fn ut_failures_names_the_matching_tests() {
+        let c = sh(None, "true {test,}", Some("^FAIL {test}$"));
+        let command = c.iter().next().unwrap();
+        let got = command.failures(
+            &["a", "b", "c"],
+            gauntlet::StepResult::Failed,
+            "FAIL c\nok\nFAIL a\n",
+        );
+        assert_eq!(got, vec![0, 2]);
+    }
+
+    /// GA-R-185, GA-R-187 — a passed call fails none; a failed call naming none fails all.
+    #[test]
+    fn ut_failures_falls_back_to_every_test() {
+        let c = sh(None, "true {test,}", Some("^FAIL {test}$"));
+        let command = c.iter().next().unwrap();
+        let names = ["a", "b"];
+        let ok = gauntlet::StepResult::Ok;
+        let failed = || gauntlet::StepResult::Failed;
+        assert!(command.failures(&names, ok, "FAIL a\n").is_empty());
+        assert_eq!(command.failures(&names, failed(), "nothing\n"), vec![0, 1]);
+        let plain = sh(None, "true {test,}", None);
+        let command = plain.iter().next().unwrap();
+        assert_eq!(command.failures(&names, failed(), "FAIL a\n"), vec![0, 1]);
     }
 
     /// GW-R-107 — a failure pattern matches the output line by line.

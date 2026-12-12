@@ -1156,6 +1156,141 @@ fn it_gauntlet_stage_test_past_timeout_fails() {
     assert!(out.contains(" reason=timeout"), "{out}");
 }
 
+/// Writes one `#[test] fn <name>() {}` per name into the scratch crate, replacing its test.
+fn write_tests(s: &Scratch, names: &[&str]) {
+    let mut body = String::new();
+    for n in names {
+        body.push_str("#[test]\nfn ");
+        body.push_str(n);
+        body.push_str("() {}\n");
+    }
+    std::fs::write(s.wt.join("src/lib.rs"), body).unwrap();
+}
+
+/// `t_01` … `t_<n>`, zero-padded so they sort as numbers.
+fn numbered(n: usize) -> Vec<String> {
+    (1..=n).map(|i| format!("t_{i:02}")).collect()
+}
+
+/// A `[test]` table of one unprefixed command over `**/*.rs` running `script`.
+fn script_command(timeout: &str, script: &str, failed: Option<&str>) -> String {
+    let failed = failed.map_or_else(String::new, |f| format!("failed = '{f}'\n"));
+    format!(
+        "[test]\ntimeout = \"{timeout}\"\n\n[[test.command]]\nrun = [\"sh\", \"-c\", \"{script}\"]\n{failed}files = [\"**/*.rs\"]\ndeclare = '^\\s*fn (?P<name>t_\\w+)\\('\n"
+    )
+}
+
+/// GA-R-176, GA-R-185, GA-E-046, S1 — a batching command runs all the stage's tests in one call, and a call that exits zero passes even when its output matches the failure pattern.
+#[test]
+fn it_gauntlet_stage_checks_run_a_batching_command_once() {
+    let s = crate_scratch("");
+    let names = numbered(46);
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    write_tests(&s, &refs);
+    with_test_table(&s, "", &script_command("30m", "echo ran-{test,}", None));
+    let (out, log) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=pass"), "{out}");
+    assert_eq!(
+        log.lines().filter(|l| l.starts_with("### test:")).count(),
+        1,
+        "{log}"
+    );
+    assert!(
+        log.lines().any(|l| l == format!("ran-{}", names.join(","))),
+        "{log}"
+    );
+    with_test_table(
+        &s,
+        "",
+        &script_command("30m", "echo FAIL t_01 # {test,}", Some("^FAIL {test}$")),
+    );
+    let (out, _) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=pass"), "{out}");
+}
+
+/// GA-R-186, GA-R-188, S2 — a failing batched call reports the tests its failure pattern names, as one `step=` value.
+#[test]
+fn it_gauntlet_stage_checks_name_the_failing_tests_of_a_batch() {
+    let s = crate_scratch("");
+    let names = numbered(46);
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    write_tests(&s, &refs);
+    with_test_table(
+        &s,
+        "",
+        &script_command(
+            "30m",
+            "echo FAIL t_07; echo FAIL t_31; exit 1 # {test,}",
+            Some("^FAIL {test}$"),
+        ),
+    );
+    let (out, _) = stage_checks(&s);
+    assert!(
+        out.starts_with("gauntlet=fail step=test:t_07,test:t_31 "),
+        "{out}"
+    );
+}
+
+/// GA-R-187, S5 — a failed call that names no test reports every test of the call.
+#[test]
+fn it_gauntlet_stage_checks_name_every_test_of_an_unattributed_call() {
+    let s = crate_scratch("");
+    write_tests(&s, &["t_a", "t_b", "t_c"]);
+    for failed in [None, Some("^FAIL {test}$")] {
+        with_test_table(&s, "", &script_command("30m", "exit 1 # {test,}", failed));
+        let (out, _) = stage_checks(&s);
+        assert!(
+            out.starts_with("gauntlet=fail step=test:t_a,test:t_b,test:t_c "),
+            "{out}"
+        );
+    }
+}
+
+/// GA-R-176, S3 — a single-name command runs once per test.
+#[test]
+fn it_gauntlet_stage_checks_run_a_single_name_command_per_test() {
+    let s = crate_scratch("");
+    write_tests(&s, &["t_a", "t_b"]);
+    with_test_table(&s, "", &echo_command("30m"));
+    let (out, log) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=pass"), "{out}");
+    let headers: Vec<&str> = log
+        .lines()
+        .filter(|l| l.starts_with("### test:t_"))
+        .collect();
+    assert_eq!(headers.len(), 2, "{log}");
+    assert!(log.contains("ran-t_a") && log.contains("ran-t_b"), "{log}");
+}
+
+/// GA-R-189 — the first failing call ends the checks; later calls do not run.
+#[test]
+fn it_gauntlet_stage_checks_stop_at_the_first_failing_call() {
+    let s = crate_scratch("");
+    with_test_table(
+        &s,
+        "",
+        "[test]\ntimeout = \"30m\"\n\n[[test.command]]\nprefix = \"a:\"\nrun = [\"sh\", \"-c\", \"exit 1 # {test,}\"]\nfiles = [\"**/*.rs\"]\ndeclare = '^\\s*fn (?P<name>t_\\w+)\\('\n\n[[test.command]]\nprefix = \"b:\"\nrun = [\"sh\", \"-c\", \"echo ran-b-{test,}\"]\nfiles = [\"**/*.sh.test\"]\ndeclare = '^test (?P<name>\\w+)'\n",
+    );
+    std::fs::write(s.wt.join("x.sh.test"), "test sh_added\n").unwrap();
+    let (out, log) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=fail step=test:a:"), "{out}");
+    assert!(!log.contains("### test:b:"), "{log}");
+}
+
+/// GA-E-040, S7 — a batched call past the timeout names every test of the call.
+#[test]
+fn it_gauntlet_stage_batch_past_timeout_names_every_test() {
+    let s = crate_scratch("");
+    write_tests(&s, &["t_a", "t_b", "t_c"]);
+    with_test_table(&s, "", &script_command("1s", "sleep 5 # {test,}", None));
+    let (out, _) = stage_checks(&s);
+    assert!(
+        out.starts_with("gauntlet=fail step=test:t_a,test:t_b,test:t_c "),
+        "{out}"
+    );
+    assert!(out.contains(" reason=timeout"), "{out}");
+}
+
 /// GA-E-010, GW-E-035 — a command that declares no test detection adds no stage-check test; the push steps still run.
 #[test]
 fn it_gauntlet_stage_checks_skip_tests_of_a_command_without_detection() {

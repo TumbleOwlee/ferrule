@@ -16,7 +16,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::config::{Coverage, Level, Step, Test};
 use crate::git;
 use crate::refusal::Refusal;
-use crate::run::testproof::TestCommands;
+use crate::run::testproof::{TestCommand, TestCommands};
 use crate::store::Board;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,10 +363,89 @@ fn selected(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
         .collect()
 }
 
-/// One step per test the stage's diff since `base` adds or rewrites, each
-/// run with the command its prefix picks; commands without test detection
-/// add none.
-fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
+/// One stage-check call of one test command.
+#[derive(Debug, Clone)]
+pub(crate) struct TestCall {
+    /// `name` = `test:<name>` entries comma-joined; `cmd` = all names expanded.
+    pub step: Step,
+    /// Full names, prefix included, in call order.
+    pub names: Vec<String>,
+    pub command: TestCommand,
+}
+
+/// The tests a call failed and whether it timed out.
+pub(crate) struct CallFailed {
+    pub names: Vec<String>,
+    pub timeout: bool,
+}
+
+impl TestCall {
+    /// The call of `command` over `names`, prefix included.
+    pub(crate) fn new(command: &TestCommand, names: Vec<String>) -> TestCall {
+        let cut = command.prefix().map_or(0, str::len);
+        let bare: Vec<&str> = names.iter().map(|n| &n[cut..]).collect();
+        let step = Step {
+            name: names
+                .iter()
+                .map(|n| format!("test:{n}"))
+                .collect::<Vec<_>>()
+                .join(","),
+            cmd: command.argv(&bare),
+            timeout: command.timeout,
+            coverage: None,
+            at: Vec::new(),
+        };
+        TestCall {
+            step,
+            names,
+            command: command.clone(),
+        }
+    }
+
+    /// Runs the call once, never split; a start the system refuses (length
+    /// included) is `Failed` from `run_step`, so every test is named. A
+    /// timeout names every test of the call.
+    pub(crate) fn run(&self, wt: &Path, log: &Path) -> std::io::Result<Option<CallFailed>> {
+        let before = std::fs::metadata(log)?.len();
+        let all = || self.names.clone();
+        match run_step(wt, &self.step, log)? {
+            StepResult::Ok => Ok(None),
+            StepResult::TimedOut => Ok(Some(CallFailed {
+                names: all(),
+                timeout: true,
+            })),
+            StepResult::Failed => {
+                // The header lists every name; its bytes are not output.
+                let header = format!("### {}: {}\n", self.step.name, self.step.cmd.join(" ")).len();
+                let bytes = std::fs::read(log)?;
+                let start = usize::try_from(before)
+                    .unwrap_or(0)
+                    .saturating_add(header)
+                    .min(bytes.len());
+                let rest = String::from_utf8_lossy(&bytes[start..]);
+                let cut = self.command.prefix().map_or(0, str::len);
+                let bare: Vec<&str> = self.names.iter().map(|n| &n[cut..]).collect();
+                let names = self
+                    .command
+                    .failures(&bare, StepResult::Failed, &rest)
+                    .into_iter()
+                    .map(|i| self.names[i].clone())
+                    .collect();
+                Ok(Some(CallFailed {
+                    names,
+                    timeout: false,
+                }))
+            }
+        }
+    }
+}
+
+/// The calls that run the tests the stage's diff since `base` adds or
+/// rewrites: commands in `ferrule.toml` order, names sorted within a command;
+/// a command that batches takes all its tests in one call, any other one call
+/// per test; commands without test detection add none. A call's step has
+/// `coverage: None`, `at: []` and its command's timeout.
+fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
     let (Some(_), Some(base), Ok(commands)) = (
         steps.stage,
         steps.base,
@@ -407,14 +486,18 @@ fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
         names.extend(changes.rewritten);
         names.sort();
         names.dedup();
-        let cut = command.prefix().map_or(0, str::len);
-        out.extend(names.into_iter().map(|name| Step {
-            cmd: command.argv(&[&name[cut..]]),
-            name: format!("test:{name}"),
-            timeout: command.timeout,
-            coverage: None,
-            at: Vec::new(),
-        }));
+        if names.is_empty() {
+            continue;
+        }
+        if command.batches() {
+            out.push(TestCall::new(command, names));
+        } else {
+            out.extend(
+                names
+                    .into_iter()
+                    .map(|name| TestCall::new(command, vec![name])),
+            );
+        }
     }
     out
 }
@@ -544,10 +627,9 @@ pub(crate) fn run_in(
     let dirty = differs_from_head(wt, tree.as_deref());
     // The new tests run after the level's steps; they join the cache key, so
     // a pass is reused only for the same tests.
-    let mut chosen = selected(wt, steps);
-    chosen.extend(stage_tests(wt, steps));
-    let steps = chosen;
-    if steps.is_empty() {
+    let level = selected(wt, steps);
+    let calls = stage_tests(wt, steps);
+    if level.is_empty() && calls.is_empty() {
         return Ok(Outcome::Pass {
             cov: "?".to_owned(),
             sha,
@@ -555,7 +637,9 @@ pub(crate) fn run_in(
             dirty,
         });
     }
-    let key = tree.as_deref().map(|t| cache_key(t, &steps));
+    let mut keyed = level.clone();
+    keyed.extend(calls.iter().map(|c| c.step.clone()));
+    let key = tree.as_deref().map(|t| cache_key(t, &keyed));
     if let (Some(key), false, false) = (&key, force, dirty) {
         let cached: Option<String> = conn
             .query_row(
@@ -578,7 +662,7 @@ pub(crate) fn run_in(
     }
     File::create(log)?;
     let mut cov = None;
-    for step in &steps {
+    for step in &level {
         let before = std::fs::metadata(log)?.len();
         match run_step(wt, step, log)? {
             StepResult::Ok => {}
@@ -597,6 +681,22 @@ pub(crate) fn run_in(
             let bytes = std::fs::read(log)?;
             let start = usize::try_from(before).unwrap_or(0).min(bytes.len());
             cov = coverage(&String::from_utf8_lossy(&bytes[start..]));
+        }
+    }
+    for call in &calls {
+        if let Some(failed) = call.run(wt, log)? {
+            conn.execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+            return Ok(Outcome::Fail {
+                step: failed
+                    .names
+                    .iter()
+                    .map(|n| format!("test:{n}"))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                sha,
+                timeout: failed.timeout,
+                log: log.to_path_buf(),
+            });
         }
     }
     let cov = cov.unwrap_or_else(|| "?".to_owned());
@@ -647,6 +747,53 @@ mod tests {
             text.contains("could not start ferrule-no-such-program"),
             "{text}"
         );
+    }
+
+    fn test_command(prefix: Option<&str>, run: &[&str], failed: Option<&str>) -> TestCommand {
+        let config = crate::config::TestCommandConfig {
+            prefix: prefix.map(str::to_owned),
+            run: run.iter().map(|&a| a.to_owned()).collect(),
+            failed: failed.map(str::to_owned),
+            files: Vec::new(),
+            declare: None,
+        };
+        let test = Test {
+            command: vec![config],
+            timeout: Duration::from_secs(5),
+        };
+        TestCommands::from_config(&test)
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap()
+            .clone()
+    }
+
+    /// GA-E-047 — a call's step joins the test names by commas.
+    #[test]
+    fn ut_test_call_step_joins_names_by_commas() {
+        let command = test_command(None, &["sh", "-c", "exit 0", "sh", "{test,}"], None);
+        let call = TestCall::new(&command, vec!["a,b".into(), "c".into()]);
+        assert_eq!(call.step.name, "test:a,b,test:c");
+        assert_eq!(call.step.cmd.last().unwrap(), "a,b,c");
+    }
+
+    /// GA-E-048 — a call the system refuses to start names every test.
+    #[test]
+    fn ut_test_call_past_the_argument_limit_names_every_test() {
+        let command = test_command(None, &["sh", "-c", "exit 0", "sh", "{test,}"], None);
+        let names: Vec<String> = (0..30)
+            .map(|i| format!("{i:02}{}", "x".repeat(128 * 1024)))
+            .collect();
+        let call = TestCall::new(&command, names.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("gauntlet.log");
+        File::create(&log).unwrap();
+        let failed = call.run(dir.path(), &log).unwrap().expect("fails");
+        assert_eq!(failed.names, names);
+        assert!(!failed.timeout);
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert!(text.contains("ferrule: could not start sh:"), "{text}");
     }
 
     #[test]
