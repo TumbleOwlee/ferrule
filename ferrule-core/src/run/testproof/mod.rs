@@ -3,6 +3,7 @@
 
 mod detect;
 mod syntax;
+mod template;
 
 pub use detect::Detector;
 
@@ -15,6 +16,7 @@ use crate::config::Step;
 use crate::run::commit::CommitRefused;
 use crate::run::gauntlet;
 use crate::store::{Board, Reader};
+use template::Template;
 
 /// The tests a diff adds, removes or rewrites, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -171,7 +173,7 @@ fn run_tests(
     ));
     let step = Step {
         name: "red".to_owned(),
-        cmd: command.argv(test),
+        cmd: command.argv(&[test]),
         timeout: command.timeout,
         coverage: None,
         at: vec![crate::config::Level::Full],
@@ -228,13 +230,13 @@ pub fn pins(
     Ok(Ok(()))
 }
 
-/// The command one test runs with: a template whose `{test}` stands for the
-/// test's name, how a failure shows in its output, how its tests are found
-/// in a diff, and the time it may take.
+/// The command tests run with: a template whose `{test}` stands for a test's
+/// name, a repeat group or join for every name of a call, how a failure shows
+/// in its output, how its tests are found in a diff, and the time it may take.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestCommand {
     prefix: Option<String>,
-    template: Vec<String>,
+    template: Template,
     /// Source of the failure pattern, `{test}` still in it.
     failed: Option<String>,
     pub detect: Option<Detector>,
@@ -248,13 +250,17 @@ impl TestCommand {
         self.prefix.as_deref()
     }
 
-    /// The template with every `{test}` replaced by `bare`.
+    /// The template expanded with the test names `bare`: `{test}` takes the
+    /// first, a repeat group repeats per name, a join joins them all.
     #[must_use]
-    pub fn argv(&self, bare: &str) -> Vec<String> {
-        self.template
-            .iter()
-            .map(|a| a.replace("{test}", bare))
-            .collect()
+    pub fn argv(&self, bare: &[&str]) -> Vec<String> {
+        self.template.argv(bare)
+    }
+
+    /// Whether one call takes many tests: `run` holds a repeat group or a join.
+    #[must_use]
+    pub fn batches(&self) -> bool {
+        self.template.batches()
     }
 
     /// Whether the run failed the test `bare`: with a failure pattern, any
@@ -293,7 +299,8 @@ impl TestCommands {
     ///
     /// # Errors
     ///
-    /// A command without `{test}` in `run`, one of several without a prefix,
+    /// A command with neither `{test}` nor a join in `run`, a plain `{test}`
+    /// beside a repeat group or join, one of several without a prefix,
     /// a prefix starting another, a pattern that is no regular expression, a
     /// declaration pattern without a `name` group, or `files` and `declare`
     /// not set together; the message names the command.
@@ -305,9 +312,7 @@ impl TestCommands {
                 || format!("test command {}", n + 1),
                 |p| format!("test command `{p}`"),
             );
-            if !c.run.iter().any(|a| a.contains("{test}")) {
-                return Err("test command needs a {test} argument".to_owned());
-            }
+            let template = Template::parse(&c.run)?;
             if several && c.prefix.as_deref().is_none_or(str::is_empty) {
                 return Err(format!(
                     "{who} needs a prefix: several test commands are configured"
@@ -338,7 +343,7 @@ impl TestCommands {
             };
             commands.push(TestCommand {
                 prefix: c.prefix.clone().filter(|p| !p.is_empty()),
-                template: c.run.clone(),
+                template,
                 failed: c.failed.clone(),
                 detect,
                 timeout: test.timeout,
@@ -469,7 +474,7 @@ mod tests {
             panic!("no command");
         };
         assert_eq!(bare, "adds two");
-        assert_eq!(command.argv(bare), strings(&["vt", "adds two"]));
+        assert_eq!(command.argv(&[bare]), strings(&["vt", "adds two"]));
     }
 
     /// GW-R-104 — a lone unprefixed command takes the name as given.
@@ -726,7 +731,7 @@ mod tests {
         let Pick::Found { command, bare } = c.pick("a::b") else {
             panic!("no command");
         };
-        let argv = command.argv(bare);
+        let argv = command.argv(&[bare]);
         assert_eq!(argv, strings(&["run", "--filter=a::b", "xa::by"]));
     }
 }

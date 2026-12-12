@@ -1879,6 +1879,26 @@ fn it_stage_red_runs_the_prefixed_command() {
     );
 }
 
+/// S4 — a join given the one name of `stage red` reads as that name.
+#[test]
+fn it_stage_red_runs_a_join_with_one_name() {
+    let p = stage_project();
+    append_config(
+        &p,
+        r#"[[test.command]]
+prefix = "ui:"
+run = ["sh", "-c", "echo \"$@\" > ui.args; echo \"✗ $2\"", "sh", "-t", "{test|}"]
+failed = '^✗ {test}$'
+"#,
+    );
+    let got = in_dir(&p, &p.worktree(), &["stage", "red", "demo.s1", "ui:A"]);
+    assert_eq!(got, "red=recorded tests=ui:A\nexit=0");
+    let args = std::fs::read_to_string(p.worktree().join("ui.args")).unwrap();
+    assert_eq!(args.trim_end(), "-t A");
+    let card = p.ok(&["board", "show", "demo.s1"]);
+    assert!(card.contains("test-red test=ui:A"), "{card}");
+}
+
 /// GW-R-106, S7 — an unprefixed name is refused with two commands, naming the prefixes, and nothing runs.
 #[test]
 fn it_stage_red_refuses_an_unprefixed_name_with_two_commands() {

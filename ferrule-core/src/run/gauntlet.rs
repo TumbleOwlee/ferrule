@@ -409,7 +409,7 @@ fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
         names.dedup();
         let cut = command.prefix().map_or(0, str::len);
         out.extend(names.into_iter().map(|name| Step {
-            cmd: command.argv(&name[cut..]),
+            cmd: command.argv(&[&name[cut..]]),
             name: format!("test:{name}"),
             timeout: command.timeout,
             coverage: None,

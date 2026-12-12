@@ -2282,6 +2282,23 @@ fn it_test_command_without_placeholder_exits_4() {
     assert!(out.stdout.is_empty());
 }
 
+/// GW-E-051 — a test command with a plain `{test}` beside a join is refused when
+/// `ferrule.toml` loads: exit 4, nothing on stdout.
+#[test]
+fn it_test_command_mixing_placeholders_exits_4() {
+    let s = Scratch::new(1);
+    s.config("[[test.command]]\nrun = [\"x\", \"{test}\", \"{test|}\"]\n");
+    let out = s.run(&["run", "status", "ss"]).output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.starts_with("ferrule: ferrule.toml: "), "{err}");
+    assert!(
+        err.contains("test command mixes {test} with a repeat group or join"),
+        "{err}"
+    );
+    assert!(out.stdout.is_empty());
+}
+
 /// BO-R-020, BO-R-019, BO-R-022, BO-E-008 — an archived run is in the dump only with `--archived`, after the live runs, with its stage cards and no waiting stop.
 #[test]
 fn it_board_dump_lists_archived_runs_on_request() {

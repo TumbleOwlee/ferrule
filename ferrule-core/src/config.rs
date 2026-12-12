@@ -178,7 +178,9 @@ pub struct TestCommandConfig {
     /// Starts the names of this command's tests; required with several commands.
     pub prefix: Option<String>,
     /// Program and arguments, run without a shell; `{test}` is replaced by
-    /// the test name without its prefix.
+    /// the test name without its prefix, a whole `{…}` argument holding
+    /// `{test}` repeats its words once per name, and `{test<sep>}` joins the
+    /// names by `<sep>`.
     pub run: Vec<String>,
     /// A regular expression a failing run prints a line of; `{test}` stands
     /// for the escaped name. Unset: a non-zero exit is the failure.
