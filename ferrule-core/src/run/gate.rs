@@ -38,8 +38,10 @@ pub enum GateRefusal {
     Card,
     /// plan.md is missing from the run directory.
     NoPlan,
-    /// plan.md has no stage table (from the re-planned stage on).
+    /// plan.md has no stage table.
     NoStages,
+    /// The re-plan's stage table leaves the run with no stage.
+    NoStageLeft,
     /// `--issue` is neither `new` nor a number.
     Usage,
     /// `git worktree add` failed.
@@ -87,7 +89,7 @@ impl GateRefusal {
             GateRefusal::Exists => "exists",
             GateRefusal::Card => "card",
             GateRefusal::NoPlan => "no-plan",
-            GateRefusal::NoStages => "no-stages",
+            GateRefusal::NoStages | GateRefusal::NoStageLeft => "no-stages",
             GateRefusal::Usage => "usage",
             GateRefusal::Worktree(_) => "worktree",
             GateRefusal::Move => "move",
@@ -114,6 +116,9 @@ impl GateRefusal {
             GateRefusal::Card => Refusal::card(verb),
             GateRefusal::NoPlan => r.hint(format!("write .ferrule/runs/{slug}/plan.md first")),
             GateRefusal::NoStages => r.hint("add the `## Shared` stage table to plan.md"),
+            GateRefusal::NoStageLeft => r.hint(format!(
+                "the plan leaves the run with no stage; to give the run up: ferrule run abandon {slug}"
+            )),
             GateRefusal::Usage => r.hint("--issue takes `new` or an issue number"),
             GateRefusal::Worktree(e) => r
                 .detail(&e.stderr)
@@ -1196,9 +1201,11 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
     }
 }
 
-/// The re-plan approved: the stage cards from `from` on are replaced by the
-/// new plan's, their `spec-delta … added` lines re-logged on the parent so
-/// the IDs stay retired, and `replan=approved` logged.
+/// The re-plan approved: the uncommitted stage cards from `from` on are
+/// replaced by the new plan's, their `spec-delta … added` lines re-logged on
+/// the parent so the IDs stay retired, and `replan=approved` logged. A table
+/// that adds no stage retires them and returns `(from, 0)`; refused when no
+/// stage would remain.
 pub fn replan_approve(
     db: &mut Board,
     layout: &Layout,
@@ -1222,13 +1229,8 @@ pub fn replan_approve(
     let dir = layout.run_dir(slug);
     let plan = std::fs::read_to_string(dir.join("plan.md"))
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    let fresh: Vec<PlanStage> = plan_stages(&plan)
-        .into_iter()
-        .filter(|s| s.n >= from)
-        .collect();
-    if fresh.is_empty() {
-        return Err(Error::Refused(GateRefusal::NoStages));
-    }
+    let table = plan_stages(&plan);
+    let fresh: Vec<PlanStage> = table.iter().filter(|s| s.n >= from).cloned().collect();
     let summary = std::fs::read_to_string(dir.join("plan.summary.md")).unwrap_or_default();
     let mut all_stops = summary_stops(&summary);
     all_stops.extend_from_slice(stops);
@@ -1236,7 +1238,9 @@ pub fn replan_approve(
     let tiers = settle_tiers(&fresh, &over)?;
     let mut delete = Vec::new();
     let mut relog = Vec::new();
-    for (n, id, _) in board::stages(conn, slug)? {
+    let on_board = board::stages(conn, slug)?;
+    let total = on_board.len();
+    for (n, id, _) in on_board {
         if n < from {
             continue;
         }
@@ -1270,6 +1274,12 @@ pub fn replan_approve(
             }
         }
         delete.push(id);
+    }
+    if total == delete.len() && fresh.is_empty() {
+        return Err(Error::Refused(GateRefusal::NoStageLeft));
+    }
+    if table.is_empty() {
+        return Err(Error::Refused(GateRefusal::NoStages));
     }
     relog.push(("replan=approved".to_owned(), Vec::new()));
     let branch = board::field(conn, slug, "branch")?.unwrap_or_default();

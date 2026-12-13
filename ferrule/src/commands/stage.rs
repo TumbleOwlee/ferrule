@@ -228,7 +228,8 @@ Output:
                                    stages (a committed one stays); each
                                    `spec-delta <id> added origin=<o>` line of
                                    the dropped stages is logged again on the
-                                   parent, so the ids stay retired
+                                   parent, so the ids stay retired;
+                                   stages=0: the re-plan adds no stage
   pr-body=pushed|unchanged         After approve: the PR's body synced
   pr-body=refused reason=stage-ref stage-ref=s<n> hint=<fix>
                                    The body names stage s<n> that has no card
@@ -239,7 +240,8 @@ Refusals:
   replan=refused reason=move       start: the parent cannot move to inprogress
   replan=refused reason=no-replan  approve without a start after the last approval
   replan=refused reason=no-plan    approve: plan.md is missing
-  replan=refused reason=no-stages  approve: the plan has no stage from s<n> on
+  replan=refused reason=no-stages  approve: the plan leaves the run with no
+                                   stage, or plan.md has no stage table
   replan=refused reason=committed stage=s<n>
                                    approve: the new plan redefines s<n>,
                                    which is committed and stays
