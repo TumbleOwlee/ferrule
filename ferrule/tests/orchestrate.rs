@@ -2879,6 +2879,25 @@ fn it_diverged_rebase_onto_the_remote_head_pushes() {
     );
 }
 
+/// GW-R-156, GA-E-009 — a push whose level selects no step prints `checks=none` and goes on.
+#[test]
+fn it_push_with_no_push_step_says_checks_none() {
+    let (p, _) = pushed_run();
+    std::fs::write(
+        p.root.join(".ferrule/ferrule.toml"),
+        "[[gauntlet.step]]\nname = \"slow\"\ncmd = [\"false\"]\n",
+    )
+    .unwrap();
+    p.land("s1", "src/client.rs");
+    let head = wt_head(&p);
+    let got = push_text(&p);
+    assert!(
+        got.starts_with(&format!("push=done sha={head} checks=none")),
+        "{got}"
+    );
+    assert_eq!(p.origin_head("feat/demo"), head);
+}
+
 /// GW-R-007 — a branch only behind the remote is diverged too.
 #[test]
 fn it_push_refuses_a_branch_only_behind_the_remote() {

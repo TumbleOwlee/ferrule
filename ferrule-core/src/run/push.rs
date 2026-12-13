@@ -115,6 +115,8 @@ pub struct Pushed {
     pub cached: bool,
     /// The push was the leased force-push after a rebase.
     pub forced: bool,
+    /// The push level selected no configured step.
+    pub no_step: bool,
     pub body: Body,
 }
 
@@ -129,7 +131,8 @@ pub enum Body {
 
 impl std::fmt::Display for Pushed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "push=done sha={} checks=fast", self.sha)?;
+        let checks = if self.no_step { "none" } else { "fast" };
+        write!(f, "push=done sha={} checks={checks}", self.sha)?;
         if self.cached {
             f.write_str(" cached")?;
         }
@@ -171,9 +174,40 @@ impl Run<'_> {
         })
     }
 
-    /// Pushes the worktree's head once it is a stage's verified commit and
-    /// the push-level steps pass on it, logs the push, and updates the draft PR
-    /// (the first push opens it).
+    /// `head` is a stage's last verified commit or the run's recorded merge
+    /// head.
+    fn verified(&self, head: &str) -> Result<Result<(), PushRefused>, Error> {
+        let mut stage = None;
+        for (n, id, _) in board::stages(self.conn, self.slug)? {
+            if let Some(c) = board::last_value(self.conn, &id, Name::Commit)?
+                && board::same_commit(head, &c)
+            {
+                stage = Some(n);
+            }
+        }
+        let merged = board::last_value(self.conn, self.slug, Name::Merge)?
+            .is_some_and(|m| board::same_commit(head, &m));
+        match stage {
+            Some(stage) => {
+                if let Err(m) = crate::run::sha_check(
+                    &Reader::new(self.conn),
+                    self.layout,
+                    self.slug,
+                    &format!("s{stage}"),
+                    head,
+                )? {
+                    return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+                }
+            }
+            None if merged => {}
+            None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
+        }
+        Ok(Ok(()))
+    }
+
+    /// Pushes the worktree's head once it is a stage's verified commit or the
+    /// run's recorded merge head and the push-level steps pass on it, logs the
+    /// push, and updates the draft PR (the first push opens it).
     pub fn push(&mut self) -> Result<Result<Pushed, PushRefused>, Error> {
         if board::state(self.conn, self.slug)?.is_none() {
             return Err(Error::Card);
@@ -194,30 +228,8 @@ impl Run<'_> {
         let Some(head) = git::out(&wt, &["rev-parse", "HEAD"]) else {
             return Ok(Err(PushRefused::Sha("missing".to_owned())));
         };
-        let mut stage = None;
-        for (n, id, _) in board::stages(self.conn, self.slug)? {
-            if let Some(c) = board::last_value(self.conn, &id, Name::Commit)?
-                && board::same_commit(&head, &c)
-            {
-                stage = Some(n);
-            }
-        }
-        let merged = board::last_value(self.conn, self.slug, Name::Merge)?
-            .is_some_and(|m| board::same_commit(&head, &m));
-        match stage {
-            Some(stage) => {
-                if let Err(m) = crate::run::sha_check(
-                    &Reader::new(self.conn),
-                    self.layout,
-                    self.slug,
-                    &format!("s{stage}"),
-                    &head,
-                )? {
-                    return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
-                }
-            }
-            None if merged => {}
-            None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
+        if let Err(refused) = self.verified(&head)? {
+            return Ok(Err(refused));
         }
         let lease = if board::rebased_since_push(self.conn, self.slug)? {
             match self.lease(&wt, &branch)? {
@@ -249,7 +261,13 @@ impl Run<'_> {
             self.now,
         )
         .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
-        let Outcome::Pass { sha, cached, .. } = outcome else {
+        let Outcome::Pass {
+            sha,
+            cached,
+            no_step,
+            ..
+        } = outcome
+        else {
             return Ok(Err(PushRefused::Gauntlet(outcome)));
         };
         let pushed = if let Some(lease) = &lease {
@@ -270,7 +288,29 @@ impl Run<'_> {
             sha,
             cached,
             forced,
+            no_step,
             body,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GW-R-156 — a push whose level selected no step prints `checks=none`.
+    #[test]
+    fn ut_pushed_says_checks_none() {
+        let pushed = Pushed {
+            sha: "abc".into(),
+            cached: false,
+            forced: false,
+            no_step: true,
+            body: Body::Opened(3),
+        };
+        assert_eq!(
+            pushed.to_string(),
+            "push=done sha=abc checks=none pr-body=opened pr=3"
+        );
     }
 }

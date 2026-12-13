@@ -224,6 +224,8 @@
 
 **GW-R-079** — The first push after a mapped rebase runs only the fast checks, like every other push.
 
+**GW-R-156** — `ferrule pr push` prints `checks=none` in place of `checks=fast` when the push level selects no configured step.
+
 ## Stage done move
 
 **GW-R-101** — `ferrule board move` refuses a stage card `inreview → done` with `reason=unverified` unless the card's last `commit=` is verified.

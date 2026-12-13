@@ -292,6 +292,8 @@
 
 **GA-R-189** — The first failing stage-check call ends the checks; the calls after it do not run.
 
+**GA-R-190** — `ferrule ci gauntlet` at the push or the review level, when the level selects no configured step, passes with `steps=none` on its line, whether or not a stage's own tests ran.
+
 ## Stage questions
 
 **GA-R-104** — The implementer asks its open questions in one batch before review.

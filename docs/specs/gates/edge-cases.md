@@ -22,7 +22,7 @@
 
 **GA-E-008** — A stage promoted by a spec change closes the open batch, and one review covers the batch's stages and the promoted stage.
 
-**GA-E-009** — On a project whose gauntlet steps name no level, a push and a review point run none of them and gate 3 runs them all.
+**GA-E-009** — On a project whose gauntlet steps name no level, a push and a review point run none of them and say so with `steps=none` or `checks=none`, and gate 3 runs them all.
 
 **GA-E-012** — The stage that lands the brief's spec text does not count as changing the spec, so it keeps its planned tier.
 

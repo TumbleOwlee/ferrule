@@ -31,7 +31,7 @@ join, else one call per test, whatever the stack; for a stage that
 commits before any review (batched or skipped) also the review-level steps,
 when its diff touches a crate (`stack = \"rust\"` only).
 Output (the steps' own output goes to .ferrule/runs/<slug>/gauntlet.log):
-  gauntlet=pass cov=<pct> sha=<sha> [cached] [dirty]
+  gauntlet=pass cov=<pct> sha=<sha> [steps=none] [cached] [dirty]
       Every step passed; `cov` is the line coverage of the step marked
       `coverage = \"llvm-cov\"`, `?` when none is. `cached`: this exact tree
       passed before with the same steps and nothing ran; --force runs it
@@ -39,6 +39,9 @@ Output (the steps' own output goes to .ferrule/runs/<slug>/gauntlet.log):
       holds changes beyond HEAD, so the pass is not of the commit; it is
       never cached, and `ferrule pr push` refuses it. At level full on a
       clean worktree, logs `gauntlet=pass|fail` on the run card.
+      `steps=none`: the push or review level selected no `[[gauntlet.step]]`
+      (none names that level in `at`), so no configured step ran; still a
+      pass. Never at level full.
 Failures:
   gauntlet=fail step=<name> sha=<sha> log=<path>
       The step exited non-zero; read the log, fix, rerun.

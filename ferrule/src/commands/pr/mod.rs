@@ -130,21 +130,22 @@ See: ferrule guide show stages";
 
 const PR_PUSH_AFTER_LONG_HELP: &str = "\
 Output:
-  push=done sha=<sha> checks=fast [cached] [forced] pr-body=pushed
+  push=done sha=<sha> checks=fast|none [cached] [forced] pr-body=pushed
       Pushed the branch. `cached` when the commit is the reviewed tree.
       `forced` when a rebase was recorded since the last push and origin's
       head is not an ancestor of HEAD: the push was
       `--force-with-lease=refs/heads/<branch>:<sha>` on the head ferrule
       last pushed; when origin's head is an ancestor of HEAD, a plain
-      push. Only the push-level steps ran (`checks=fast`), and the push
-      logs `pushed=<sha>` on the card.
+      push. Only the push-level steps ran (`checks=fast`; `checks=none`
+      when no step names the push level, so nothing was checked), and the
+      push logs `pushed=<sha>` on the card.
       The PR's body was updated. `pr-body=unchanged` when it already
       matched.
-  push=done sha=<sha> checks=fast pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
+  push=done sha=<sha> checks=fast|none pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
       Pushed (exit 0), but the body names a stage or an agent: the
       token sits in a card's `spec-delta` why or a `decisions.md` line.
       Fix: have the agent that wrote it reword it, then push again.
-  push=done sha=<sha> checks=fast [cached] pr-body=opened pr=<n>
+  push=done sha=<sha> checks=fast|none [cached] pr-body=opened pr=<n>
       The first push: it also opened draft PR <n> and recorded it (or
       adopted the branch's open PR, as `pr open` does).
   push=done branch=<branch>
