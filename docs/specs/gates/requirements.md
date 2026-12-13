@@ -212,6 +212,12 @@
 
 **GA-R-134** — No guide topic names a `delta` review scope, stop or gate.
 
+**GA-R-196** — The `replan` guide states that after a re-plan approve answering `stages=0` the next step is gate 3's branch review, with no new stage started.
+
+**GA-R-197** — The `replan` guide states that a re-plan that only drops stages ends its stage table before `from` and is approved as any other re-plan.
+
+**GA-R-198** — The `replan` guide states that a stage is dropped only by a re-plan, never by moving its card.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.
@@ -231,6 +237,16 @@
 **GA-R-137** — The re-plan stop or notice that follows a minors fix step states how many minors were fixed.
 
 **GA-R-139** — A gate 2 minors fix step leaves gate 2 a notice when it would have been one without minors (GA-R-122).
+
+**GA-R-191** — `ferrule stage replan <slug> approve` accepts a stage table that has at least one row but none at or after `from` when the run keeps at least one stage.
+
+**GA-R-192** — Re-plan approve retires every stage card from `from` on that has no `commit=`, whatever its state, `inprogress` and `inreview` included.
+
+**GA-R-193** — Re-plan approve re-logs every retired card's `spec-delta … added` line on the parent card with `-- retired`, whether or not the new table adds a stage.
+
+**GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the parent card.
+
+**GA-R-195** — The PR body re-rendered by re-plan approve lists no retired stage.
 
 ## Stage tiers
 

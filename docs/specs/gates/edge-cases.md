@@ -14,6 +14,14 @@
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.
 
+**GA-E-049** — Re-plan approve refuses, with `reason=no-stages` and a hint naming `ferrule run abandon`, a stage table that leaves the run with no stage, changing nothing.
+
+**GA-E-050** — A re-plan asked at gate 4 whose stage table adds no stage is approved and retires no card.
+
+**GA-E-051** — Re-plan approve refuses, with `reason=no-stages` and a hint naming the `## Shared` stage table, a plan.md whose stage table is missing or has no row while the run keeps a stage, changing nothing.
+
+**GA-E-052** — Once a run has a stage card, the PR body lists and counts no plan-summary stage without a card, so a stage a pending re-plan adds shows only after re-plan approve.
+
 ## Stage tiers
 
 **GA-E-006** — A stage of a plan written without tiers gets its own review.

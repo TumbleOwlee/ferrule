@@ -186,6 +186,41 @@ fn it_pr_body() {
     );
 }
 
+/// GA-E-052 — the PR body lists and counts only the plan-summary stages that have a card.
+#[test]
+fn it_pr_body_lists_only_stages_with_a_card() {
+    let p = project();
+    let p = p.path();
+    let row =
+        "| s3 | Add a stage the board lacks | — | 0 | — |\n| s2 | Render reconnecting in the tab";
+    variant(
+        p,
+        "demo",
+        "nocard",
+        "plan.summary.md",
+        "| s2 | Render reconnecting in the tab",
+        row,
+    );
+    assert!(
+        ferrule(p, &["pr", "body", "nocard", "draft"])
+            .text()
+            .contains("Add a stage the board lacks"),
+        "no card yet: every row is listed"
+    );
+    let f = run_dir(p, "demo").join("plan.summary.md");
+    let text = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(
+        &f,
+        text.replace("| s2 | Render reconnecting in the tab", row),
+    )
+    .unwrap();
+    let draft = ferrule(p, &["pr", "body", "demo", "draft"]).text();
+    assert!(!draft.contains("Add a stage the board lacks"), "{draft}");
+    assert!(draft.contains("Render reconnecting in the tab"), "{draft}");
+    let full = ferrule(p, &["pr", "body", "demo", "full"]).text();
+    assert!(full.contains(" · 3 stages ·"), "{full}");
+}
+
 /// GW-R-065 — the PR body's coverage never comes from before the run's last rebase.
 #[test]
 fn it_pr_body_shows_no_coverage_from_before_a_rebase() {

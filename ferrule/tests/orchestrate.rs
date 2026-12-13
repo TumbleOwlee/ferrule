@@ -1187,6 +1187,199 @@ fn it_replan_approve_is_refused_twice() {
     assert!(s1.contains(&format!("commit={sha}")), "{s1}");
 }
 
+/// A project whose run `demo` has passed gate 2.
+fn gate2_approved() -> Project {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    p.ok(&["board", "set", "demo", "arch=skipped"]);
+    serve(
+        &p.gh,
+        &find("Reconnect dropped Modbus clients"),
+        r#"[{"number":12,"title":"Reconnect dropped Modbus clients"}]"#,
+    );
+    serve(
+        &p.gh,
+        &edit_issue("12", "Reconnect dropped Modbus clients"),
+        "",
+    );
+    adopted_issue(&p.gh, "12");
+    p.ok(&["gate", "approve", "demo", "gate2"]);
+    p
+}
+
+/// Lands stage `sid` touching `file` and moves its card to done.
+fn land_done(p: &Project, sid: &str, file: &str) {
+    let sha = p.land(sid, file);
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo",
+        &["gauntlet=pass", "cov=80%", &format!("sha={sha}")],
+    );
+    p.ok(&["board", "move", &format!("demo.{sid}"), "done"]);
+}
+
+/// `PLAN` without its stage rows.
+fn plan_without_rows() -> String {
+    PLAN.replace(
+        "| s0 | Land spec | docs/specs/modbus/requirements.md | — |\n| s1 | Add backoff | src/client.rs | s0 |\n| s2 | Show status | src/tab.rs, src/view.rs | s1 |\n",
+        "",
+    )
+}
+
+const NO_SUCH_CARD: &str =
+    "card-show=refused reason=card hint=check the slug with `ferrule board list`\nexit=1";
+
+/// GA-R-191, GA-R-193, GA-R-194, GA-R-195, GA-E-051 — a re-plan whose table ends before
+/// `from` retires the unstarted stage, and a missing or empty table is refused.
+#[test]
+fn it_replan_drops_the_last_unstarted_stage() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    p.land("s1", "src/client.rs");
+    p.ok(&[
+        "board",
+        "log",
+        "demo.s2",
+        "spec-delta",
+        "MB-R-170",
+        "added",
+        "origin=impl",
+        "--",
+        "a new one",
+    ]);
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s2"
+    );
+    let refusal =
+        "replan=refused reason=no-stages hint=add the `## Shared` stage table to plan.md\nexit=1";
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        "# demo — plan (rev 2)\n\n## Stage s0: Land spec\n",
+    )
+    .unwrap();
+    assert_eq!(
+        p.ferrule(&["stage", "replan", "demo", "approve"]).text(),
+        refusal
+    );
+    p.ok(&["board", "show", "demo.s2"]);
+    std::fs::write(p.run_dir().join("plan.md"), plan_without_rows()).unwrap();
+    assert_eq!(
+        p.ferrule(&["stage", "replan", "demo", "approve"]).text(),
+        refusal
+    );
+    p.ok(&["board", "show", "demo.s2"]);
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        PLAN.replace("| s2 | Show status | src/tab.rs, src/view.rs | s1 |\n", ""),
+    )
+    .unwrap();
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "approve"]),
+        "replan=approved from=s2 stages=0"
+    );
+    assert_eq!(
+        p.ferrule(&["board", "show", "demo.s2"]).text(),
+        NO_SUCH_CARD
+    );
+    let parent = p.ok(&["board", "show", "demo"]);
+    assert!(
+        parent.contains("spec-delta MB-R-170 added origin=impl retired"),
+        "{parent}"
+    );
+    assert!(parent.contains("replan=approved"), "{parent}");
+    assert!(p.ok(&["board", "show", "demo.s1"]).contains("commit="));
+    let body = p.ok(&["pr", "body", "demo", "draft"]);
+    assert!(
+        body.contains("Retry with backoff in the client task"),
+        "{body}"
+    );
+    assert!(!body.contains("Render reconnecting in the tab"), "{body}");
+}
+
+/// GA-R-192 — a card moved by hand to `inreview` with no commit is retired too.
+#[test]
+fn it_replan_retires_a_card_moved_by_hand() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    land_done(&p, "s1", "src/client.rs");
+    p.ok(&["board", "move", "demo.s2", "inprogress"]);
+    p.ok(&["board", "move", "demo.s2", "inreview"]);
+    let moved = p.ferrule(&["board", "move", "demo.s2", "done"]).text();
+    assert!(
+        moved.starts_with("card-move=refused reason=commit from=inreview to=done"),
+        "{moved}"
+    );
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s2"
+    );
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        PLAN.replace("| s2 | Show status | src/tab.rs, src/view.rs | s1 |\n", ""),
+    )
+    .unwrap();
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "approve"]),
+        "replan=approved from=s2 stages=0"
+    );
+    assert_eq!(
+        p.ferrule(&["board", "show", "demo.s2"]).text(),
+        NO_SUCH_CARD
+    );
+}
+
+/// GA-E-049 — a re-plan that leaves the run with no stage is refused and changes nothing.
+#[test]
+fn it_replan_refuses_to_drop_every_stage() {
+    let p = gate2_approved();
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s0"
+    );
+    let before = p.ok(&["pr", "body", "demo", "draft"]);
+    std::fs::write(p.run_dir().join("plan.md"), plan_without_rows()).unwrap();
+    let out = p.ferrule(&["stage", "replan", "demo", "approve"]).text();
+    assert!(
+        out.starts_with("replan=refused reason=no-stages hint="),
+        "{out}"
+    );
+    assert!(out.contains("ferrule run abandon demo"), "{out}");
+    assert!(out.ends_with("exit=1"), "{out}");
+    for id in ["demo.s0", "demo.s1", "demo.s2"] {
+        p.ok(&["board", "show", id]);
+    }
+    assert!(!p.ok(&["board", "show", "demo"]).contains("replan=approved"));
+    assert_eq!(p.ok(&["pr", "body", "demo", "draft"]), before);
+}
+
+/// GA-E-050 — a re-plan at gate 4 whose table adds no stage is approved and retires nothing.
+#[test]
+fn it_replan_at_gate4_adding_nothing_is_approved() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    land_done(&p, "s1", "src/client.rs");
+    p.land("s2", "src/tab.rs");
+    p.ok(&["gate", "approve", "demo", "gate4"]);
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s3"
+    );
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "approve"]),
+        "replan=approved from=s3 stages=0"
+    );
+    for id in ["demo.s0", "demo.s1"] {
+        p.ok(&["board", "show", id]);
+    }
+    assert!(p.ok(&["board", "show", "demo.s2"]).contains("commit="));
+    let parent = p.ok(&["board", "show", "demo"]);
+    assert!(parent.contains("replan=approved"), "{parent}");
+    assert!(!parent.contains("retired"), "{parent}");
+}
+
 /// The key of the links query of issue `n`.
 fn links_args(n: &str) -> Vec<String> {
     [

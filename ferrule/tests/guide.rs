@@ -1189,6 +1189,25 @@ fn it_replan_guide_states_the_question_format() {
     assert!(!text.contains("ferrule guide show planner"), "{text}");
 }
 
+/// GA-R-196, GA-R-197, GA-R-198 — the re-plan guide states the removal-only re-plan, its gate 3 step and that a card is never moved to drop a stage.
+#[test]
+fn it_replan_guide_states_removal_only_replans() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "replan", "--slug", "demo"]);
+    for needle in [
+        "only drops stages ends its stage table before `from`",
+        "is approved the same way",
+        "stages=0",
+        "spawn no implementer",
+        "the next step is gate 3's branch review",
+        "never by moving its card",
+    ] {
+        assert!(text.contains(needle), "{needle}: {text}");
+    }
+}
+
 /// GW-R-006, S2 — the implementer guide blocks a clean-worktree nothing-staged refusal with `head=` and an `--adopt` suggestion.
 #[test]
 fn it_implementer_guide_blocks_a_clean_nothing_staged() {
