@@ -2737,6 +2737,18 @@ fn push_text(p: &Project) -> String {
     p.ferrule(&["pr", "push", "demo"]).text()
 }
 
+/// Fetches `branch` from origin into the run's worktree and merges
+/// `origin/<branch>` with raw git; git's result, unchecked, so a
+/// conflicting merge can be asserted by its caller.
+fn raw_merge(p: &Project, branch: &str) -> std::process::Output {
+    let wt = p.worktree();
+    git(&wt, &["fetch", "-q", "origin", branch]);
+    git_status(
+        &wt,
+        &["merge", "-q", "--no-edit", &format!("origin/{branch}")],
+    )
+}
+
 /// Raw git in `dir` without the success assert: a conflicting rebase exits
 /// non-zero.
 fn git_status(dir: &Path, args: &[&str]) -> std::process::Output {
@@ -3087,18 +3099,11 @@ fn it_remote_moving_after_the_check_fails_at_the_push() {
     );
 }
 
-/// Merges the origin's branch into the worktree with raw git.
-fn merge_outside(p: &Project) {
-    let wt = p.worktree();
-    git(&wt, &["fetch", "-q", "origin"]);
-    git(&wt, &["merge", "-q", "--no-edit", "origin/feat/demo"]);
-}
-
 /// GW-E-002 — after an outside merge the push refuses with `reason=sha` until the next stage commit.
 #[test]
 fn it_outside_merge_refuses_until_the_next_stage_commit() {
     let (p, _, _) = diverged_run();
-    merge_outside(&p);
+    assert!(raw_merge(&p, "feat/demo").status.success());
     let got = push_text(&p);
     assert!(got.starts_with("push=refused reason=sha "), "{got}");
     std::fs::write(p.worktree().join("more.txt"), "more\n").unwrap();
@@ -3125,7 +3130,7 @@ fn sha_stop(p: &Project, why: &str) -> String {
 #[test]
 fn it_sha_refusal_after_an_outside_merge_offers_continue() {
     let (p, _, _) = diverged_run();
-    merge_outside(&p);
+    assert!(raw_merge(&p, "feat/demo").status.success());
     let got = push_text(&p);
     assert!(got.starts_with("push=refused reason=sha "), "{got}");
     let why = mismatch_of(&got);
@@ -3152,7 +3157,7 @@ fn it_sha_refusal_after_an_outside_merge_offers_continue() {
 #[test]
 fn it_sha_stop_with_no_stage_left_offers_push_again_and_stop() {
     let (p, _, _) = diverged_run();
-    merge_outside(&p);
+    assert!(raw_merge(&p, "feat/demo").status.success());
     let got = push_text(&p);
     assert!(got.starts_with("push=refused reason=sha "), "{got}");
     seed_log(&p.root, "2026-10-05T09:00", "demo.s2", &["commit=abc1234"]);
@@ -4171,8 +4176,7 @@ fn it_rebase_refuses_while_a_rebase_is_in_progress() {
 fn merge_conflicted(p: &Project) {
     push_main(p, "src/client.rs", "base\n");
     let wt = p.worktree();
-    git(&wt, &["fetch", "-q", "origin", "main"]);
-    let got = git_status(&wt, &["merge", "--no-edit", "origin/main"]);
+    let got = raw_merge(p, "main");
     assert!(!got.status.success(), "{got:?}");
     assert!(
         git_status(&wt, &["rev-parse", "-q", "--verify", "MERGE_HEAD"])
@@ -4219,10 +4223,8 @@ fn it_rebase_refuses_while_a_merge_is_in_progress() {
 #[test]
 fn it_rebase_maps_a_branch_holding_a_merge() {
     let p = pushed_s1();
-    let wt = p.worktree();
     push_main(&p, "a.txt", "a\n");
-    git(&wt, &["fetch", "-q", "origin", "main"]);
-    git(&wt, &["merge", "-q", "--no-edit", "origin/main"]);
+    assert!(raw_merge(&p, "main").status.success());
     p.land("s2", "src/tab.rs");
     push_main(&p, "b.txt", "b\n");
     let got = rebase(&p, &[]);
@@ -4546,9 +4548,7 @@ fn it_merge_concludes_a_resolved_conflict() {
 fn it_merge_records_a_merge_made_by_hand() {
     let p = pushed_s1();
     push_main(&p, "a.txt", "a\n");
-    let wt = p.worktree();
-    git(&wt, &["fetch", "-q", "origin", "main"]);
-    git(&wt, &["merge", "-q", "--no-edit", "origin/main"]);
+    assert!(raw_merge(&p, "main").status.success());
     let before = wt_head(&p);
     let got = merge(&p, &[]);
     assert!(
@@ -6348,13 +6348,6 @@ fn it_stage_commit_refused_after_staging_leaves_add_paths_staged() {
     assert_eq!(head_of(&p), head);
 }
 
-/// Merges the fetched `origin/main` into the worktree with raw git.
-fn hand_merge(p: &Project) {
-    let wt = p.worktree();
-    git(&wt, &["fetch", "-q", "origin", "main"]);
-    git(&wt, &["merge", "-q", "--no-edit", "origin/main"]);
-}
-
 /// Resolves the conflict `merge_conflict` stopped on and stages it.
 fn resolve_conflict(p: &Project) {
     let wt = p.worktree();
@@ -6408,7 +6401,7 @@ fn it_resolved_merge_conflict_pushes() {
 fn it_hand_merge_recorded_then_pushed() {
     let p = pushed_s1();
     push_main(&p, "a.txt", "a\n");
-    hand_merge(&p);
+    assert!(raw_merge(&p, "main").status.success());
     let refused = push_text(&p);
     assert!(refused.starts_with("push=refused reason=sha "), "{refused}");
     let got = merge(&p, &[]);
@@ -6477,7 +6470,7 @@ fn it_merged_run_reconciles_clean() {
 fn it_hand_commit_on_a_hand_merge_stays_refused() {
     let p = pushed_s1();
     push_main(&p, "a.txt", "a\n");
-    hand_merge(&p);
+    assert!(raw_merge(&p, "main").status.success());
     let wt = p.worktree();
     std::fs::write(wt.join("hand.txt"), "x\n").unwrap();
     git(&wt, &["add", "hand.txt"]);
