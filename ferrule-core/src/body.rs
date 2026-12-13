@@ -751,6 +751,17 @@ fn plan_stages(summary: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The summary rows the body shows: every row while the run has no stage card,
+/// else only the rows that have one, so the body follows the board.
+fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error> {
+    let cards = board::stages(c.conn, c.slug)?;
+    let mut rows = plan_stages(summary);
+    if !cards.is_empty() {
+        rows.retain(|(sid, _)| cards.iter().any(|(n, _, _)| format!("s{n}") == *sid));
+    }
+    Ok(rows)
+}
+
 /// A stage's verification beyond unit tests, as sub-items of its line.
 fn verification(summary: &str, sid: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -781,7 +792,7 @@ fn stage_mark(sid: &str, blockers: &[&str], tier: &str, stop: bool) -> String {
 fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
     out.push_str("## Stages\n");
     let cards = board::stages(c.conn, c.slug)?;
-    for (sid, what) in plan_stages(summary) {
+    for (sid, what) in listed_stages(c, summary)? {
         let card = cards.iter().find(|(n, _, _)| format!("s{n}") == sid);
         let (state, commit, blocked) = match card {
             Some((_, id, st)) => (
@@ -907,7 +918,7 @@ fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
         None => "No spec change".to_owned(),
     };
     let summary = c.read("plan.summary.md").unwrap_or_default();
-    let nstages = plan_stages(&summary).len();
+    let nstages = listed_stages(c, &summary)?.len();
     if nstages > 0 {
         let _ = write!(status, " · {nstages} stages");
     }
