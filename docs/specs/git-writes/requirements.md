@@ -98,6 +98,8 @@
 
 **GW-R-152** — The stages guide answers the diverged stop's merge option by running the merge command with the refusal's `remote=` head as the base, then `ferrule pr push`.
 
+**GW-R-155** — The stages guide answers the diverged stop's rebase option by running the rebase command with the refusal's `remote=` head as the base, then `ferrule pr push`.
+
 ## Sha routing
 
 **GW-R-082** — The stages guide sends a `reason=sha` push refusal to the sha stop and suggests no re-plan.
@@ -146,7 +148,9 @@
 
 **GW-R-049** — `ferrule run reconcile` checks each stage's last `commit=`, so it reports clean after a mapped rebase.
 
-**GW-R-050** — `ferrule pr push` in a run with a rebase recorded since its last push force-pushes with a lease on the remote head ferrule last pushed.
+**GW-R-050** — `ferrule pr push` in a run with a rebase recorded since its last push force-pushes with a lease on the remote head ferrule last pushed when origin's branch head is not an ancestor of HEAD.
+
+**GW-R-154** — `ferrule pr push` in a run with a rebase recorded since its last push pushes without force when origin's branch head is an ancestor of HEAD.
 
 **GW-R-051** — The force-push refuses, pushing nothing, when the remote head is not the one ferrule last pushed.
 
@@ -166,7 +170,7 @@
 
 **GW-R-059** — The implementer guide has an implementer briefed with a rebase conflict edit only the files git reports as conflicted, stage them, run `git rebase --continue` and report `status=rebased`.
 
-**GW-R-060** — The stages guide answers `status=rebased` by running the rebase command again, then `ferrule pr push`.
+**GW-R-060** — The stages guide answers `status=rebased` by running the same rebase command again, with the same base, then `ferrule pr push`.
 
 **GW-R-061** — `ferrule pr push` in a run refuses while a rebase is in progress in the run's worktree.
 

@@ -2845,9 +2845,38 @@ fn it_push_refuses_a_diverged_branch() {
     assert!(got.contains("ferrule run rebase"), "{got}");
     assert!(got.contains("ferrule run merge"), "{got}");
     assert!(got.contains(&format!("--base {remote}")), "{got}");
+    assert!(got.contains(&format!("--onto {remote}")), "{got}");
     assert!(got.contains("never force-push by hand"), "{got}");
     assert!(got.ends_with("exit=1"), "{got}");
     assert_eq!(p.origin_head("feat/demo"), remote);
+}
+
+/// GW-R-154 — the diverged stop's rebase onto the remote head pushes without force.
+#[test]
+fn it_diverged_rebase_onto_the_remote_head_pushes() {
+    let (p, _, remote) = diverged_run();
+    assert!(
+        push_text(&p).starts_with("push=refused reason=diverged "),
+        "refused first"
+    );
+    let got = rebase(&p, &["--onto", &remote]);
+    assert!(got.starts_with("rebase=done "), "{got}");
+    assert!(got.contains("mapped=1"), "{got}");
+    let head = wt_head(&p);
+    let pushed = push_text(&p);
+    assert!(
+        pushed.starts_with(&format!("push=done sha={head} checks=fast")),
+        "{pushed}"
+    );
+    assert!(!pushed.contains("forced"), "{pushed}");
+    assert!(!pushed.contains("reason=lease"), "{pushed}");
+    assert_eq!(p.origin_head("feat/demo"), head);
+    let wt = p.worktree();
+    assert!(
+        git_status(&wt, &["merge-base", "--is-ancestor", &remote, "HEAD"])
+            .status
+            .success()
+    );
 }
 
 /// GW-R-007 — a branch only behind the remote is diverged too.

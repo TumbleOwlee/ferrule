@@ -53,7 +53,7 @@
 ## ferrule pr push output
 
 - `push=done sha=<sha> checks=fast [cached] [forced] …` — only the push-level steps ran (GW-R-078)
-- `push=done … forced` — the push was the leased force-push after a rebase (GW-R-050).
+- `push=done … forced` — the push was the leased force-push after a rebase; absent when origin's head is an ancestor of HEAD (GW-R-050, GW-R-154).
 
 ## ferrule prompt render blocked
 

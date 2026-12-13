@@ -519,7 +519,7 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
     assert!(bullet.contains("never force-push by hand"), "{bullet}");
 }
 
-/// GW-R-016, GW-R-152 — the blocked stop's `1: a` rebases, `1: b` merges the remote head, `1: c` pushes again, `1: d` halts the run.
+/// GW-R-016, GW-R-152, GW-R-155 — the blocked stop's `1: a` rebases, `1: b` merges the remote head, `1: c` pushes again, `1: d` halts the run.
 #[test]
 fn it_stages_guide_rebases_or_pushes_again_after_a_divergence() {
     let tmp = tempfile::tempdir().unwrap();
@@ -531,7 +531,7 @@ fn it_stages_guide_rebases_or_pushes_again_after_a_divergence() {
         .find(|l| l.contains("--local <sha> --remote <sha>"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(
-        bullet.contains("`1: a` → `ferrule run rebase demo`"),
+        bullet.contains("`1: a` → `ferrule run rebase demo --onto <remote>`"),
         "{bullet}"
     );
     assert!(
@@ -629,7 +629,7 @@ fn it_stages_guide_reruns_the_rebase_after_status_rebased() {
         .find(|l| l.contains("`status=rebased` →"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(
-        bullet.contains("`ferrule run rebase demo` again"),
+        bullet.contains("the same `ferrule run rebase demo` again, with the same base"),
         "{bullet}"
     );
     assert!(bullet.contains("`ferrule pr push demo`"), "{bullet}");
@@ -768,7 +768,10 @@ fn it_resume_guide_resolves_a_diverged_row_outside_ferrule() {
         .find(|l| l.contains("`diverged <b> local=<sha> remote=<sha>`"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(row.contains("outside ferrule"), "{row}");
-    assert!(row.contains("`ferrule run rebase demo`"), "{row}");
+    assert!(
+        row.contains("`ferrule run rebase demo --onto <remote>`"),
+        "{row}"
+    );
     assert!(
         row.contains("`ferrule run merge demo --base <remote>`"),
         "{row}"

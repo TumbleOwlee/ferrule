@@ -61,7 +61,7 @@ impl PushRefused {
             PushRefused::Diverged(d) => Refusal::new("push", "diverged")
                 .field("local", &d.local)
                 .field("remote", &d.remote)
-                .hint(format!("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> or merge it with ferrule run merge <slug> --base {}, or resolve it outside ferrule; never force-push by hand", d.remote)),
+                .hint(format!("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> --onto {} or merge it with ferrule run merge <slug> --base {}, or resolve it outside ferrule; never force-push by hand", d.remote, d.remote)),
             PushRefused::Lease { remote, pushed } => Refusal::new("push", "lease")
                 .field("remote", remote)
                 .field("pushed", pushed.as_deref().unwrap_or("none"))
@@ -144,13 +144,20 @@ impl std::fmt::Display for Pushed {
 }
 
 impl Run<'_> {
-    /// After a rebase: the head ferrule last pushed (full sha, empty when
-    /// none), once origin's branch is still at it or the check cannot
-    /// complete.
-    fn lease(&self, wt: &Path, branch: &str) -> Result<Result<String, PushRefused>, Error> {
+    /// After a rebase: `None` when origin's branch head is an ancestor of
+    /// HEAD (no force needed); otherwise the head ferrule last pushed (full
+    /// sha, empty when none), once origin's branch is still at it or the
+    /// check cannot complete.
+    fn lease(&self, wt: &Path, branch: &str) -> Result<Result<Option<String>, PushRefused>, Error> {
+        let remote = remote_head(wt, branch);
+        if let Some(Remote::At(r)) = &remote
+            && git::is_ancestor(wt, r, "HEAD")
+        {
+            return Ok(Ok(None));
+        }
         let pushed = board::last_pushed(self.conn, self.slug)?.and_then(|s| git::commit(wt, &s));
         let short = |sha: &str| git::out(wt, &["rev-parse", "--short", sha]).unwrap_or_default();
-        let moved = match remote_head(wt, branch) {
+        let moved = match remote {
             Some(Remote::At(r)) if Some(&r) != pushed.as_ref() => Some(short(&r)),
             Some(Remote::Missing) if pushed.is_some() => Some("none".to_owned()),
             _ => None,
@@ -160,7 +167,7 @@ impl Run<'_> {
                 remote,
                 pushed: pushed.as_deref().map(short),
             }),
-            None => Ok(pushed.unwrap_or_default()),
+            None => Ok(Some(pushed.unwrap_or_default())),
         })
     }
 
@@ -212,8 +219,7 @@ impl Run<'_> {
             None if merged => {}
             None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
         }
-        let forced = board::rebased_since_push(self.conn, self.slug)?;
-        let lease = if forced {
+        let lease = if board::rebased_since_push(self.conn, self.slug)? {
             match self.lease(&wt, &branch)? {
                 Ok(lease) => lease,
                 Err(refused) => return Ok(Err(refused)),
@@ -221,8 +227,9 @@ impl Run<'_> {
         } else if let Some(d) = crate::run::diverged::check(&wt, &branch) {
             return Ok(Err(PushRefused::Diverged(d)));
         } else {
-            String::new()
+            None
         };
+        let forced = lease.is_some();
         let log = self.layout.run_dir(self.slug).join("gauntlet.log");
         let outcome = gauntlet::run_in(
             self.conn,
@@ -245,7 +252,7 @@ impl Run<'_> {
         let Outcome::Pass { sha, cached, .. } = outcome else {
             return Ok(Err(PushRefused::Gauntlet(outcome)));
         };
-        let pushed = if forced {
+        let pushed = if let Some(lease) = &lease {
             let leased = format!("--force-with-lease=refs/heads/{branch}:{lease}");
             git::run(&wt, &["push", "-q", &leased, "-u", "origin", &branch])
         } else {
