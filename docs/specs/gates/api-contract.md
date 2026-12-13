@@ -36,6 +36,11 @@
 
 - `ferrule stage stop` prints `auto` or `stop=<1|2|3|5> reason=<needs-user|verification|pr-threads|plan-marked>`; `[thresholds] stage_stop_lines`, `stage_stop_files` and `stage_stop_checkpoint` are removed (GA-R-112, GA-R-113)
 
+## ferrule stage replan
+
+- `replan=approved from=s<n> stages=<n>` — `stages=0` for a re-plan that adds no stage (GA-R-191, GA-R-194)
+- `replan=refused reason=no-stages hint=<fix>` — the stage table leaves the run with no stage (GA-E-049)
+
 ## ferrule ci gauntlet
 
 - `--level <push|review|full>`, default full; `--stage s<n>` also runs the tests the stage's diff adds or rewrites, each with the test command its prefix picks and the timeout of `ferrule.toml [test]` (git-writes contract), all of one command's tests in one call when its `run` holds a repeat group or join, else one call per test, and for a stage that commits before its review the review-level steps, `{crates}` as the stage's crates; a failing stage-check call prints `gauntlet=fail step=test:<name>[,test:<name>…]`, naming the tests it failed (GA-R-082, GA-R-083, GA-R-084, GA-R-115, GA-R-176, GA-R-185–GA-R-189, GA-E-019, GA-E-040, GA-E-046–GA-E-048)
