@@ -228,6 +228,40 @@ fn lines_of(n: usize) -> String {
     "x\n".repeat(n)
 }
 
+/// Merges a side branch with `lines` new lines into the worktree and records
+/// the merge on the run card; local `main` stays at the branch point.
+fn merge_big(s: &Scratch, lines: usize) {
+    git(&s.root, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(s.root.join("big.txt"), lines_of(lines)).unwrap();
+    git(&s.root, &["add", "big.txt"]);
+    git(&s.root, &["commit", "-q", "-m", "big"]);
+    git(&s.root, &["checkout", "-q", "main"]);
+    git(&s.wt, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+    let sha = git(&s.wt, &["rev-parse", "--short", "HEAD"]);
+    seed_log(&s.root, NOW, "ss", &[&format!("merge={sha}")]);
+}
+
+/// GW-R-153 — a stage with no commit before the merge counts its lines from
+/// the merge head, not from the branch point.
+#[test]
+fn it_stage_tier_counts_from_the_merge_head() {
+    let s = tiered(&["batched", "batched", "batched"]);
+    merge_big(&s, 1300);
+    std::fs::write(s.wt.join("f1.txt"), "a\n").unwrap();
+    assert_eq!(tier_of(&s, 1), "tier=batched review=none");
+}
+
+/// GW-E-060 — a batch whose first stage precedes the merge keeps its base,
+/// so the merged lines count.
+#[test]
+fn it_batch_spanning_a_merge_counts_the_merged_lines() {
+    let s = tiered(&["batched", "batched", "batched"]);
+    land_stage(&s, 1, "a\n");
+    merge_big(&s, 1300);
+    std::fs::write(s.wt.join("f2.txt"), "b\n").unwrap();
+    assert_eq!(tier_of(&s, 2), "tier=batched review=batch stages=s1,s2");
+}
+
 /// GA-R-086 — a batch of two closes at its second stage, before the
 /// own stage; its first stage has no review point.
 #[test]
@@ -1441,6 +1475,43 @@ fn it_gauntlet_review_level_runs_only_review_steps() {
         "{log}"
     );
     assert!(!log.contains("### test:"), "{log}");
+}
+
+/// GA-R-190, GA-E-009 — a push or review level selecting no step passes with `steps=none`, the full level never does.
+#[test]
+fn it_gauntlet_level_without_steps_says_so() {
+    let s = Scratch::new(1);
+    s.config("[[gauntlet.step]]\nname = \"plain\"\ncmd = [\"true\"]\n");
+    let sha = git(&s.wt, &["rev-parse", "--short", "HEAD"]);
+    for level in ["push", "review"] {
+        let out = s.run(&["ci", "gauntlet", "ss", "--level", level]).text();
+        assert_eq!(
+            out,
+            format!("gauntlet=pass cov=? sha={sha} steps=none\nexit=0"),
+            "{level}"
+        );
+    }
+    let full = s.run(&["ci", "gauntlet", "ss"]).text();
+    assert!(
+        full.starts_with(&format!("gauntlet=pass cov=? sha={sha}")),
+        "{full}"
+    );
+    assert!(!full.contains("steps="), "{full}");
+}
+
+/// GA-R-190 — stage checks that ran tests still say `steps=none` when no step names the level.
+#[test]
+fn it_gauntlet_stage_checks_without_push_steps_say_so() {
+    let s = crate_scratch("stack = \"rust\"\n");
+    s.config(&format!(
+        "stack = \"rust\"\n[[gauntlet.step]]\nname = \"plain\"\ncmd = [\"true\"]\n\n{}",
+        echo_command("30m")
+    ));
+    let (out, log) = stage_checks(&s);
+    assert!(out.starts_with("gauntlet=pass cov=? sha="), "{out}");
+    assert!(out.contains("steps=none"), "{out}");
+    assert!(log.contains("### test:t_added"), "{log}");
+    assert!(!log.contains("### plain:"), "{log}");
 }
 
 /// GA-R-084 — the full level, the default, runs every step, labeled or not.

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ferrule_core::git::Underway;
 use ferrule_core::hook::guard::{self, Policy, ReadLimits};
 use golden::Run;
 
@@ -230,21 +231,30 @@ fn it_shell_commands_in_the_guides_pass_the_guard() {
         limits: ReadLimits::DEFAULT,
         live_repos: &[],
         allow: &[],
-        rebasing: &[],
+        underway: &[],
     };
-    // The guides tell an agent to run these only inside a stopped rebase.
-    let stopped = [dir.path().to_path_buf()];
+    // The guides tell an agent to run these only inside a stopped rebase or merge.
+    let stopped = [(dir.path().to_path_buf(), Underway::Rebase)];
     let in_rebase = Policy {
         limits: ReadLimits::DEFAULT,
         live_repos: &[],
         allow: &[],
-        rebasing: &stopped,
+        underway: &stopped,
+    };
+    let merging = [(dir.path().to_path_buf(), Underway::Merge)];
+    let in_merge = Policy {
+        limits: ReadLimits::DEFAULT,
+        live_repos: &[],
+        allow: &[],
+        underway: &merging,
     };
     let mut problems = Vec::new();
     let mut checked = 0;
     for (name, text) in sources() {
         for span in spans(&text) {
-            let policy = if [
+            let policy = if span.starts_with("git merge --abort") {
+                in_merge
+            } else if [
                 "GIT_EDITOR=true git rebase --continue",
                 "git rebase --continue",
                 "git rebase --abort",

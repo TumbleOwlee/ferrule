@@ -77,6 +77,10 @@ Resumed with a `pr-feedback.md` path: the user's inline PR comments, one `## thr
 
 Resumed with a `rebase=conflict` line: a rebase stopped in your worktree. Edit only the files `git diff --name-only --diff-filter=U` lists, whichever stage's `files` list holds them; stage each with `git add` (or `git rm` for a deletion), then `GIT_EDITOR=true git rebase --continue` (a plain `--continue` opens an editor, which stalls a non-terminal shell); a further stop → resolve again. The session guard lets nothing but `git add`, `git rm`, `git rebase --continue`, `git rebase --abort` and read-only git through until the rebase finishes. Done → end turn on `status=rebased stage=s<n>`; never `ferrule stage commit` (it refuses during a rebase). A conflict you cannot resolve → `git rebase --abort`, then `status=blocked`.
 
+## Merge conflict
+
+Resumed with a `merge=conflict` line: a merge stopped in your worktree. Edit only the files `git diff --name-only --diff-filter=U` lists, whichever stage's `files` list holds them; stage each with `git add` (or `git rm` for a deletion). Never conclude the merge: `ferrule run merge` does. The session guard lets nothing but `git add`, `git rm` and read-only git through until it is concluded. Done → end turn on `status=merged stage=s<n>`; never `ferrule stage commit` (it refuses during a merge). A conflict you cannot resolve → `status=blocked`; aborting the merge is the user's.
+
 ## Stage completion
 
 Before every `inreview` or `committed` answer, check that each spec ID a test's doc comment cites is asserted by that test, then run the checks (`## Checks`) in the worktree. Log `checks=pass crates=<the packages tested>` or `checks=fail -- <one-line reason>` — never an excerpt, never a log. No coverage run, no whole-project test run: the orchestrator runs the workflow's checks on the tree you hand over and resumes you when one fails.

@@ -36,6 +36,8 @@ pub enum CommitRefused {
     Branch(String),
     /// A rebase is in progress in the worktree.
     Rebasing,
+    /// A merge is in progress in the worktree.
+    Merging,
     /// `git commit` failed.
     Git,
     /// `--add`: git cannot stage this path, the first such; nothing was staged.
@@ -86,6 +88,9 @@ impl CommitRefused {
                 )),
             CommitRefused::Rebasing => Refusal::new("commit", "rebasing").hint(
                 "a rebase is in progress in the worktree: resolve and GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>; or git rebase --abort",
+            ),
+            CommitRefused::Merging => Refusal::new("commit", "merging").hint(
+                "a merge is in progress in the worktree: resolve the conflicts, stage them, then run the same ferrule run merge <slug> again; or git merge --abort",
             ),
             CommitRefused::Git => Refusal::new("commit", "git")
                 .hint("git commit failed; read the message git prints on stderr"),
@@ -178,8 +183,10 @@ pub fn commit(
     }
     let mut on = None;
     if let Some(id) = card {
-        if rebasing(here) {
-            return Ok(Err(CommitRefused::Rebasing));
+        match underway(here) {
+            Some(git::Underway::Rebase) => return Ok(Err(CommitRefused::Rebasing)),
+            Some(git::Underway::Merge) => return Ok(Err(CommitRefused::Merging)),
+            None => {}
         }
         match stage_checks(db, id, branch.as_deref(), false)? {
             Ok(pair) => on = Some(pair),
@@ -300,10 +307,10 @@ fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<Str
         .collect())
 }
 
-/// Whether a rebase is stopped in the checkout `here` belongs to.
-fn rebasing(here: &Path) -> bool {
+/// What is stopped in the checkout `here` belongs to.
+fn underway(here: &Path) -> Option<git::Underway> {
     let top = git::out(here, &["rev-parse", "--show-toplevel"]);
-    git::rebase_in_progress(top.as_deref().map_or(here, Path::new))
+    git::underway(top.as_deref().map_or(here, Path::new))
 }
 
 fn log_commit(
@@ -403,8 +410,10 @@ pub fn adopt(
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
     }
-    if rebasing(here) {
-        return Ok(Err(CommitRefused::Rebasing));
+    match underway(here) {
+        Some(git::Underway::Rebase) => return Ok(Err(CommitRefused::Rebasing)),
+        Some(git::Underway::Merge) => return Ok(Err(CommitRefused::Merging)),
+        None => {}
     }
     let (db, id) = match stage_checks(db, card, branch.as_deref(), true)? {
         Ok(pair) => pair,

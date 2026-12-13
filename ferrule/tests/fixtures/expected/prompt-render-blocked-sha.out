@@ -1,6 +1,7 @@
 Question · demo · 1 decision
 ## 1. the push is refused: mismatch=card
 The push stays refused until a stage commit lands on top of the current head.
+A merge of the base made by hand is recorded with ferrule run merge demo; push again after it.
 Options:
 - a) continue with the next stage, push after its commit
 - b) fixed outside ferrule, push again

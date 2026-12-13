@@ -262,7 +262,7 @@ fn it_prompt_render_has_no_gate3_stop() {
     assert_eq!(ferrule(p.path(), &["board", "show", "demo"]).text(), before);
 }
 
-/// GW-R-015, GW-R-016, GW-R-017, GW-R-024, GW-R-027 — the diverged stop shows both heads, three options, no stage.
+/// GW-R-015, GW-R-016, GW-R-017, GW-R-024, GW-R-027 — the diverged stop shows both heads, four options, no stage.
 #[test]
 fn it_render_blocked_diverged() {
     let p = project();
@@ -278,7 +278,7 @@ fn it_render_blocked_diverged() {
     assert!(shown.contains(" stop kind=blocked"), "{shown}");
 }
 
-/// GW-R-083, GW-R-085, GW-R-086, GW-R-087, GW-R-089 — the sha stop shows the mismatch, the stays-refused line and three options, no stage.
+/// GW-R-083, GW-R-085, GW-R-086, GW-R-087, GW-R-089, GW-R-151 — the sha stop shows the mismatch, the stays-refused line and three options, no stage.
 #[test]
 fn it_render_blocked_sha() {
     let p = project();

@@ -27,6 +27,8 @@ pub enum Outcome {
         cached: bool,
         /// The worktree differs from `HEAD`: the pass is not of the commit.
         dirty: bool,
+        /// The level selected no configured step.
+        no_step: bool,
     },
     Fail {
         step: String,
@@ -66,8 +68,12 @@ impl std::fmt::Display for Outcome {
                 sha,
                 cached,
                 dirty,
+                no_step,
             } => {
                 write!(f, "gauntlet=pass cov={cov} sha={sha}")?;
+                if *no_step {
+                    write!(f, " steps=none")?;
+                }
                 if *cached {
                     write!(f, " cached")?;
                 }
@@ -635,6 +641,7 @@ pub(crate) fn run_in(
             sha,
             cached: false,
             dirty,
+            no_step: level.is_empty(),
         });
     }
     let mut keyed = level.clone();
@@ -654,6 +661,7 @@ pub(crate) fn run_in(
                 sha,
                 cached: true,
                 dirty,
+                no_step: level.is_empty(),
             });
         }
     }
@@ -712,6 +720,7 @@ pub(crate) fn run_in(
         sha,
         cached: false,
         dirty,
+        no_step: level.is_empty(),
     })
 }
 
@@ -865,6 +874,26 @@ mod tests {
         assert_eq!(pick(Level::Push), "p,pr");
         assert_eq!(pick(Level::Review), "r,pr");
         assert_eq!(pick(Level::Full), "p,r,pr,f");
+    }
+
+    /// GA-R-190 — a pass whose level selected no step says `steps=none`.
+    #[test]
+    fn ut_pass_line_says_steps_none() {
+        let pass = |no_step| Outcome::Pass {
+            cov: "?".to_owned(),
+            sha: "abc".to_owned(),
+            cached: true,
+            dirty: false,
+            no_step,
+        };
+        assert_eq!(
+            pass(true).to_string(),
+            "gauntlet=pass cov=? sha=abc steps=none cached"
+        );
+        assert_eq!(
+            pass(false).to_string(),
+            "gauntlet=pass cov=? sha=abc cached"
+        );
     }
 
     fn workspace() -> tempfile::TempDir {

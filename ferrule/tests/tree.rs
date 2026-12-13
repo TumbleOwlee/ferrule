@@ -21,6 +21,7 @@ run init
 run reconcile
 run live-check
 run rebase
+run merge
 run rebuild
 run abandon
 run cleanup

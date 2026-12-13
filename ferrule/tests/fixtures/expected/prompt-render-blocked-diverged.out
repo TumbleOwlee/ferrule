@@ -1,9 +1,10 @@
 Question · demo · 1 decision
 ## 1. the branch has diverged: local=abc1234 remote=def5678
-Rebase it through ferrule or resolve it outside ferrule; never force-push by hand.
+Rebase or merge it through ferrule, or resolve it outside ferrule and record it with the rebase or merge command; never force-push by hand.
 Options:
 - a) rebase through ferrule
-- b) resolved outside ferrule, push again
-- c) stop
-Answer: <1: a | b | c>
+- b) merge through ferrule
+- c) resolved outside ferrule, push again
+- d) stop
+Answer: <1: a | b | c | d>
 exit=0

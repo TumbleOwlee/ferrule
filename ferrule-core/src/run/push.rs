@@ -61,7 +61,7 @@ impl PushRefused {
             PushRefused::Diverged(d) => Refusal::new("push", "diverged")
                 .field("local", &d.local)
                 .field("remote", &d.remote)
-                .hint("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug>, or resolve it outside ferrule; never force-push by hand"),
+                .hint(format!("the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> --onto {} or merge it with ferrule run merge <slug> --base {}, or resolve it outside ferrule; never force-push by hand", d.remote, d.remote)),
             PushRefused::Lease { remote, pushed } => Refusal::new("push", "lease")
                 .field("remote", remote)
                 .field("pushed", pushed.as_deref().unwrap_or("none"))
@@ -115,6 +115,8 @@ pub struct Pushed {
     pub cached: bool,
     /// The push was the leased force-push after a rebase.
     pub forced: bool,
+    /// The push level selected no configured step.
+    pub no_step: bool,
     pub body: Body,
 }
 
@@ -129,7 +131,8 @@ pub enum Body {
 
 impl std::fmt::Display for Pushed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "push=done sha={} checks=fast", self.sha)?;
+        let checks = if self.no_step { "none" } else { "fast" };
+        write!(f, "push=done sha={} checks={checks}", self.sha)?;
         if self.cached {
             f.write_str(" cached")?;
         }
@@ -144,13 +147,20 @@ impl std::fmt::Display for Pushed {
 }
 
 impl Run<'_> {
-    /// After a rebase: the head ferrule last pushed (full sha, empty when
-    /// none), once origin's branch is still at it or the check cannot
-    /// complete.
-    fn lease(&self, wt: &Path, branch: &str) -> Result<Result<String, PushRefused>, Error> {
+    /// After a rebase: `None` when origin's branch head is an ancestor of
+    /// HEAD (no force needed); otherwise the head ferrule last pushed (full
+    /// sha, empty when none), once origin's branch is still at it or the
+    /// check cannot complete.
+    fn lease(&self, wt: &Path, branch: &str) -> Result<Result<Option<String>, PushRefused>, Error> {
+        let remote = remote_head(wt, branch);
+        if let Some(Remote::At(r)) = &remote
+            && git::is_ancestor(wt, r, "HEAD")
+        {
+            return Ok(Ok(None));
+        }
         let pushed = board::last_pushed(self.conn, self.slug)?.and_then(|s| git::commit(wt, &s));
         let short = |sha: &str| git::out(wt, &["rev-parse", "--short", sha]).unwrap_or_default();
-        let moved = match remote_head(wt, branch) {
+        let moved = match remote {
             Some(Remote::At(r)) if Some(&r) != pushed.as_ref() => Some(short(&r)),
             Some(Remote::Missing) if pushed.is_some() => Some("none".to_owned()),
             _ => None,
@@ -160,13 +170,44 @@ impl Run<'_> {
                 remote,
                 pushed: pushed.as_deref().map(short),
             }),
-            None => Ok(pushed.unwrap_or_default()),
+            None => Ok(Some(pushed.unwrap_or_default())),
         })
     }
 
-    /// Pushes the worktree's head once it is a stage's verified commit and
-    /// the push-level steps pass on it, logs the push, and updates the draft PR
-    /// (the first push opens it).
+    /// `head` is a stage's last verified commit or the run's recorded merge
+    /// head.
+    fn verified(&self, head: &str) -> Result<Result<(), PushRefused>, Error> {
+        let mut stage = None;
+        for (n, id, _) in board::stages(self.conn, self.slug)? {
+            if let Some(c) = board::last_value(self.conn, &id, Name::Commit)?
+                && board::same_commit(head, &c)
+            {
+                stage = Some(n);
+            }
+        }
+        let merged = board::last_value(self.conn, self.slug, Name::Merge)?
+            .is_some_and(|m| board::same_commit(head, &m));
+        match stage {
+            Some(stage) => {
+                if let Err(m) = crate::run::sha_check(
+                    &Reader::new(self.conn),
+                    self.layout,
+                    self.slug,
+                    &format!("s{stage}"),
+                    head,
+                )? {
+                    return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+                }
+            }
+            None if merged => {}
+            None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
+        }
+        Ok(Ok(()))
+    }
+
+    /// Pushes the worktree's head once it is a stage's verified commit or the
+    /// run's recorded merge head and the push-level steps pass on it, logs the
+    /// push, and updates the draft PR (the first push opens it).
     pub fn push(&mut self) -> Result<Result<Pushed, PushRefused>, Error> {
         if board::state(self.conn, self.slug)?.is_none() {
             return Err(Error::Card);
@@ -187,28 +228,10 @@ impl Run<'_> {
         let Some(head) = git::out(&wt, &["rev-parse", "HEAD"]) else {
             return Ok(Err(PushRefused::Sha("missing".to_owned())));
         };
-        let mut stage = None;
-        for (n, id, _) in board::stages(self.conn, self.slug)? {
-            if let Some(c) = board::last_value(self.conn, &id, Name::Commit)?
-                && board::same_commit(&head, &c)
-            {
-                stage = Some(n);
-            }
+        if let Err(refused) = self.verified(&head)? {
+            return Ok(Err(refused));
         }
-        let Some(stage) = stage else {
-            return Ok(Err(PushRefused::Sha("card-commit".to_owned())));
-        };
-        if let Err(m) = crate::run::sha_check(
-            &Reader::new(self.conn),
-            self.layout,
-            self.slug,
-            &format!("s{stage}"),
-            &head,
-        )? {
-            return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
-        }
-        let forced = board::rebased_since_push(self.conn, self.slug)?;
-        let lease = if forced {
+        let lease = if board::rebased_since_push(self.conn, self.slug)? {
             match self.lease(&wt, &branch)? {
                 Ok(lease) => lease,
                 Err(refused) => return Ok(Err(refused)),
@@ -216,8 +239,9 @@ impl Run<'_> {
         } else if let Some(d) = crate::run::diverged::check(&wt, &branch) {
             return Ok(Err(PushRefused::Diverged(d)));
         } else {
-            String::new()
+            None
         };
+        let forced = lease.is_some();
         let log = self.layout.run_dir(self.slug).join("gauntlet.log");
         let outcome = gauntlet::run_in(
             self.conn,
@@ -237,10 +261,16 @@ impl Run<'_> {
             self.now,
         )
         .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
-        let Outcome::Pass { sha, cached, .. } = outcome else {
+        let Outcome::Pass {
+            sha,
+            cached,
+            no_step,
+            ..
+        } = outcome
+        else {
             return Ok(Err(PushRefused::Gauntlet(outcome)));
         };
-        let pushed = if forced {
+        let pushed = if let Some(lease) = &lease {
             let leased = format!("--force-with-lease=refs/heads/{branch}:{lease}");
             git::run(&wt, &["push", "-q", &leased, "-u", "origin", &branch])
         } else {
@@ -258,7 +288,29 @@ impl Run<'_> {
             sha,
             cached,
             forced,
+            no_step,
             body,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GW-R-156 — a push whose level selected no step prints `checks=none`.
+    #[test]
+    fn ut_pushed_says_checks_none() {
+        let pushed = Pushed {
+            sha: "abc".into(),
+            cached: false,
+            forced: false,
+            no_step: true,
+            body: Body::Opened(3),
+        };
+        assert_eq!(
+            pushed.to_string(),
+            "push=done sha=abc checks=none pr-body=opened pr=3"
+        );
     }
 }

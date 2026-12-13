@@ -130,19 +130,22 @@ See: ferrule guide show stages";
 
 const PR_PUSH_AFTER_LONG_HELP: &str = "\
 Output:
-  push=done sha=<sha> checks=fast [cached] [forced] pr-body=pushed
+  push=done sha=<sha> checks=fast|none [cached] [forced] pr-body=pushed
       Pushed the branch. `cached` when the commit is the reviewed tree.
-      `forced` when a rebase was recorded since the last push: the push was
+      `forced` when a rebase was recorded since the last push and origin's
+      head is not an ancestor of HEAD: the push was
       `--force-with-lease=refs/heads/<branch>:<sha>` on the head ferrule
-      last pushed. Only the push-level steps ran (`checks=fast`), and the
+      last pushed; when origin's head is an ancestor of HEAD, a plain
+      push. Only the push-level steps ran (`checks=fast`; `checks=none`
+      when no step names the push level, so nothing was checked), and the
       push logs `pushed=<sha>` on the card.
       The PR's body was updated. `pr-body=unchanged` when it already
       matched.
-  push=done sha=<sha> checks=fast pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
+  push=done sha=<sha> checks=fast|none pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
       Pushed (exit 0), but the body names a stage or an agent: the
       token sits in a card's `spec-delta` why or a `decisions.md` line.
       Fix: have the agent that wrote it reword it, then push again.
-  push=done sha=<sha> checks=fast [cached] pr-body=opened pr=<n>
+  push=done sha=<sha> checks=fast|none [cached] pr-body=opened pr=<n>
       The first push: it also opened draft PR <n> and recorded it (or
       adopted the branch's open PR, as `pr open` does).
   push=done branch=<branch>
@@ -155,18 +158,21 @@ Refusals (stdout, exit 1):
   push=refused reason=no-branch hint=check out a branch first
       `--no-run` on a detached head. Fix: check out a branch.
   push=refused reason=sha mismatch=<why> hint=push a stage's last commit= on the run's branch: ferrule stage verify
-      The worktree head is not a stage's last verified `commit=`. <why> is
+      The worktree head is neither a stage's last verified `commit=` nor the
+      run's recorded merge head. <why> is
       card, missing, off-branch or card-commit (see `ferrule stage verify`).
-  push=refused reason=diverged local=<sha> remote=<sha> hint=the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug>, or resolve it outside ferrule; never force-push by hand
+  push=refused reason=diverged local=<sha> remote=<sha> hint=the remote branch holds commits the local one lacks: in a run, rebase it with ferrule run rebase <slug> --onto <remote> or merge it with ferrule run merge <slug> --base <remote>, or resolve it outside ferrule; never force-push by hand
       The remote branch's head is not an ancestor of the local head: the
       local branch is behind it or both moved. Checked after `git fetch`,
       before the fast checks, with `--no-run` too. A check that cannot complete
       (no network, a remote asking for credentials, 60 seconds) lets the push
-      go on. Fix: `ferrule run rebase <slug>` in a run, or resolve it outside
-      ferrule; never force-push by hand.
+      go on. Fix: `ferrule run rebase <slug> --onto <remote>` or
+      `ferrule run merge <slug> --base <remote>` in a run, or resolve it
+      outside ferrule; never force-push by hand.
   push=refused reason=lease remote=<sha|none> pushed=<sha|none> hint=origin's branch moved since ferrule last pushed it: someone else pushed; ask the user, never force-push by hand
-      Only after a rebase recorded since the last push: origin's branch is
-      not the head ferrule last pushed (`none`: absent). Checked before the
+      Only after a rebase recorded since the last push, when origin's
+      head is not an ancestor of HEAD: origin's branch is not the head
+      ferrule last pushed (`none`: absent). Checked before the
       fast checks; a check that cannot complete lets the push go on. `--no-run`
       never forces.
   push=refused reason=rebasing hint=a rebase is in progress in the worktree: resolve and GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>; or git rebase --abort
@@ -273,8 +279,8 @@ pub enum PrCommand {
     },
     /// Push the run's branch and update or open the draft PR.
     ///
-    /// The branch head must be a stage's verified commit and pass the
-    /// fast checks; the push is logged.
+    /// The branch head must be a stage's verified commit or the run's
+    /// recorded merge head, and pass the fast checks; the push is logged.
     #[command(after_long_help = PR_PUSH_AFTER_LONG_HELP)]
     Push {
         /// The run's slug; omitted with `--no-run`.

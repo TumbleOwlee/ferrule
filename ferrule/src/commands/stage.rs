@@ -33,6 +33,11 @@ Refusals (checked in this order; each line ends in `hint=<fix>`):
                                  and without --adopt: resolve it and run
                                  `GIT_EDITOR=true git rebase --continue`, then
                                  `ferrule run rebase <slug>`, or `git rebase --abort`
+  commit=refused reason=merging
+                                 A merge is in progress in the worktree, with
+                                 and without --adopt: resolve it, stage the
+                                 files and run the same `ferrule run merge <slug>`
+                                 again, or `git merge --abort`
   commit=refused reason=card     No such card; check it with
                                  `ferrule board list`
   commit=refused reason=state state=<s>
@@ -63,7 +68,7 @@ With --adopt <sha>, instead of -m, HEAD (committed outside ferrule) is logged
 as the stage's commit; no commit is created and history is unchanged:
   commit=done sha=<sha> card=<id>
                                  Logged `commit=<sha>` on the card, as above.
-  Checked in order: main, rebasing, card, state and branch as above (the run needs a
+  Checked in order: main, rebasing or merging, card, state and branch as above (the run needs a
   `branch` field), then each line ends in `hint=<fix>`; the two test refusals
   above apply after no-merge-base, before trailers:
   commit=refused reason=dirty    The worktree holds changes

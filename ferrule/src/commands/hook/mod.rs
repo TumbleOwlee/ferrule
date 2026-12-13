@@ -372,7 +372,7 @@ fn limits(config: &Config) -> guard::ReadLimits {
 fn shell(cmd: &str, cwd: &Path) -> Option<Verdict> {
     match Config::load(&project::main_checkout()) {
         Ok(config) => {
-            let rebasing = ferrule_core::run::rebase::rebasing_worktrees(&project::Layout::new(
+            let underway = ferrule_core::run::rebase::underway_worktrees(&project::Layout::new(
                 project::main_checkout(),
             ));
             let live_repos: Vec<String> = super::board::store()
@@ -390,7 +390,7 @@ fn shell(cmd: &str, cwd: &Path) -> Option<Verdict> {
                     limits: limits(&config),
                     live_repos: &live_repos,
                     allow: &config.guard.allow,
-                    rebasing: &rebasing,
+                    underway: &underway,
                 },
             )
             .map(Verdict::Deny)
