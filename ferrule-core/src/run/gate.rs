@@ -884,6 +884,9 @@ fn approve_gate2(
     match board::set_move_create(conn, slug, &fields, State::InProgress, &cards, now) {
         Ok(()) => {}
         Err(board::BatchError::Move(_, board::MoveError::Sql(e))) => return Err(Error::Sql(e)),
+        Err(e @ board::BatchError::Move(_, board::MoveError::Log(_))) => {
+            return Err(Error::Board(e));
+        }
         Err(board::BatchError::Move(..)) => return Err(Error::Refused(GateRefusal::Move)),
         Err(e) => return Err(Error::Board(e)),
     }
@@ -1207,13 +1210,16 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
             w.move_card(slug, State::InProgress, now, &|_, _| false)
                 .map_err(|e| match e {
                     board::MoveError::Sql(e) => Error::Sql(e),
+                    e @ board::MoveError::Log(_) => {
+                        Error::Board(board::BatchError::Move(slug.to_owned(), e))
+                    }
                     _ => Error::Refused(GateRefusal::Move),
                 })?;
         }
         w.record(slug, &Entry::Replan { from }, now)
             .map_err(|e| match e {
                 board::LogError::Sql(e) => Error::Sql(e),
-                _ => Error::Refused(GateRefusal::Card),
+                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
             })?;
         Ok(from)
     });
@@ -1758,5 +1764,25 @@ mod tests {
             let e = parse_live_repo(bad).unwrap_err();
             assert!(e.contains("<owner>/<name>"), "{bad}: {e}");
         }
+    }
+
+    /// BO-R-029 — a re-plan or a gate 2 approval whose `moved=` or `replan`
+    /// line is rejected fails as a board write, not as a refused gate.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let late = "2026-10-05T09:00".repeat(12);
+        for state in [State::InProgress, State::InReview] {
+            let (_dir, mut db, layout) = setup();
+            db.write(|w| w.create("demo", state, &[], "t")).unwrap();
+            let e = replan_start(&mut db, &layout, "demo", &late).unwrap_err();
+            assert!(matches!(e, Error::Board(_)), "{e}");
+            assert!(e.to_string().contains("reason=length"), "{e}");
+        }
+        let (_dir, mut db, layout, _, hosts) = gate2_setup(PLAN);
+        let approval = Approval::Gate2(Gate2::default());
+        let config = Config::default();
+        let e = approve(&mut db, &layout, &config, &hosts, "r", &approval, &late).unwrap_err();
+        assert!(matches!(e, Error::Board(_)), "{e}");
+        assert!(e.to_string().contains("event=moved"), "{e}");
     }
 }

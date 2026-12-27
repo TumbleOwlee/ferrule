@@ -2974,6 +2974,10 @@ fn push_main(p: &Project, file: &str, text: &str) -> String {
 
 /// `ferrule run rebase demo <args>` in the run's worktree.
 fn rebase(p: &Project, args: &[&str]) -> String {
+    rebase_run(p, args).text()
+}
+
+fn rebase_run(p: &Project, args: &[&str]) -> Run {
     let mut all = vec!["run", "rebase", "demo"];
     all.extend_from_slice(args);
     p.gh.on(Run::new(all))
@@ -2987,7 +2991,6 @@ fn rebase(p: &Project, args: &[&str]) -> String {
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
         .env("GIT_CONFIG_VALUE_0", "false")
         .cwd(p.worktree())
-        .text()
 }
 
 /// A pushed run whose first two stages are done.
@@ -4597,6 +4600,10 @@ fn it_rebase_keeps_the_approved_reviews() {
 
 /// `ferrule run merge demo <args>` in the run's worktree.
 fn merge(p: &Project, args: &[&str]) -> String {
+    merge_run(p, args).text()
+}
+
+fn merge_run(p: &Project, args: &[&str]) -> Run {
     let mut all = vec!["run", "merge", "demo"];
     all.extend_from_slice(args);
     p.gh.on(Run::new(all))
@@ -4610,7 +4617,6 @@ fn merge(p: &Project, args: &[&str]) -> String {
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
         .env("GIT_CONFIG_VALUE_0", "false")
         .cwd(p.worktree())
-        .text()
 }
 
 /// Moves `main` so that it conflicts with stage s1 and starts the merge
@@ -6750,4 +6756,228 @@ fn it_rebase_after_a_resolved_merge_conflicts_again() {
     push_main(&p, "b.txt", "b\n");
     let got = rebase(&p, &[]);
     assert!(got.starts_with("rebase=conflict "), "{got}");
+}
+
+/// Stdout and stderr of a run, then its exit code: an internal error goes to
+/// stderr.
+fn all_text(run: Run) -> String {
+    let out = run.output();
+    format!(
+        "{}{}exit={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+        out.status.code().expect("exit code")
+    )
+}
+
+/// `ferrule stage commit <args>` in the run's worktree, stderr included.
+fn commit_all(p: &Project, args: &[&str]) -> String {
+    let mut all = vec!["stage", "commit"];
+    all.extend_from_slice(args);
+    all_text(
+        p.gh.on(Run::new(all))
+            .env("CLAUDE_PROJECT_DIR", &p.root)
+            .env("FERRULE_NOW", "2026-10-05T09:00")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .cwd(p.worktree()),
+    )
+}
+
+/// The internal error of a log line of `event` the board rejects.
+fn assert_rejected(got: &str, event: &str, reason: &str) {
+    assert!(got.ends_with("exit=4"), "{got}");
+    assert!(got.contains("the log refused its own line"), "{got}");
+    assert!(got.contains(&format!("event={event}")), "{got}");
+    assert!(got.contains(&format!("reason={reason}")), "{got}");
+    assert!(!got.contains("reason=card"), "{got}");
+}
+
+/// Tags `rev` in the run's worktree with a name of `len` characters.
+fn long_tag(p: &Project, rev: &str, len: usize) -> String {
+    let tag = "t".repeat(len);
+    git(&p.worktree(), &["tag", &tag, rev]);
+    tag
+}
+
+/// Fetches `main` into the run's worktree and returns the name of the fetched
+/// branch, `origin/main`.
+fn fetched_main(p: &Project) -> &'static str {
+    git(&p.worktree(), &["fetch", "-q", "origin", "main"]);
+    "origin/main"
+}
+
+/// Writes `script` as the hook `name` of the main checkout.
+fn hook(p: &Project, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = p.root.join(".git/hooks");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A nested path longer than a log line.
+fn long_path() -> (String, String) {
+    let dir = format!("{}/{}", "a".repeat(60), "b".repeat(60));
+    let file = format!("{dir}/{}.txt", "c".repeat(60));
+    (dir, file)
+}
+
+/// GW-R-157, BO-R-029, S3 — a merge whose log line would be rejected starts
+/// no merge and logs nothing.
+#[test]
+fn it_merge_with_a_rejected_line_changes_nothing() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+}
+
+/// GW-R-157 — a resolved merge whose log line would be rejected is not
+/// committed and stays in progress.
+#[test]
+fn it_resolved_merge_with_a_rejected_line_stays_in_progress() {
+    let p = pushed_s1();
+    merge_conflict(&p);
+    let wt = p.worktree();
+    std::fs::write(wt.join("src/client.rs"), "resolved\n").unwrap();
+    git(&wt, &["add", "src/client.rs"]);
+    let tag = long_tag(&p, "origin/main", 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+    git(&wt, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+}
+
+/// GW-R-158, BO-R-029, S4 — a rebase whose log line would be rejected is not
+/// started and logs nothing.
+#[test]
+fn it_rebase_with_a_rejected_line_changes_nothing() {
+    let p = pushed_s1();
+    p.diverge_branch("main");
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(rebase_run(&p, &["--onto", &tag]));
+    assert_rejected(&got, "rebase", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+}
+
+/// S6 — a run that has no card is still refused as one.
+#[test]
+fn it_merge_refuses_a_run_without_a_card() {
+    let p = pushed_s1();
+    let got = in_dir(&p, &p.worktree(), &["run", "merge", "nope"]);
+    assert!(got.starts_with("merge=refused reason=card"), "{got}");
+    assert!(got.ends_with("exit=1"), "{got}");
+}
+
+/// GW-R-159, BO-R-029, S8 — a stage commit with a line the board would
+/// reject commits and logs nothing.
+#[test]
+fn it_stage_commit_with_a_rejected_line_commits_nothing() {
+    let p = rust_project();
+    let (dir, file) = long_path();
+    std::fs::create_dir_all(p.worktree().join(dir)).unwrap();
+    std::fs::write(p.worktree().join(&file), "n\n").unwrap();
+    git(&p.worktree(), &["add", &file]);
+    let (head, before) = (head_of(&p), p.ok(&["board", "show", "demo.s1"]));
+    let got = commit_all(&p, &["demo.s1", "-m", "x"]);
+    assert_rejected(&got, "files-outside", "length");
+    assert_eq!(head_of(&p), head);
+    assert_eq!(p.ok(&["board", "show", "demo.s1"]), before);
+    assert_eq!(
+        git(&p.worktree(), &["diff", "--cached", "--name-only"]),
+        file
+    );
+}
+
+/// GW-R-159 — a stage commit on a run card, which takes no `commit=`,
+/// commits nothing.
+#[test]
+fn it_stage_commit_on_a_run_card_commits_nothing() {
+    let p = rust_project();
+    seed_set(&p.root, "demo", &["gate2=2026-10-05"]);
+    p.ok(&["board", "move", "demo", "inprogress"]);
+    p.ok(&["board", "move", "demo", "inreview"]);
+    std::fs::write(p.worktree().join("notes.txt"), "n\n").unwrap();
+    git(&p.worktree(), &["add", "notes.txt"]);
+    let (head, before) = (head_of(&p), p.ok(&["board", "show", "demo"]));
+    let got = commit_all(&p, &["demo", "-m", "x"]);
+    assert_rejected(&got, "commit", "scope");
+    assert_eq!(head_of(&p), head);
+    assert_eq!(p.ok(&["board", "show", "demo"]), before);
+}
+
+/// GW-R-160 — adopting a commit with a line the board rejects logs none of
+/// its lines.
+#[test]
+fn it_adopt_with_a_rejected_line_logs_nothing() {
+    let p = rust_project();
+    let crate_sha = git(&p.worktree(), &["rev-parse", "--short", "HEAD"]);
+    log_commit_of(&p, &crate_sha);
+    let (dir, file) = long_path();
+    std::fs::create_dir_all(p.worktree().join(dir)).unwrap();
+    let head = outside_commit(&p, &[&file], "outside");
+    let before = p.ok(&["board", "show", "demo.s1"]);
+    let got = commit_all(&p, &["demo.s1", "--adopt", &head]);
+    assert_rejected(&got, "files-outside", "length");
+    assert_eq!(p.ok(&["board", "show", "demo.s1"]), before);
+}
+
+/// GW-E-062 — a line rejected after the commit is made answers
+/// `card-log=failed`.
+#[test]
+fn it_stage_commit_reports_a_line_rejected_after_the_commit() {
+    let p = rust_project();
+    let bin = env!("CARGO_BIN_EXE_ferrule");
+    hook(
+        &p,
+        "pre-commit",
+        &format!("\"{bin}\" board move demo.s1 inprogress >/dev/null"),
+    );
+    std::fs::write(p.worktree().join("notes.txt"), "n\n").unwrap();
+    git(&p.worktree(), &["add", "notes.txt"]);
+    let head = head_of(&p);
+    let got = commit_all(&p, &["demo.s1", "-m", "x"]);
+    assert!(got.contains("card-log=failed"), "{got}");
+    assert!(got.ends_with("exit=1"), "{got}");
+    assert_ne!(head_of(&p), head);
+}
+
+/// GW-E-063 — a merge line at the limit is rejected after the merge when git
+/// then abbreviates the new head to more characters.
+#[test]
+fn it_merge_with_a_longer_head_can_fail_after_the_merge() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    // Timestamp, space, `merge=<h> base=<tag> from=<h>`: 160 characters.
+    let len = 160 - 35 - 2 * wt_head(&p).len();
+    let tag = long_tag(&p, fetched_main(&p), len);
+    hook(&p, "pre-merge-commit", "git config core.abbrev 40");
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(parents(&p), 2);
+}
+
+/// GW-E-064 — the rebase line is checked even when the rebase would leave
+/// nothing to log.
+#[test]
+fn it_rebase_checks_the_line_even_when_nothing_changes() {
+    let p = pushed_s1();
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(rebase_run(&p, &["--onto", &tag]));
+    assert_rejected(&got, "rebase", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
 }

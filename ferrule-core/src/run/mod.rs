@@ -23,7 +23,9 @@ pub mod stops;
 pub mod testproof;
 pub mod tier;
 
+use crate::card::board::LogError;
 use crate::card::entry::Entry;
+use crate::card::vocab::Reject;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +43,8 @@ use crate::{artifacts, git};
 pub enum Error {
     /// The run or stage has no card.
     Card,
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
     Sql(rusqlite::Error),
 }
 
@@ -48,6 +52,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Card => f.write_str("the run or stage has no card"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
         }
     }
@@ -57,6 +62,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Card => None,
+            Error::Rejected(r) => Some(r),
             Error::Sql(e) => Some(e),
         }
     }
@@ -65,6 +71,16 @@ impl std::error::Error for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Sql(e)
+    }
+}
+
+impl From<LogError> for Error {
+    fn from(e: LogError) -> Self {
+        match e {
+            LogError::Card => Error::Card,
+            LogError::Reject(r) => Error::Rejected(r),
+            LogError::Sql(e) => Error::Sql(e),
+        }
     }
 }
 
@@ -411,9 +427,29 @@ pub fn stage_stop(
         Some(s) => Entry::StageStop { rule: s.rule() },
         None => Entry::Auto,
     };
-    match board::record(conn, &card, &entry, now) {
-        Ok(()) => Ok(stop),
-        Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
-        Err(board::LogError::Card | board::LogError::Reject(_)) => Err(Error::Card),
+    board::record(conn, &card, &entry, now)?;
+    Ok(stop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// BO-R-029 — a stop decision whose line is rejected is not a missing
+    /// card.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_owned());
+        let mut db = Board::memory().unwrap();
+        db.write(|w| {
+            w.create("demo", board::State::InProgress, &[], "t")?;
+            w.create("demo.s1", board::State::InReview, &[], "t")
+        })
+        .unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let e = stage_stop(&mut db, &layout, &Config::default(), "demo", 1, 0, &late).unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

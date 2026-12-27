@@ -4,6 +4,7 @@
 //! and question stops are logged on the parent card.
 
 use crate::card::entry::{Entry, StopKind};
+use crate::card::vocab::Reject;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -116,6 +117,8 @@ pub enum Error {
     /// cap); it reported why and answers its own exit code.
     Show,
     Sql(rusqlite::Error),
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
 }
 
 impl std::fmt::Display for Error {
@@ -125,6 +128,7 @@ impl std::fmt::Display for Error {
             Error::Card => f.write_str("the run has no card"),
             Error::Show => f.write_str("the viewer step refused"),
             Error::Sql(e) => write!(f, "state database: {e}"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
         }
     }
 }
@@ -133,6 +137,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Sql(e) => Some(e),
+            Error::Rejected(r) => Some(r),
             Error::Usage | Error::Card | Error::Show => None,
         }
     }
@@ -141,6 +146,16 @@ impl std::error::Error for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Sql(e)
+    }
+}
+
+impl From<board::LogError> for Error {
+    fn from(e: board::LogError) -> Self {
+        match e {
+            board::LogError::Card => Error::Card,
+            board::LogError::Reject(r) => Error::Rejected(r),
+            board::LogError::Sql(e) => Error::Sql(e),
+        }
     }
 }
 
@@ -261,11 +276,9 @@ impl Run<'_> {
         board::last_value(self.conn, self.slug, name)
     }
 
-    fn log(&mut self, entry: &Entry) -> rusqlite::Result<()> {
-        match board::record(self.conn, self.slug, entry, self.now) {
-            Err(board::LogError::Sql(e)) => Err(e),
-            _ => Ok(()),
-        }
+    fn log(&mut self, entry: &Entry) -> Result<(), Error> {
+        board::record(self.conn, self.slug, entry, self.now)?;
+        Ok(())
     }
 
     fn needs_user(&self) -> bool {
@@ -1272,5 +1285,30 @@ mod tests {
                 "- a"
             ]
         );
+    }
+
+    /// BO-R-029 — a stop whose line is rejected shows no stop text.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let mut db = Board::memory().unwrap();
+        let layout = Layout::new(PathBuf::from("."));
+        board::create(db.conn_mut(), "r", State::Open, &[], "t").unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let request = Request::Blocked {
+            stage: Some(1),
+            reason: None,
+        };
+        let got = render(
+            &mut db,
+            &layout,
+            Metadata::Prose,
+            "r",
+            &request,
+            &late,
+            &mut |_| None,
+        );
+        let e = got.unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

@@ -9,8 +9,8 @@ use crate::card::typed::Name;
 use crate::git;
 use crate::hook::attribution;
 use crate::refusal::Refusal;
-use crate::run::gauntlet;
 use crate::run::testproof::{self, Skipped, TestChanges, TestCheck};
+use crate::run::{Error, gauntlet};
 use crate::store::Board;
 
 /// What `commit` is asked to commit.
@@ -168,7 +168,8 @@ pub struct Committed {
 /// board and HEAD the run's branch; `commit=<sha>` is then logged on it.
 ///
 /// # Errors
-/// The board could not be read.
+/// The board could not be read, or would reject one of the commit's lines;
+/// nothing is committed then.
 pub fn commit(
     db: Option<&mut Board>,
     here: &Path,
@@ -176,7 +177,7 @@ pub fn commit(
     args: CommitArgs<'_>,
     tests: TestCheck<'_>,
     now: &str,
-) -> rusqlite::Result<Result<Committed, CommitRefused>> {
+) -> Result<Result<Committed, CommitRefused>, Error> {
     let CommitArgs { card, message, add } = args;
     let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
@@ -218,6 +219,12 @@ pub fn commit(
         notes.outside = outside_of(db, id, &staged)?;
     }
     let text = attribution::strip(message).unwrap_or_else(|| message.to_owned());
+    if let Some((db, id)) = on.as_ref() {
+        // The new head is not known yet: the old one stands in for it.
+        let head = git::short(here, "HEAD").unwrap_or_else(|| "0000000".to_owned());
+        let lines = entries(&head, tests.replaced, &notes);
+        db.read(|r| lines.iter().try_for_each(|e| r.check(id, e, now)))?;
+    }
     let dir = here.to_string_lossy();
     let args = ["-C", &dir, "commit", "-q", "-F", "-"];
     if crate::remote::run("git", &args, Some(&format!("{text}\n")), Path::new("")).is_err() {
@@ -384,7 +391,8 @@ fn stage_checks<'a>(
 /// `card`'s `commit=` after the `--adopt` checks; creates no commit.
 ///
 /// # Errors
-/// The board could not be read.
+/// The board could not be read or rejects one of the lines; none is logged
+/// then.
 pub fn adopt(
     db: Option<&mut Board>,
     here: &Path,
@@ -393,7 +401,7 @@ pub fn adopt(
     sha: &str,
     tests: TestCheck<'_>,
     now: &str,
-) -> rusqlite::Result<Result<Committed, CommitRefused>> {
+) -> Result<Result<Committed, CommitRefused>, Error> {
     let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
@@ -474,6 +482,8 @@ pub fn adopt(
     if attribution::strip(&message).is_some() {
         return Ok(Err(CommitRefused::Trailers));
     }
-    let logged = Some(log_commit(db, id, &short, tests.replaced, &notes, now));
+    let lines = entries(&short, tests.replaced, &notes);
+    db.write(|w| lines.iter().try_for_each(|e| w.record(id, e, now)))?;
+    let logged = Some(Ok(id.to_owned()));
     Ok(Ok(Committed { sha: short, logged }))
 }

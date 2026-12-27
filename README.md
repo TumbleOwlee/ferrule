@@ -260,7 +260,7 @@ Commands are grouped by what they act on. Most are run by the orchestrating agen
 | 1 | Refused |
 | 2 | Usage error |
 | 3 | Content refused (a body naming a stage, a summary over its cap) |
-| 4 | Internal error: the state database, git, the filesystem or `ferrule.toml` failed; stderr `ferrule: <error>` |
+| 4 | Internal error: the state database, git, the filesystem or `ferrule.toml` failed, or the board rejected a log line ferrule wrote; stderr `ferrule: <error>` |
 
 Every command prints `key=value` status lines. A refusal's status line ends in `hint=<fix>` (always the last key, free text to the end of the line) unless it already names its fix.
 

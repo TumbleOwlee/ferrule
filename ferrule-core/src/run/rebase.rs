@@ -263,6 +263,30 @@ pub(crate) fn prepare(
     Ok(Ok(Prepared { wt, base }))
 }
 
+/// Whether the board would take the rebase's line, asked before git changes.
+/// The short head stands in for the new one. Nothing is checked without a
+/// logged commit that resolves, as such a rebase logs nothing.
+fn check(
+    db: &Board,
+    wt: &Path,
+    slug: &str,
+    base: &str,
+    events: &[crate::card::board::Event],
+    now: &str,
+) -> Result<(), Error> {
+    let newest = events.last().and_then(|e| e.value.as_deref());
+    let Some(old) = newest.and_then(|v| git::commit(wt, v)) else {
+        return Ok(());
+    };
+    let entry = Entry::Rebase {
+        head: git::short(wt, "HEAD").unwrap_or_default(),
+        base: base.to_owned(),
+        from: git::short(wt, &old).unwrap_or_default(),
+    };
+    db.read(|r| r.check(slug, &entry, now))?;
+    Ok(())
+}
+
 /// Rebases run `slug`'s branch onto `onto` (default `origin/<main branch>`,
 /// fetched first), then logs each stage commit's rebased twin on its card
 /// and `rebase=` on the run card.
@@ -282,6 +306,7 @@ pub fn rebase(
         Err(r) => return Ok(Err(r.into())),
     };
     let events = db.read(|r| r.run_events(slug, &[Name::Commit]))?;
+    check(db, &wt, slug, &base, &events, now)?;
     if let Err(e) = git::run(&wt, &["rebase", "--no-autosquash", &base]) {
         if git::rebase_in_progress(&wt) {
             let paths = git::out(&wt, &["diff", "--name-only", "--diff-filter=U"])
@@ -331,10 +356,7 @@ pub fn rebase(
         };
         w.record(slug, &entry, now)
     })
-    .map_err(|e: LogError| match e {
-        LogError::Sql(e) => Error::Sql(e),
-        _ => Error::Card,
-    })?;
+    .map_err(|e: LogError| Error::from(e))?;
     Ok(Ok(Rebased::Done {
         head,
         mapped: pairs.len(),

@@ -64,14 +64,11 @@ impl Run<'_> {
             ) {
                 Ok(()) => {}
                 Err(board::MoveError::Sql(e)) => return Err(Error::Sql(e)),
+                Err(board::MoveError::Log(r)) => return Err(Error::Rejected(r)),
                 Err(e) => return Err(Error::Moved(*n, e.to_string())),
             }
         }
-        match w.record(self.slug, &Entry::Feedback { count }, self.now) {
-            Ok(()) => {}
-            Err(board::LogError::Sql(e)) => return Err(Error::Sql(e)),
-            Err(_) => return Err(Error::Card),
-        }
+        w.record(self.slug, &Entry::Feedback { count }, self.now)?;
         tx.commit()?;
         let sync = if owners.is_empty() {
             None

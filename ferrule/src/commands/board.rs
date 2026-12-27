@@ -251,9 +251,6 @@ Refusals:
                                  `ferrule board list`
   card-move=refused reason=<r> from=<s> to=<s> hint=<fix>
                                  The board forbids the move; nothing changes.
-  card-log=reject reason=length event=moved hint=<fix>
-                                 The `moved=` line would be over the log line
-                                 length; nothing changes (exit 2).
 Reasons:
   transition                     Not an allowed move for this kind of card; the
                                  hint names the moves allowed from its state:
@@ -274,8 +271,8 @@ Reasons:
                                  `ferrule pr push` logs the `pushed=` that does
   gate2                          The parent moved to inprogress before its
                                  `gate2` field is set; `ferrule gate approve`
-Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason) or rejected
-line, 4 internal error.
+Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason),
+4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
 `ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
 See: ferrule guide show board";

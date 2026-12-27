@@ -1074,7 +1074,9 @@ pub fn log_with_budget(
     Ok(())
 }
 
-fn append(
+/// The line [`append`] would store, checked against the card and the
+/// vocabulary.
+fn checked(
     conn: &Connection,
     id: &str,
     event: &str,
@@ -1082,7 +1084,7 @@ fn append(
     now: &str,
     read_budget: usize,
     agent: bool,
-) -> Result<(), LogError> {
+) -> Result<vocab::Line, LogError> {
     let Some(st) = state(conn, id)? else {
         return Err(LogError::Card);
     };
@@ -1110,6 +1112,19 @@ fn append(
             spec,
         }));
     }
+    Ok(line)
+}
+
+fn append(
+    conn: &Connection,
+    id: &str,
+    event: &str,
+    args: &[String],
+    now: &str,
+    read_budget: usize,
+    agent: bool,
+) -> Result<(), LogError> {
+    let line = checked(conn, id, event, args, now, read_budget, agent)?;
     insert_event(conn, id, now, line.name, &line.parts, &line.body)?;
     Ok(())
 }
@@ -1253,13 +1268,12 @@ pub enum MoveError {
 }
 
 impl MoveError {
-    /// The refusal line of moving card `id` to `to`; `None` for a state
-    /// database error.
+    /// The refusal line of moving card `id` to `to`; `None` for a rejected
+    /// `moved=` line and a state database error.
     #[must_use]
     pub fn refusal(&self, id: &str, to: State) -> Option<crate::refusal::Refusal> {
         match self {
             MoveError::Card => Some(crate::refusal::Refusal::card("card-move")),
-            MoveError::Log(r) => Some(r.refusal()),
             MoveError::Refused {
                 from,
                 reason,
@@ -1277,7 +1291,7 @@ impl MoveError {
                         .exit(crate::refusal::Exit::Usage),
                 )
             }
-            MoveError::Sql(_) => None,
+            MoveError::Log(_) | MoveError::Sql(_) => None,
         }
     }
 }
@@ -1564,6 +1578,21 @@ pub fn import(conn: &mut Connection, board: &Path, now: &str) -> Result<usize, I
 /// The board reads, over a snapshot; each is the free function of the
 /// same name.
 impl Reader<'_> {
+    /// Whether the board would take `entry`'s line on `id`; writes nothing.
+    pub fn check(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+        let (event, args) = entry.words();
+        checked(
+            self.conn(),
+            id,
+            &event,
+            &args,
+            now,
+            vocab::READ_BUDGET,
+            false,
+        )?;
+        Ok(())
+    }
+
     pub fn state(&self, id: &str) -> rusqlite::Result<Option<State>> {
         state(self.conn(), id)
     }
@@ -2371,5 +2400,18 @@ mod tests {
             w.join().unwrap();
         }
         assert_eq!(events(&s.conn, "r", &[]).unwrap().len(), 100);
+    }
+
+    /// BO-R-029 — a rejected `moved=` line has no refusal, so no command
+    /// reports it as a refused move or a missing card.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let mut s = Store::memory().unwrap();
+        create(&mut s.conn, "r.s1", State::Open, &[], "t").unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let e =
+            move_card(&mut s.conn, "r.s1", State::InProgress, &late, &|_, _| false).unwrap_err();
+        assert!(e.to_string().contains("reason=length"), "{e}");
+        assert_eq!(e.refusal("r.s1", State::InProgress), None);
     }
 }

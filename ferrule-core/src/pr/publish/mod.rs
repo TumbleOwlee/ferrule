@@ -9,6 +9,7 @@
 //! after a partial failure does only what is missing.
 
 use crate::card::entry::Entry;
+use crate::card::vocab::Reject;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -54,6 +55,8 @@ pub enum Error {
     BadDependency(String),
     Remote(remote::Error),
     Sql(rusqlite::Error),
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
 }
 
 impl Error {
@@ -106,7 +109,7 @@ impl Error {
                     )
                     .hint("write the run artifact first; `ferrule prompt render` names it"),
             ),
-            Error::Sql(_) => None,
+            Error::Sql(_) | Error::Rejected(_) => None,
         }
     }
 }
@@ -126,6 +129,7 @@ impl std::fmt::Display for Error {
             Error::BadDependency(d) => write!(f, "`Depends on` names `{d}`, not a slice number"),
             Error::Remote(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
         }
     }
 }
@@ -136,6 +140,7 @@ impl std::error::Error for Error {
             Error::Body(e) => Some(e),
             Error::Remote(e) => Some(e),
             Error::Sql(e) => Some(e),
+            Error::Rejected(r) => Some(r),
             Error::Missing(_)
             | Error::NoIssue
             | Error::NoBranch
@@ -152,6 +157,16 @@ impl std::error::Error for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Sql(e)
+    }
+}
+
+impl From<board::LogError> for Error {
+    fn from(e: board::LogError) -> Self {
+        match e {
+            board::LogError::Card => Error::Card,
+            board::LogError::Reject(r) => Error::Rejected(r),
+            board::LogError::Sql(e) => Error::Sql(e),
+        }
     }
 }
 
@@ -294,11 +309,8 @@ impl Run<'_> {
     }
 
     pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
-        match board::record(self.conn, self.slug, entry, self.now) {
-            Ok(()) => Ok(()),
-            Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
-            Err(_) => Err(Error::Card),
-        }
+        board::record(self.conn, self.slug, entry, self.now)?;
+        Ok(())
     }
 
     fn artifact(&self, name: &str) -> Result<String, Error> {
@@ -2102,5 +2114,33 @@ mod tests {
             (ItemRef::Number(12), Action::Commented)
         );
         assert_eq!(tracker.calls(), ["view 9", "comment 9"]);
+    }
+
+    /// BO-R-029 — a publish step or a routed thread count whose line is
+    /// rejected is not a missing card, and a rejected `moved=` line is not a
+    /// stage that cannot move.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let (_dir, mut db, layout, host) = setup(&[("pr", "41")]);
+        host.0.borrow_mut().threads = vec![crate::remote::Thread {
+            id: "t1".to_owned(),
+            comment: "c1".to_owned(),
+            path: "a.rs:1".to_owned(),
+            comments: vec![("u".to_owned(), "t".to_owned(), "b".to_owned())],
+        }];
+        let late = "2026-10-05T09:00".repeat(12);
+        let config = Config::default();
+        let fakes = hosts(&host, &FakeTracker::default());
+        let rejected = |e: Error| {
+            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(e.to_string().contains("reason=length"), "{e}");
+        };
+        let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);
+        rejected(run.log(&Entry::Pr(PrState::Draft)).unwrap_err());
+        rejected(run.route_feedback().unwrap_err());
+        db.write(|w| w.create("r.s1", board::State::InReview, &[], "t"))
+            .unwrap();
+        let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);
+        rejected(run.route_feedback().unwrap_err());
     }
 }

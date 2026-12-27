@@ -256,13 +256,7 @@ pub fn decide(
             tier,
             promoted: promotion,
         };
-        board::record(conn, &card, &entry, now).map_err(|e| match e {
-            board::LogError::Sql(e) => Error::Sql(e),
-            // The card exists and the line is built here: neither can fail.
-            other @ (board::LogError::Card | board::LogError::Reject(_)) => Error::Sql(
-                rusqlite::Error::ToSqlConversionFailure(other.to_string().into()),
-            ),
-        })?;
+        board::record(conn, &card, &entry, now)?;
     }
     let mut line = format!("tier={} review=", tier.as_str());
     match review_point(conn, &wt, slug, stage, &config.main_branch)? {
@@ -614,5 +608,24 @@ mod tests {
         assert!(!spec_changed(wt, 0, Some(EMPTY_TREE)));
         git(&["add", "docs"]);
         assert!(spec_changed(wt, 1, Some(EMPTY_TREE)), "tracked");
+    }
+
+    /// BO-R-029 — a tier decision whose line is rejected names the rejected
+    /// line, not the database.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_owned());
+        let mut db = crate::store::Board::memory().unwrap();
+        db.write(|w| {
+            w.create("demo", board::State::InProgress, &[], "t")?;
+            w.create("demo.s1", board::State::Open, &[], "t")
+        })
+        .unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let config = Config::default();
+        let e = decide(&mut db, &layout, &config, "demo", 1, false, &late).unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }
