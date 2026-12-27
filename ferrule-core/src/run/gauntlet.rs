@@ -5,6 +5,7 @@
 //! tree passes again without running anything. A worktree with changes
 //! beyond `HEAD` is dirty: its pass is never cached.
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use std::fs::File;
 use std::io::Write;
@@ -632,7 +633,7 @@ pub fn run(
     now: &str,
 ) -> Result<Outcome, Box<dyn std::error::Error + Send + Sync>> {
     let wt = db.read(|r| r.worktree(layout, slug, slug))?;
-    let log = layout.run_dir(slug).join("gauntlet.log");
+    let log = layout.run(slug).path(Artifact::GauntletLog);
     let derived = derive(db, &wt, slug, scope, &config.main_branch)?;
     let steps = Steps {
         all: &config.gauntlet.step,

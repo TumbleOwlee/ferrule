@@ -2,10 +2,10 @@
 //! gate 2, re-plan, stage review, branch-review, gate 4, CI and design-check decisions: logs the events the
 //! outcome implies and names the one next action.
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use rusqlite::Connection;
 
-use crate::artifacts;
 use crate::card::board::{self, Event, State};
 use crate::card::typed::{Grant, Name, Review, Typed};
 use crate::card::vocab;
@@ -266,9 +266,7 @@ impl Ctx<'_> {
     }
 
     fn needs_user(&self) -> bool {
-        self.layout
-            .artifact(self.slug, "review.verdict.md")
-            .is_some_and(|v| artifacts::needs_user(&v))
+        self.layout.run(self.slug).needs_user()
     }
 
     fn gate_guide(&mut self) {
@@ -463,7 +461,7 @@ fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
                 .into_iter()
                 .enumerate()
                 .filter(|&(i, _)| lp.results[i].is_some())
-                .map(|(_, ch)| relative(&c.layout.run_dir(c.slug).join(ch.file())))
+                .map(|(_, ch)| relative(&c.layout.run(c.slug).path(Artifact::Check(ch))))
                 .collect(),
         )
     } else if lp.run < check::CAP
@@ -827,10 +825,7 @@ fn replan_decision(c: &mut Ctx, events: &[Event]) -> Result<(), Error> {
             _ => {}
         }
     }
-    let ar = c
-        .layout
-        .artifact(c.slug, "architecture.summary.md")
-        .and_then(|a| artifacts::rev(&a));
+    let ar = c.layout.run(c.slug).rev(Artifact::ArchitectureSummary);
     let arch_rev: u32 = board::last_value(c.conn, c.slug, Name::ArchRev)?
         .and_then(|r| r.parse().ok())
         .unwrap_or(0);

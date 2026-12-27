@@ -2,6 +2,7 @@
 //! files.
 
 use super::{Error, ItemRef, Run, Sync, board, numbers, remote};
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 
 impl Run<'_> {
@@ -19,7 +20,7 @@ impl Run<'_> {
             .copied()
             .ok_or(Error::NoPr)?;
         let fetched = self.hosts.code.threads(&ItemRef::Number(pr))?;
-        let file = self.layout.run_dir(self.slug).join("pr-feedback.md");
+        let file = self.layout.run(self.slug).path(Artifact::PrFeedback);
         let mut text = fetched.file(self.now);
         if let Ok(old) = std::fs::read_to_string(&file) {
             text = crate::pr::feedback::carry_over(&old, &text);

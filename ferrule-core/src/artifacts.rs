@@ -3,11 +3,180 @@
 //! (`Needs user`, `Public surface:`, `Verification beyond unit tests:`),
 //! plan.summary.md's stage rows, decisions.md's lines, the numbered
 //! `follow-up-<k>.md` files and the `(rev <n>)` headings. Fenced blocks are
-//! never read as structure.
+//! never read as structure. [`Artifact`] names each file of a run directory
+//! and [`RunDir`] reads and writes them.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use crate::markdown;
+use crate::run::check::Check;
+use crate::run::gate::{self, PlanStage};
+use crate::spec::diff::SpecDiff;
+
+/// A file of a run directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Artifact {
+    SpecDiff,
+    Architecture,
+    ArchitectureSummary,
+    Plan,
+    /// The plan as the last plan review saw it.
+    PlanPrev,
+    PlanSummary,
+    ReviewVerdict,
+    Decisions,
+    Question,
+    Issue,
+    /// The brief found in the issue the run was started on.
+    IssueSpec,
+    /// The comment `issue post --comment` posts.
+    IssueComment,
+    /// The text of the issue the run was started on.
+    Request,
+    /// The line that names a slice's epic, copied into the issue text.
+    SliceLine,
+    Slices,
+    Epic,
+    PrBody,
+    PrFeedback,
+    SplitIssue,
+    FollowUp(u32),
+    /// A kept change of a slice run: a decision, a summary and the old and
+    /// new texts of the epic.
+    MilestoneChange,
+    Check(Check),
+    /// The state of the design checks before the architecture stop.
+    CheckLoop,
+    GauntletLog,
+    CiLog,
+}
+
+impl Artifact {
+    /// The file's name in the run directory.
+    #[must_use]
+    pub fn file_name(self) -> Cow<'static, str> {
+        match self {
+            Artifact::SpecDiff => "spec-diff.md",
+            Artifact::Architecture => "architecture.md",
+            Artifact::ArchitectureSummary => "architecture.summary.md",
+            Artifact::Plan => "plan.md",
+            Artifact::PlanPrev => "plan.prev.md",
+            Artifact::PlanSummary => "plan.summary.md",
+            Artifact::ReviewVerdict => "review.verdict.md",
+            Artifact::Decisions => "decisions.md",
+            Artifact::Question => "question.md",
+            Artifact::Issue => "issue.md",
+            Artifact::IssueSpec => "issue-spec.md",
+            Artifact::IssueComment => "issue-comment.md",
+            Artifact::Request => "request.md",
+            Artifact::SliceLine => "slice-line.md",
+            Artifact::Slices => "slices.md",
+            Artifact::Epic => "epic.md",
+            Artifact::PrBody => "pr.md",
+            Artifact::PrFeedback => "pr-feedback.md",
+            Artifact::SplitIssue => "split-issue.md",
+            Artifact::FollowUp(k) => return format!("follow-up-{k}.md").into(),
+            Artifact::MilestoneChange => "milestone-change.md",
+            Artifact::Check(c) => c.file(),
+            Artifact::CheckLoop => "check-loop.md",
+            Artifact::GauntletLog => "gauntlet.log",
+            Artifact::CiLog => "ci.log",
+        }
+        .into()
+    }
+}
+
+/// A run's directory, read and written by [`Artifact`]. A missing file
+/// reads as `None`, empty or `false`, except where `Err` names its path.
+pub struct RunDir {
+    dir: PathBuf,
+}
+
+impl RunDir {
+    pub(crate) fn new(dir: PathBuf) -> Self {
+        RunDir { dir }
+    }
+
+    #[must_use]
+    pub fn path(&self, a: Artifact) -> PathBuf {
+        self.dir.join(a.file_name().as_ref())
+    }
+
+    #[must_use]
+    pub fn text(&self, a: Artifact) -> Option<String> {
+        std::fs::read_to_string(self.path(a)).ok()
+    }
+
+    /// The file's text.
+    ///
+    /// # Errors
+    /// The path of the missing file, for the caller's own error.
+    pub fn need(&self, a: Artifact) -> Result<String, PathBuf> {
+        self.text(a).ok_or_else(|| self.path(a))
+    }
+
+    /// Writes the whole file.
+    ///
+    /// # Errors
+    /// Any write failure.
+    pub fn write(&self, a: Artifact, text: &str) -> std::io::Result<()> {
+        std::fs::write(self.path(a), text)
+    }
+
+    /// spec-diff.md parsed.
+    #[must_use]
+    pub fn brief(&self) -> Option<SpecDiff> {
+        self.text(Artifact::SpecDiff).map(|t| SpecDiff::parse(&t))
+    }
+
+    /// The areas of spec-diff.md's `Area:` line.
+    #[must_use]
+    pub fn brief_areas(&self) -> Vec<String> {
+        brief_areas(&self.text(Artifact::SpecDiff).unwrap_or_default())
+    }
+
+    /// The `(rev <n>)` of the file.
+    #[must_use]
+    pub fn rev(&self, a: Artifact) -> Option<u32> {
+        self.text(a).and_then(|t| rev(&t))
+    }
+
+    /// The slices of slices.md.
+    ///
+    /// # Errors
+    /// The path of the missing file.
+    pub fn slices(&self) -> Result<Vec<Slice>, PathBuf> {
+        self.need(Artifact::Slices).map(|t| slices(&t))
+    }
+
+    /// The stage table of plan.md.
+    ///
+    /// # Errors
+    /// The path of the missing file.
+    pub fn plan(&self) -> Result<Vec<PlanStage>, PathBuf> {
+        self.need(Artifact::Plan).map(|t| gate::plan_stages(&t))
+    }
+
+    /// The stages plan.summary.md marks to stop.
+    #[must_use]
+    pub fn plan_stops(&self) -> Vec<u32> {
+        gate::summary_stops(&self.text(Artifact::PlanSummary).unwrap_or_default())
+    }
+
+    /// Whether review.verdict.md has a `Needs user` item.
+    #[must_use]
+    pub fn needs_user(&self) -> bool {
+        self.text(Artifact::ReviewVerdict)
+            .is_some_and(|v| needs_user(&v))
+    }
+
+    /// The `follow-up-<k>.md` files, by `k`.
+    #[must_use]
+    pub fn follow_ups(&self) -> Vec<(u32, PathBuf)> {
+        follow_ups(&self.dir)
+    }
+}
 
 /// One `- ` item of a labelled list and its `  - ` sub-items, prefixes
 /// dropped.
@@ -351,6 +520,7 @@ pub fn rev(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::project::Layout;
 
     /// GA-R-111 — a later same-spec-tag line or a `supersedes` line drops the earlier one.
     #[test]
@@ -381,6 +551,108 @@ mod tests {
             ),
             ["a", "b", "c", "d"]
         );
+    }
+
+    fn run_dir() -> (tempfile::TempDir, RunDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let run = Layout::new(dir.path().to_path_buf()).run("demo");
+        (dir, run)
+    }
+
+    /// Pins the file name of every artifact of a run directory.
+    #[test]
+    fn ut_every_artifact_names_its_file() {
+        for (artifact, name) in [
+            (Artifact::SpecDiff, "spec-diff.md"),
+            (Artifact::Architecture, "architecture.md"),
+            (Artifact::ArchitectureSummary, "architecture.summary.md"),
+            (Artifact::Plan, "plan.md"),
+            (Artifact::PlanPrev, "plan.prev.md"),
+            (Artifact::PlanSummary, "plan.summary.md"),
+            (Artifact::ReviewVerdict, "review.verdict.md"),
+            (Artifact::Decisions, "decisions.md"),
+            (Artifact::Question, "question.md"),
+            (Artifact::Issue, "issue.md"),
+            (Artifact::IssueSpec, "issue-spec.md"),
+            (Artifact::IssueComment, "issue-comment.md"),
+            (Artifact::Request, "request.md"),
+            (Artifact::SliceLine, "slice-line.md"),
+            (Artifact::Slices, "slices.md"),
+            (Artifact::Epic, "epic.md"),
+            (Artifact::PrBody, "pr.md"),
+            (Artifact::PrFeedback, "pr-feedback.md"),
+            (Artifact::SplitIssue, "split-issue.md"),
+            (Artifact::FollowUp(3), "follow-up-3.md"),
+            (Artifact::MilestoneChange, "milestone-change.md"),
+            (
+                Artifact::Check(Check::Comprehension),
+                "check-comprehension.md",
+            ),
+            (Artifact::Check(Check::ZoomOut), "check-zoom-out.md"),
+            (Artifact::CheckLoop, "check-loop.md"),
+            (Artifact::GauntletLog, "gauntlet.log"),
+            (Artifact::CiLog, "ci.log"),
+        ] {
+            assert_eq!(artifact.file_name(), name);
+        }
+    }
+
+    /// Pins that a missing file reads as nothing, and that the reads a
+    /// caller cannot do without name its path.
+    #[test]
+    fn ut_a_missing_run_file_is_named() {
+        let (dir, run) = run_dir();
+        let at = |name: &str| dir.path().join(".ferrule/runs/demo").join(name);
+        assert_eq!(run.path(Artifact::Plan), at("plan.md"));
+        assert_eq!(run.text(Artifact::Plan), None);
+        assert_eq!(run.need(Artifact::Issue), Err(at("issue.md")));
+        assert_eq!(run.slices(), Err(at("slices.md")));
+        assert_eq!(run.plan(), Err(at("plan.md")));
+        assert_eq!(run.rev(Artifact::SpecDiff), None);
+        assert!(run.brief().is_none());
+        assert!(run.brief_areas().is_empty());
+        assert!(run.plan_stops().is_empty());
+        assert!(!run.needs_user());
+        assert!(run.follow_ups().is_empty());
+    }
+
+    /// Pins that each typed read answers what the function it wraps answers.
+    #[test]
+    fn ut_run_dir_reads_each_shape() {
+        let (dir, run) = run_dir();
+        std::fs::create_dir_all(dir.path().join(".ferrule/runs/demo")).unwrap();
+        let brief = "# demo — spec diff (rev 4)
+Area: runs — why
+\n## S1 — A step\n";
+        let plan = "## Shared\n| Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n| s1 | t | a.rs | — | own | — |\n";
+        let summary = "| Stage | What | Pins | Files | Stop |\n| s2 | b | p | f | yes — new |\n";
+        let slices = "## Slice 2: Core\nDepends on: 1\n";
+        for (artifact, text) in [
+            (Artifact::SpecDiff, brief),
+            (Artifact::Plan, plan),
+            (Artifact::PlanSummary, summary),
+            (Artifact::Slices, slices),
+            (Artifact::ReviewVerdict, "Needs user\n- 1. keep?\n"),
+            (Artifact::FollowUp(2), "# Later\n"),
+        ] {
+            run.write(artifact, text).unwrap();
+        }
+        assert_eq!(run.text(Artifact::SpecDiff).as_deref(), Some(brief));
+        assert_eq!(run.need(Artifact::SpecDiff).as_deref(), Ok(brief));
+        assert_eq!(run.rev(Artifact::SpecDiff), Some(4));
+        let parsed = run.brief().unwrap();
+        assert_eq!(
+            parsed.scenarios.len(),
+            SpecDiff::parse(brief).scenarios.len()
+        );
+        assert_eq!(run.brief_areas(), ["runs"]);
+        assert_eq!(run.plan(), Ok(gate::plan_stages(plan)));
+        assert_eq!(run.plan().unwrap().len(), 1);
+        assert_eq!(run.plan_stops(), [2]);
+        assert_eq!(run.slices(), Ok(super::slices(slices)));
+        assert_eq!(run.slices().unwrap()[0].title, "Core");
+        assert!(run.needs_user());
+        assert_eq!(run.follow_ups(), [(2, run.path(Artifact::FollowUp(2)))]);
     }
 
     #[test]

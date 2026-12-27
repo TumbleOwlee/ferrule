@@ -2,6 +2,7 @@
 //! the specs on a ref and, for a run, its worktree, spec-diff.md and the
 //! `spec-delta … added` lines, so two runs or a retired ID never collide.
 
+use crate::artifacts::Artifact;
 use std::path::Path;
 
 use crate::card::typed::{Change, Name, Typed};
@@ -134,7 +135,7 @@ fn run_texts(db: &Board, layout: &Layout, slug: &str) -> std::io::Result<Option<
             texts.push(std::fs::read_to_string(path)?);
         }
     }
-    if let Ok(diff) = std::fs::read_to_string(layout.run_dir(slug).join("spec-diff.md")) {
+    if let Some(diff) = layout.run(slug).text(Artifact::SpecDiff) {
         texts.push(diff);
     }
     for e in deltas {

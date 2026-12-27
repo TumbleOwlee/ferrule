@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::artifacts::RunDir;
+
 pub const DIR: &str = ".ferrule";
 
 /// The project root: `$CLAUDE_PROJECT_DIR` when the agent host sets it,
@@ -84,6 +86,12 @@ impl Layout {
         self.root.join(DIR).join("runs").join(slug)
     }
 
+    /// The run's directory, read by artifact.
+    #[must_use]
+    pub fn run(&self, slug: &str) -> RunDir {
+        RunDir::new(self.run_dir(slug))
+    }
+
     /// `.ferrule/worktrees/<slug>/`, the run's git worktree.
     #[must_use]
     pub fn worktree(&self, slug: &str) -> PathBuf {
@@ -94,11 +102,5 @@ impl Layout {
     #[must_use]
     pub fn resolve(&self, path: &str) -> PathBuf {
         self.root.join(path)
-    }
-
-    /// One of the run's artifacts, `None` when absent.
-    #[must_use]
-    pub fn artifact(&self, slug: &str, name: &str) -> Option<String> {
-        std::fs::read_to_string(self.run_dir(slug).join(name)).ok()
     }
 }

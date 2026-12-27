@@ -3,6 +3,7 @@
 //! orchestrator relays it verbatim and composes nothing itself. Approval
 //! and question stops are logged on the parent card.
 
+use crate::artifacts::{Artifact, RunDir};
 use crate::card::entry::{Entry, StopKind};
 use crate::card::vocab::Reject;
 use std::fmt::Write as _;
@@ -263,8 +264,12 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    fn art(&self, name: &str) -> PathBuf {
-        self.layout.run_dir(self.slug).join(name)
+    fn run_files(&self) -> RunDir {
+        self.layout.run(self.slug)
+    }
+
+    fn art(&self, a: Artifact) -> PathBuf {
+        self.run_files().path(a)
     }
 
     fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
@@ -282,8 +287,7 @@ impl Run<'_> {
     }
 
     fn needs_user(&self) -> bool {
-        std::fs::read_to_string(self.art("review.verdict.md"))
-            .is_ok_and(|v| artifacts::needs_user(&v))
+        self.run_files().needs_user()
     }
 
     /// A `replan=pre-authorized` line newer than the last gate 4 stop.
@@ -365,14 +369,6 @@ fn number<T: std::str::FromStr + Default>(v: Option<String>) -> T {
     v.and_then(|v| v.parse().ok()).unwrap_or_default()
 }
 
-/// The run's `follow-up-<k>.md` files, by `k`.
-fn follow_ups(dir: &Path) -> Vec<PathBuf> {
-    artifacts::follow_ups(dir)
-        .into_iter()
-        .map(|(_, p)| p)
-        .collect()
-}
-
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -386,14 +382,17 @@ fn issue_word(issue: Option<&str>) -> String {
 
 impl Run<'_> {
     fn facts(&self) -> rusqlite::Result<Facts> {
-        let spec = self.art("spec-diff.md");
+        let spec = self.art(Artifact::SpecDiff);
         let brief_pending = !board::is_date(self.field("gate1")?.as_deref()) && spec.is_file();
         let since: u32 = if brief_pending {
             0
         } else {
             number(self.value(Name::SpecRev)?)
         };
-        let summary = std::fs::read_to_string(self.art("plan.summary.md")).unwrap_or_default();
+        let summary = self
+            .run_files()
+            .text(Artifact::PlanSummary)
+            .unwrap_or_default();
         let rows = artifacts::rows(&summary);
         Ok(Facts {
             stops: stops::early_stops(self.layout, self.slug),
@@ -420,8 +419,8 @@ impl Run<'_> {
     ) -> rusqlite::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
         let mut show: Vec<PathBuf> = Vec::new();
         let mut quote: Vec<PathBuf> = Vec::new();
-        let add = |list: &mut Vec<PathBuf>, name: &str| {
-            let p = self.art(name);
+        let add = |list: &mut Vec<PathBuf>, a: Artifact| {
+            let p = self.art(a);
             if p.is_file() {
                 list.push(p);
             }
@@ -435,7 +434,7 @@ impl Run<'_> {
                 | Request::Replan { .. }
                 | Request::ReplanNotice { .. }
         ) {
-            add(&mut quote, "decisions.md");
+            add(&mut quote, Artifact::Decisions);
         }
         if want_spec
             && matches!(
@@ -447,49 +446,51 @@ impl Run<'_> {
                     | Request::Replan { .. }
             )
         {
-            add(&mut show, "spec-diff.md");
+            add(&mut show, Artifact::SpecDiff);
         }
         match request {
             Request::Gate1 { .. } => {
-                add(&mut show, "spec-diff.md");
-                add(&mut quote, "decisions.md");
+                add(&mut show, Artifact::SpecDiff);
+                add(&mut quote, Artifact::Decisions);
             }
             Request::Arch | Request::Epic { .. } => {
-                add(&mut show, "architecture.summary.md");
-                add(&mut show, "architecture.md");
+                add(&mut show, Artifact::ArchitectureSummary);
+                add(&mut show, Artifact::Architecture);
                 if matches!(request, Request::Epic { .. }) {
-                    add(&mut show, "slices.md");
-                    add(&mut quote, "issue.md");
+                    add(&mut show, Artifact::Slices);
+                    add(&mut quote, Artifact::Issue);
                 }
             }
             Request::Gate2 { .. } | Request::Gate2Notice { .. } | Request::Replan { .. } => {
                 let replan = matches!(request, Request::Replan { .. });
                 if replan {
                     let arch_rev: u32 = number(self.value(Name::ArchRev)?);
-                    if rev_of(&self.art("architecture.summary.md")).is_some_and(|r| r > arch_rev) {
-                        add(&mut show, "architecture.summary.md");
+                    if rev_of(&self.art(Artifact::ArchitectureSummary))
+                        .is_some_and(|r| r > arch_rev)
+                    {
+                        add(&mut show, Artifact::ArchitectureSummary);
                     }
                 }
-                add(&mut show, "plan.summary.md");
+                add(&mut show, Artifact::PlanSummary);
                 if self.needs_user() {
-                    add(&mut show, "review.verdict.md");
+                    add(&mut show, Artifact::ReviewVerdict);
                 }
                 if !replan {
-                    add(&mut quote, "issue.md");
-                    add(&mut quote, "split-issue.md");
+                    add(&mut quote, Artifact::Issue);
+                    add(&mut quote, Artifact::SplitIssue);
                 }
             }
-            Request::Stage { .. } => add(&mut show, "review.verdict.md"),
+            Request::Stage { .. } => add(&mut show, Artifact::ReviewVerdict),
             Request::Gate4 { .. } => {
-                add(&mut show, "pr.md");
-                show.extend(follow_ups(&self.layout.run_dir(self.slug)));
-                add(&mut show, "review.verdict.md");
+                add(&mut show, Artifact::PrBody);
+                show.extend(self.run_files().follow_ups().into_iter().map(|(_, p)| p));
+                add(&mut show, Artifact::ReviewVerdict);
                 if self.replan_unseen()? {
-                    add(&mut show, "plan.summary.md");
+                    add(&mut show, Artifact::PlanSummary);
                 }
             }
-            Request::ReplanNotice { .. } => add(&mut show, "plan.summary.md"),
-            Request::Question { .. } => add(&mut quote, "question.md"),
+            Request::ReplanNotice { .. } => add(&mut show, Artifact::PlanSummary),
+            Request::Question { .. } => add(&mut quote, Artifact::Question),
             Request::Blocked { .. }
             | Request::Diverged { .. }
             | Request::PushRefused { .. }
@@ -723,7 +724,7 @@ fn header(title: &str, slug: &str, show: &[PathBuf], request: &Request) -> Strin
 
 /// question.md verbatim under the question header.
 fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<String>, Error> {
-    let q = std::fs::read_to_string(run.art("question.md")).unwrap_or_default();
+    let q = run.run_files().text(Artifact::Question).unwrap_or_default();
     let n = artifacts::questions(&q);
     run.log(&Entry::Stop(StopKind::Question))?;
     let mut out = vec![format!(
@@ -980,8 +981,7 @@ fn epic_steps(issue: Option<&str>, n: usize, metadata: Metadata) -> [String; 2] 
 }
 
 fn epic(run: &Run, issue: Option<&str>, facts: &Facts) -> Approval {
-    let slices = std::fs::read_to_string(run.art("slices.md")).unwrap_or_default();
-    let n = artifacts::slices(&slices).len();
+    let n = run.run_files().slices().unwrap_or_default().len();
     let [issue, slices] = epic_steps(issue, n, run.metadata);
     let mut w = brief(facts);
     w.push(format!("- {issue}"));
@@ -1032,7 +1032,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
         Some(p) if !p.is_empty() => Some(p.to_owned()),
         _ => run.field("pr")?,
     };
-    let k = follow_ups(&run.layout.run_dir(run.slug)).len();
+    let k = run.run_files().follow_ups().len();
     let mut w = vec![format!(
         "- push, replace the draft's title and body, mark #{} ready",
         pr.as_deref().unwrap_or("<pr>")
@@ -1041,7 +1041,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
         w.push(format!("- file the {k} follow-up issues"));
         if run.metadata == Metadata::Native {
             let slice_run = run.field("kind")?.as_deref() == Some("slice");
-            for (n, path) in artifacts::follow_ups(&run.layout.run_dir(run.slug)) {
+            for (n, path) in run.run_files().follow_ups() {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
                 w.push(follow_up_line(n, &text, slice_run));
             }
@@ -1089,7 +1089,7 @@ pub(crate) fn seen(conn: &Connection, layout: &Layout, slug: &str) -> rusqlite::
         };
         out.extend(rev_of(&path).map(entry));
     }
-    if let Ok(d) = std::fs::read_to_string(layout.run_dir(slug).join("decisions.md")) {
+    if let Some(d) = layout.run(slug).text(Artifact::Decisions) {
         out.push(Entry::DecisionsSeen(artifacts::line_count(&d)));
     }
     Ok(out)
@@ -1133,8 +1133,9 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
         } => Some(cov),
         _ => None,
     });
-    let detail = std::fs::read_to_string(run.art("review.verdict.md"))
-        .ok()
+    let detail = run
+        .run_files()
+        .text(Artifact::ReviewVerdict)
         .and_then(|v| {
             v.lines().find_map(|l| {
                 l.strip_prefix("Spec changes — ")

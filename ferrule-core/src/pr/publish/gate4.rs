@@ -2,9 +2,10 @@
 //! waited for.
 
 use super::{
-    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, board, body, follow_up_numbers, git,
-    numbers, remote, snapshot, spec, split_title,
+    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, board, body, git, numbers, remote,
+    snapshot, spec, split_title,
 };
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use crate::card::typed::PrState;
 
@@ -115,7 +116,7 @@ impl Run<'_> {
         }
         let mut filed = Vec::new();
         let mut new = false;
-        for k in follow_up_numbers(&self.layout.run_dir(self.slug)) {
+        for (k, _) in self.layout.run(self.slug).follow_ups() {
             if keep.is_some_and(|keep| !keep.contains(&k)) {
                 continue;
             }
@@ -140,7 +141,9 @@ impl Run<'_> {
             .copied()
             .ok_or(Error::NoPr)?;
         let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
-        std::fs::write(self.layout.run_dir(self.slug).join("ci.log"), &checks.raw)
+        self.layout
+            .run(self.slug)
+            .write(Artifact::CiLog, &checks.raw)
             .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
         Ok(checks)
     }

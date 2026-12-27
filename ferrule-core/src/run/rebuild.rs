@@ -3,6 +3,7 @@
 //!
 //! The stages come from the draft PR's `## Stages` lines ([`stage_list`]).
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use crate::card::typed::PrState;
 use std::collections::HashSet;
@@ -439,13 +440,14 @@ fn artifacts(
 ) -> std::io::Result<()> {
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
+    let run = layout.run(slug);
     let goal = trim_blank_end(section(&issue.body, "Goal"));
     let mut text = format!("# {}\n\n## Goal\n{}\n", issue.title(), goal.join("\n"));
     if issue.body.lines().any(|l| l == "## Out of scope") {
         let oos = trim_blank_end(section(&issue.body, "Out of scope"));
         let _ = write!(text, "\n## Out of scope\n{}\n", oos.join("\n"));
     }
-    std::fs::write(dir.join("issue.md"), text)?;
+    run.write(Artifact::Issue, &text)?;
 
     let first_goal = goal.iter().find(|l| !l.is_empty()).copied().unwrap_or("");
     let mut text = format!("# {slug} — spec diff (rev 1)\n\n## Summary\nGoal: {first_goal}\n");
@@ -461,7 +463,7 @@ fn artifacts(
     for e in spec_entries(&layout.root, main, branch) {
         let _ = writeln!(text, "{e}");
     }
-    std::fs::write(dir.join("spec-diff.md"), text)?;
+    run.write(Artifact::SpecDiff, &text)?;
 
     let arch = section(&pr.body, "Architecture");
     if arch.iter().any(|l| !l.is_empty()) {
@@ -475,16 +477,16 @@ fn artifacts(
                 let _ = writeln!(text, "{l}");
             }
         }
-        std::fs::write(dir.join("architecture.summary.md"), text)?;
+        run.write(Artifact::ArchitectureSummary, &text)?;
         let table: Vec<&str> = arch
             .iter()
             .copied()
             .filter(|l| l.starts_with('|'))
             .collect();
         if !table.is_empty() {
-            std::fs::write(
-                dir.join("architecture.md"),
-                format!(
+            run.write(
+                Artifact::Architecture,
+                &format!(
                     "# {slug} — architecture (rebuilt)\n\n## Components\n\n{}\n",
                     table.join("\n")
                 ),
@@ -510,7 +512,7 @@ fn artifacts(
             }
         }
     }
-    std::fs::write(dir.join("plan.summary.md"), text)
+    run.write(Artifact::PlanSummary, &text)
 }
 
 #[cfg(test)]

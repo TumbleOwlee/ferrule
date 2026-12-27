@@ -8,9 +8,10 @@
 //! comment target and follow-up done is logged (`posted=`), so a rerun
 //! after a partial failure does only what is missing.
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use crate::card::vocab::Reject;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::Connection;
 
@@ -313,9 +314,8 @@ impl Run<'_> {
         Ok(())
     }
 
-    fn artifact(&self, name: &str) -> Result<String, Error> {
-        let p = self.layout.run_dir(self.slug).join(name);
-        std::fs::read_to_string(&p).map_err(|_| Error::Missing(p))
+    fn artifact(&self, a: Artifact) -> Result<String, Error> {
+        self.layout.run(self.slug).need(a).map_err(Error::Missing)
     }
 
     /// The `posted=<what>` events logged: `(issue, sum, k)` each.
@@ -423,15 +423,6 @@ impl Run<'_> {
         }
         Ok(differ)
     }
-}
-
-/// The `k` of every follow-up-k.md in the run's directory, sorted.
-#[must_use]
-pub fn follow_up_numbers(dir: &Path) -> Vec<u32> {
-    crate::artifacts::follow_ups(dir)
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect()
 }
 
 /// What re-rendering the PR body did.
@@ -1166,6 +1157,23 @@ mod tests {
         let line = e.refusal("issue").unwrap().to_string();
         assert!(line.contains("reason=bad-dependency"), "{line}");
         assert!(line.contains("value=core"), "{line}");
+    }
+
+    /// Pins that filing a slice without slices.md names the file: from the
+    /// body for an unfiled slice, from its blockers for a filed one.
+    #[test]
+    fn ut_slice_filing_without_slices_names_the_file() {
+        let (_dir, mut db, layout, host, tracker) = slice_setup();
+        file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
+        let path = layout.run_dir("r").join("slices.md");
+        std::fs::remove_file(&path).unwrap();
+        let e = file_slice(&mut db, &layout, &host, &tracker, 1).unwrap_err();
+        assert!(matches!(&e, Error::Missing(p) if *p == path), "{e}");
+        let e = file_slice(&mut db, &layout, &host, &tracker, 2).unwrap_err();
+        assert!(
+            matches!(&e, Error::Body(body::Error::Missing(p)) if *p == path),
+            "{e}"
+        );
     }
 
     /// RU-R-024 — a slice's `Areas:` key labels it with each area the specs have; the brief's

@@ -5,6 +5,7 @@
 //! Neither body may name a stage (`s3`) or an agent in its visible text:
 //! that is workflow vocabulary a reader of the issue never sees.
 
+use crate::artifacts::{Artifact, RunDir};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -225,18 +226,17 @@ fn finish(text: &str) -> Result<String, Error> {
 /// The run's artifacts and parent card.
 struct Ctx<'a> {
     conn: &'a Connection,
-    dir: PathBuf,
+    dir: RunDir,
     slug: &'a str,
 }
 
 impl Ctx<'_> {
-    fn read(&self, name: &str) -> Option<String> {
-        std::fs::read_to_string(self.dir.join(name)).ok()
+    fn read(&self, a: Artifact) -> Option<String> {
+        self.dir.text(a)
     }
 
-    fn need(&self, name: &str) -> Result<String, Error> {
-        self.read(name)
-            .ok_or_else(|| Error::Missing(self.dir.join(name)))
+    fn need(&self, a: Artifact) -> Result<String, Error> {
+        self.dir.need(a).map_err(Error::Missing)
     }
 
     fn field(&self, key: &str) -> Result<Option<String>, Error> {
@@ -244,7 +244,7 @@ impl Ctx<'_> {
     }
 
     fn spec(&self) -> Option<SpecDiff> {
-        self.read("spec-diff.md").map(|t| SpecDiff::parse(&t))
+        self.dir.brief()
     }
 }
 
@@ -336,10 +336,10 @@ pub fn issue(
     let conn = r.conn();
     let c = Ctx {
         conn,
-        dir: layout.run_dir(slug),
+        dir: layout.run(slug),
         slug,
     };
-    let issue = c.need("issue.md")?;
+    let issue = c.need(Artifact::Issue)?;
     let text = match slice {
         Some(n) => slice_issue(&c, &issue, n, metadata)?,
         None => run_issue(&c, &issue, metadata)?,
@@ -348,7 +348,7 @@ pub fn issue(
 }
 
 fn slice_issue(c: &Ctx, issue: &str, n: u32, metadata: Metadata) -> Result<String, Error> {
-    let all = artifacts::slices(&c.need("slices.md")?);
+    let all = c.dir.slices().map_err(Error::Missing)?;
     let Some(s) = all.iter().find(|s| s.n == n) else {
         return Err(Error::NoSlice(n));
     };
@@ -399,7 +399,7 @@ fn run_issue(c: &Ctx, issue: &str, metadata: Metadata) -> Result<String, Error> 
     let mut out = format!("{}\n\n", first_line(issue));
     if metadata == Metadata::Prose
         && kind.as_deref() == Some("slice")
-        && let Some(line) = c.read("slice-line.md").filter(|t| !t.is_empty())
+        && let Some(line) = c.read(Artifact::SliceLine).filter(|t| !t.is_empty())
     {
         let _ = write!(out, "{}\n\n", first_line(&line));
     }
@@ -412,7 +412,7 @@ fn run_issue(c: &Ctx, issue: &str, metadata: Metadata) -> Result<String, Error> 
     if kind.as_deref() == Some("epic") {
         epic_parts(c, &mut out, metadata)?;
     }
-    if let Some(req) = c.read("request.md").filter(|t| !t.is_empty()) {
+    if let Some(req) = c.read(Artifact::Request).filter(|t| !t.is_empty()) {
         let _ = write!(
             out,
             "<details><summary>Original request</summary>\n\n{}{}</details>\n",
@@ -424,7 +424,7 @@ fn run_issue(c: &Ctx, issue: &str, metadata: Metadata) -> Result<String, Error> 
 }
 
 fn epic_parts(c: &Ctx, out: &mut String, metadata: Metadata) -> Result<(), Error> {
-    if let Some(summary) = c.read("architecture.summary.md") {
+    if let Some(summary) = c.read(Artifact::ArchitectureSummary) {
         let _ = write!(out, "## Architecture\n{}\n\n", decide(&summary));
         for l in summary.lines().filter(|l| l.starts_with('|')) {
             let _ = writeln!(out, "{l}");
@@ -434,7 +434,7 @@ fn epic_parts(c: &Ctx, out: &mut String, metadata: Metadata) -> Result<(), Error
         if !surface.is_empty() {
             let _ = write!(out, "Public surface:\n{}\n\n", surface.join("\n"));
         }
-        if let Some(arch) = c.read("architecture.md") {
+        if let Some(arch) = c.read(Artifact::Architecture) {
             out.push_str("### Interfaces\n");
             for l in md_section(&arch, "Interfaces") {
                 match l.strip_prefix("### ") {
@@ -449,11 +449,11 @@ fn epic_parts(c: &Ctx, out: &mut String, metadata: Metadata) -> Result<(), Error
         }
     }
     if metadata == Metadata::Prose
-        && let Some(text) = c.read("slices.md")
+        && let Ok(all) = c.dir.slices()
     {
         let slices_field = c.field("slices")?;
         out.push_str("## Slices\n");
-        for s in artifacts::slices(&text) {
+        for s in all {
             let link = nth(slices_field.as_deref(), s.n as usize)
                 .unwrap_or_else(|| "not filed yet".to_owned());
             let _ = writeln!(out, "- [ ] **Slice {}: {}** — {link}", s.n, s.title);
@@ -599,11 +599,11 @@ fn decisions(text: Option<&str>, changed: &HashSet<String>, brief: Option<&str>)
 
 /// The architecture.md component table.
 fn architecture(c: &Ctx) -> String {
-    let Some(summary) = c.read("architecture.summary.md") else {
+    let Some(summary) = c.read(Artifact::ArchitectureSummary) else {
         return String::new();
     };
     let mut out = format!("## Architecture\n{}\n\n", decide(&summary));
-    if let Some(arch) = c.read("architecture.md") {
+    if let Some(arch) = c.read(Artifact::Architecture) {
         let table: Vec<&str> = md_section(&arch, "Components")
             .into_iter()
             .filter(|l| l.starts_with('|'))
@@ -645,10 +645,10 @@ pub fn pr(
     let conn = r.conn();
     let c = Ctx {
         conn,
-        dir: layout.run_dir(slug),
+        dir: layout.run(slug),
         slug,
     };
-    let issue = c.need("issue.md")?;
+    let issue = c.need(Artifact::Issue)?;
     let deltas: Vec<Delta> = board::run_events(conn, slug, &[Name::SpecDelta])?
         .iter()
         .filter_map(delta)
@@ -664,7 +664,7 @@ pub fn pr(
 }
 
 fn spec_rev(c: &Ctx) -> Option<u32> {
-    c.read("spec-diff.md").and_then(|t| artifacts::rev(&t))
+    c.dir.rev(Artifact::SpecDiff)
 }
 
 fn issue_ref(c: &Ctx) -> Result<String, Error> {
@@ -726,7 +726,7 @@ fn draft(
             issue_ref(c)?
         );
     }
-    let summary = c.read("plan.summary.md").unwrap_or_default();
+    let summary = c.read(Artifact::PlanSummary).unwrap_or_default();
     stages(c, &summary, &mut out)?;
     review_here(c, &summary, &mut out)?;
     out.push_str(&requirements(c, diff.as_ref())?);
@@ -737,9 +737,9 @@ fn draft(
     };
     out.push_str(&architecture(c));
     out.push_str(&decisions(
-        c.read("decisions.md").as_deref(),
+        c.read(Artifact::Decisions).as_deref(),
         &changed,
-        c.read("spec-diff.md").as_deref(),
+        c.read(Artifact::SpecDiff).as_deref(),
     ));
     Ok(out)
 }
@@ -896,13 +896,13 @@ fn live_changes(
 }
 
 fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
-    let pr = c.need("pr.md")?;
+    let pr = c.need(Artifact::PrBody)?;
     let diff = c.spec();
     let mut status = match spec_rev(c) {
         Some(r) => format!("Spec rev {r}"),
         None => "No spec change".to_owned(),
     };
-    let summary = c.read("plan.summary.md").unwrap_or_default();
+    let summary = c.read(Artifact::PlanSummary).unwrap_or_default();
     let nstages = listed_stages(c, &summary)?.len();
     if nstages > 0 {
         let _ = write!(status, " · {nstages} stages");
@@ -985,9 +985,9 @@ fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
     }
     out.push_str(&architecture(c));
     out.push_str(&decisions(
-        c.read("decisions.md").as_deref(),
+        c.read(Artifact::Decisions).as_deref(),
         &changed,
-        c.read("spec-diff.md").as_deref(),
+        c.read(Artifact::SpecDiff).as_deref(),
     ));
     Ok(out)
 }
@@ -1110,7 +1110,7 @@ mod tests {
         board::insert_all(&store.conn, &[card], "2026-10-05T09:00").unwrap();
         let c = Ctx {
             conn: &store.conn,
-            dir: PathBuf::new(),
+            dir: Layout::new(PathBuf::new()).run("demo"),
             slug: "demo",
         };
         let mut out = String::new();
@@ -1214,6 +1214,34 @@ mod tests {
         board
             .read(|r| issue(r, &layout, "ns", slice, metadata))
             .unwrap()
+    }
+
+    /// Pins that a body stops at the file it cannot do without and names its
+    /// path: issue.md, slices.md for a slice, pr.md for the full PR body.
+    #[test]
+    fn ut_a_body_names_the_file_it_needs() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let run = layout.run_dir("ns");
+        std::fs::create_dir_all(&run).unwrap();
+        let mut board = crate::store::Board::memory().unwrap();
+        board
+            .write(|w| w.create("ns", State::Open, &[], "t"))
+            .unwrap();
+        let missing = |got: Result<String, Error>, file: &str| {
+            let path = run.join(file);
+            assert!(
+                matches!(&got, Err(Error::Missing(p)) if *p == path),
+                "{got:?}"
+            );
+        };
+        let issue_of = |slice| board.read(|r| issue(r, &layout, "ns", slice, Metadata::Prose));
+        let full = || board.read(|r| pr(r, &layout, "ns", Form::Full, "main"));
+        missing(issue_of(None), "issue.md");
+        missing(full(), "issue.md");
+        std::fs::write(run.join("issue.md"), ISSUE).unwrap();
+        missing(issue_of(Some(1)), "slices.md");
+        missing(full(), "pr.md");
     }
 
     /// RU-R-022 — a native slice issue has no title prefix and no marker line.

@@ -1,6 +1,7 @@
 //! `pr push`: a stage's verified commit pushed once the push-level steps
 //! pass on it, the push logged and the draft PR opened or updated.
 
+use crate::artifacts::Artifact;
 use crate::card::board;
 use crate::card::entry::Entry;
 use crate::card::typed::Name;
@@ -243,7 +244,7 @@ impl Run<'_> {
             None
         };
         let forced = lease.is_some();
-        let log = self.layout.run_dir(self.slug).join("gauntlet.log");
+        let log = self.layout.run(self.slug).path(Artifact::GauntletLog);
         let outcome = gauntlet::run_in(
             self.conn,
             self.slug,

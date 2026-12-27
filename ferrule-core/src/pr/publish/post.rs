@@ -1,6 +1,7 @@
 //! The issues a run files and the comments it posts: the tracking issue,
 //! slice, split-off and follow-up issues, and issue comments.
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use std::fmt::Write as _;
 
@@ -46,7 +47,7 @@ impl Run<'_> {
             }
             return Ok((n, Action::Recorded));
         }
-        let text = self.artifact(&format!("follow-up-{k}.md"))?;
+        let text = self.artifact(Artifact::FollowUp(k))?;
         let (n, action) = if self.hosts.tracker.milestones().is_some() {
             self.file_native_follow_up(&text, &issue, k)?
         } else {
@@ -159,7 +160,7 @@ impl Run<'_> {
             return Err(Error::Card);
         }
         let issue = self.issue()?;
-        let text = self.artifact("issue-comment.md")?;
+        let text = self.artifact(Artifact::IssueComment)?;
         let text = attribution::strip(&text).unwrap_or(text);
         let sum = crate::install::hash(&text);
         let native = self.hosts.tracker.milestones().is_some();
@@ -237,8 +238,8 @@ impl Run<'_> {
         let Some(m) = self.slice_milestone()? else {
             return Ok(None);
         };
-        let path = self.layout.run_dir(self.slug).join("milestone-change.md");
-        let raw = self.artifact("milestone-change.md")?;
+        let path = self.layout.run(self.slug).path(Artifact::MilestoneChange);
+        let raw = self.artifact(Artifact::MilestoneChange)?;
         let change = crate::issue::changelog::parse(&raw).ok_or(Error::Missing(path))?;
         let sum = crate::install::hash(&raw);
         let ms = self.milestones()?;
@@ -415,11 +416,9 @@ impl Run<'_> {
 
     /// The labels of the specs areas the brief names.
     fn run_labels(&self) -> Vec<String> {
-        let brief = std::fs::read_to_string(self.layout.run_dir(self.slug).join("spec-diff.md"))
-            .unwrap_or_default();
         artifacts::area_labels(
             &self.layout.root.join("docs").join("specs"),
-            &artifacts::brief_areas(&brief),
+            &self.layout.run(self.slug).brief_areas(),
         )
     }
 
@@ -494,7 +493,11 @@ impl Run<'_> {
 
     /// The issues slice `slice` depends on; an unfiled one refuses.
     fn slice_blockers(&self, slice: u32, slots: &[Option<ItemRef>]) -> Result<Vec<ItemRef>, Error> {
-        let all = artifacts::slices(&self.artifact("slices.md")?);
+        let all = self
+            .layout
+            .run(self.slug)
+            .slices()
+            .map_err(Error::Missing)?;
         Self::blockers(all.iter().find(|s| s.n == slice), slots)
     }
 
@@ -528,7 +531,11 @@ impl Run<'_> {
             .field("milestone")?
             .and_then(|n| n.trim().parse().ok())
             .ok_or(Error::NoIssue)?;
-        let all = artifacts::slices(&self.artifact("slices.md")?);
+        let all = self
+            .layout
+            .run(self.slug)
+            .slices()
+            .map_err(Error::Missing)?;
         let this = all.iter().find(|s| s.n == slice);
         let areas: Vec<String> = this
             .map(|s| {
@@ -540,12 +547,7 @@ impl Run<'_> {
                     .collect()
             })
             .filter(|a: &Vec<String>| !a.is_empty())
-            .unwrap_or_else(|| {
-                let brief =
-                    std::fs::read_to_string(self.layout.run_dir(self.slug).join("spec-diff.md"))
-                        .unwrap_or_default();
-                artifacts::brief_areas(&brief)
-            });
+            .unwrap_or_else(|| self.layout.run(self.slug).brief_areas());
         let labels = artifacts::area_labels(&self.layout.root.join("docs").join("specs"), &areas);
         let ms = self.milestones()?;
         let (n, action) = if let Some(n) = ms.find_open_in(m, title)? {
@@ -597,7 +599,7 @@ impl Run<'_> {
     fn file_split(&mut self) -> Result<(ItemRef, Action), Error> {
         self.issue()?;
         let native = self.hosts.tracker.milestones().is_some();
-        let sum = crate::install::hash(&self.artifact("split-issue.md")?);
+        let sum = crate::install::hash(&self.artifact(Artifact::SplitIssue)?);
         let filed = self.posted("split")?.into_iter().find_map(|(n, s, _)| {
             if s.as_deref() == Some(sum.as_str()) {
                 n
@@ -637,7 +639,7 @@ impl Run<'_> {
     /// for a slice run, and labelled; its parent and changelog entry follow
     /// once the issue is recorded.
     fn file_native_split(&self) -> Result<(ItemRef, Action), Error> {
-        let d = artifacts::draft(&self.artifact("split-issue.md")?);
+        let d = artifacts::draft(&self.artifact(Artifact::SplitIssue)?);
         let ms = self.milestones()?;
         let in_milestone = match self.slice_milestone()? {
             Some(m) => Some((m, ms.get(m)?.title)),
@@ -651,7 +653,7 @@ impl Run<'_> {
     /// has another parent, and noted in the slice's milestone.
     fn complete_split(&self, n: &ItemRef) -> Result<(), Error> {
         let source = self.issue()?;
-        let d = artifacts::draft(&self.artifact("split-issue.md")?);
+        let d = artifacts::draft(&self.artifact(Artifact::SplitIssue)?);
         let ms = self.milestones()?;
         if ms.links(n)?.parent.is_none() {
             ms.set_parent(n, &source)?;
@@ -686,7 +688,7 @@ impl Run<'_> {
 
     fn file_prose_split(&self) -> Result<(ItemRef, Action), Error> {
         let issue = self.issue()?.cite();
-        let (title, body) = split_title(&self.artifact("split-issue.md")?);
+        let (title, body) = split_title(&self.artifact(Artifact::SplitIssue)?);
         let epic = if self.field("kind")?.as_deref() == Some("slice") {
             remote::refs(self.field("epic")?.as_deref())
                 .into_iter()

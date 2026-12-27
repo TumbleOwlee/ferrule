@@ -11,6 +11,7 @@
 //! | s1 | Add backoff | ferrowl-modbus/src/client_core.rs, ferrowl-modbus/src/lib.rs | s0 |
 //! ```
 
+use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
@@ -452,18 +453,19 @@ pub fn init(
     .map_err(Error::Board)?;
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
+    let run = layout.run(slug);
     if let Some(item) = &item {
         write_lines(
-            &dir.join("request.md"),
+            &run.path(Artifact::Request),
             &request::part(&item.body, Part::Request),
         )?;
         write_lines(
-            &dir.join("issue-spec.md"),
+            &run.path(Artifact::IssueSpec),
             &request::part(&item.body, Part::Spec),
         )?;
         if let Some(e) = &epic_item {
             write_lines(
-                &dir.join("slice-line.md"),
+                &run.path(Artifact::SliceLine),
                 &request::part(&item.body, Part::SliceLine),
             )?;
             let mut text = request::part(&e.body, Part::Spec).join("\n");
@@ -472,12 +474,12 @@ pub fn init(
             }
             text.push_str(&comments(e));
             if !text.is_empty() {
-                std::fs::write(dir.join("epic.md"), text)?;
+                run.write(Artifact::Epic, &text)?;
             }
         }
     }
     if let Some(d) = description.filter(|d| !d.is_empty()) {
-        std::fs::write(dir.join("epic.md"), d)?;
+        run.write(Artifact::Epic, &d)?;
     }
     Ok(slice)
 }
@@ -820,15 +822,14 @@ fn approve_gate2(
     out: &mut Approved,
 ) -> Result<(), Error> {
     let today = now.get(..10).unwrap_or(now);
-    let plan = std::fs::read_to_string(layout.run_dir(slug).join("plan.md"))
+    let run = layout.run(slug);
+    let stages = run
+        .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    let stages = plan_stages(&plan);
     if stages.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
-    let summary =
-        std::fs::read_to_string(layout.run_dir(slug).join("plan.summary.md")).unwrap_or_default();
-    let mut stops = summary_stops(&summary);
+    let mut stops = run.plan_stops();
     stops.extend(&gate2.stops);
     // A stage marked to stop takes its own review.
     let mut over = gate2.tiers.clone();
@@ -1083,7 +1084,7 @@ pub fn change(
     }
     let results = check::Check::ALL
         .into_iter()
-        .map(|c| layout.run_dir(slug).join(c.file()))
+        .map(|c| layout.run(slug).path(Artifact::Check(c)))
         .filter(|p| p.is_file())
         .collect();
     Ok(Changed {
@@ -1192,8 +1193,10 @@ fn replan_from(conn: &Connection, slug: &str) -> rusqlite::Result<u32> {
 pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> Result<u32, Error> {
     let dir = layout.run_dir(slug);
     let snapshot = dir.join("plan.prev.md.tmp");
-    if dir.join("plan.md").is_file() {
-        std::fs::copy(dir.join("plan.md"), &snapshot)?;
+    let run = layout.run(slug);
+    let plan = run.path(Artifact::Plan);
+    if plan.is_file() {
+        std::fs::copy(plan, &snapshot)?;
     }
     let started = db.write(|w| {
         let Some(st) = board::state(w.conn(), slug)? else {
@@ -1226,7 +1229,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
     match started {
         Ok(from) => {
             if snapshot.is_file() {
-                std::fs::rename(&snapshot, dir.join("plan.prev.md"))?;
+                std::fs::rename(&snapshot, run.path(Artifact::PlanPrev))?;
             }
             Ok(from)
         }
@@ -1262,13 +1265,12 @@ pub fn replan_approve(
             _ => None,
         })
         .ok_or(Error::Refused(GateRefusal::NoReplan))?;
-    let dir = layout.run_dir(slug);
-    let plan = std::fs::read_to_string(dir.join("plan.md"))
+    let run = layout.run(slug);
+    let table = run
+        .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    let table = plan_stages(&plan);
     let fresh: Vec<PlanStage> = table.iter().filter(|s| s.n >= from).cloned().collect();
-    let summary = std::fs::read_to_string(dir.join("plan.summary.md")).unwrap_or_default();
-    let mut all_stops = summary_stops(&summary);
+    let mut all_stops = run.plan_stops();
     all_stops.extend_from_slice(stops);
     let over: Vec<(u32, Tier)> = all_stops.iter().map(|&n| (n, Tier::Own)).collect();
     let tiers = settle_tiers(&fresh, &over)?;
@@ -1737,6 +1739,33 @@ mod tests {
     }
 
     /// Each approval names its own gate.
+    /// Pins that a gate 2 approval and a re-plan approval of a run without a
+    /// plan.md are refused as `no-plan`.
+    #[test]
+    fn ut_an_approval_without_a_plan_is_refused() {
+        let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
+        std::fs::remove_file(layout.run_dir("r").join("plan.md")).unwrap();
+        let config = Config::default();
+        let got = gate2(&mut db, &layout, &config, &hosts, Gate2::default());
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
+            "{got:?}"
+        );
+        assert!(t.calls().is_empty());
+        board::record(
+            db.conn_mut(),
+            "r",
+            &Entry::Replan { from: 1 },
+            "2026-01-02T03:04",
+        )
+        .unwrap();
+        let got = replan_approve(&mut db, &layout, "r", &[], "2026-01-02T03:04");
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
+            "{got:?}"
+        );
+    }
+
     #[test]
     fn ut_an_approval_names_its_gate() {
         let cases = [

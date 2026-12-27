@@ -23,6 +23,7 @@ pub mod stops;
 pub mod testproof;
 pub mod tier;
 
+use crate::artifacts::Artifact;
 use crate::card::board::LogError;
 use crate::card::entry::Entry;
 use crate::card::vocab::Reject;
@@ -385,14 +386,12 @@ fn decide(
     }
     let sid = format!("s{me}");
     let card = format!("{slug}.{sid}");
-    if layout
-        .artifact(slug, "review.verdict.md")
-        .is_some_and(|v| artifacts::needs_user(&v))
-    {
+    let run = layout.run(slug);
+    if run.needs_user() {
         return Ok(Some(Stop::NeedsUser));
     }
-    if let Some(what) = layout
-        .artifact(slug, "plan.summary.md")
+    if let Some(what) = run
+        .text(Artifact::PlanSummary)
         .and_then(|s| artifacts::verification(&s, &sid))
     {
         return Ok(Some(Stop::Verification(what)));

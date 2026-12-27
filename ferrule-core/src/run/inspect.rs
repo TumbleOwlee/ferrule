@@ -1,6 +1,7 @@
 //! What a run looks like from the board, git and its files, read only:
 //! the answers of `run status`, `run diff`, `run log` and `run plan-diff`.
 
+use crate::artifacts::Artifact;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -292,12 +293,13 @@ pub fn log(
 /// [`Error::Git`] when git fails.
 pub fn plan_diff(layout: &Layout, slug: &str) -> Result<Vec<u8>, Error> {
     let dir = layout.run_dir(slug);
-    if !dir.join("plan.md").is_file() {
+    let run = layout.run(slug);
+    if !run.path(Artifact::Plan).is_file() {
         let r =
             Refusal::new("plan-diff", "no-plan").hint("the planner has not written plan.md yet");
         return Err(refused(r));
     }
-    if !dir.join("plan.prev.md").is_file() {
+    if !run.path(Artifact::PlanPrev).is_file() {
         let r = Refusal::new("plan-diff", "no-prev")
             .hint("no plan review has snapshotted plan.md; read it whole");
         return Err(refused(r));
