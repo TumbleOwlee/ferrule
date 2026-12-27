@@ -111,9 +111,8 @@ pub fn ensure_worktree(
 ) -> Result<(), git::GitError> {
     let root = &layout.root;
     if wt.is_dir()
-        && git::out(wt, &["rev-parse", "--show-toplevel"])
-            .is_some_and(|top| same_dir(Path::new(&top), wt))
-        && git::out(wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() == Some(branch)
+        && git::toplevel(wt).is_some_and(|top| same_dir(&top, wt))
+        && git::branch(wt).as_deref() == Some(branch)
     {
         return Ok(());
     }
@@ -339,7 +338,7 @@ pub fn stage_base(
             break;
         }
     }
-    let base = base.or_else(|| git::out(wt, &["merge-base", "HEAD", main]));
+    let base = base.or_else(|| git::merge_base(wt, "HEAD", main));
     let base = base.filter(|b| git::commit(wt, b).is_some());
     let Some(b) = base.as_deref() else {
         return Ok(None);

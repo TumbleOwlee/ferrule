@@ -110,10 +110,6 @@ impl MergeRefused {
     }
 }
 
-fn short(wt: &Path, rev: &str) -> String {
-    git::out(wt, &["rev-parse", "--short", rev]).unwrap_or_default()
-}
-
 fn conflicted_paths(wt: &Path) -> usize {
     git::out(wt, &["diff", "--name-only", "--diff-filter=U"]).map_or(0, |s| s.lines().count())
 }
@@ -142,7 +138,7 @@ pub fn merge(
     {
         return Ok(Err(MergeRefused::Git(e)));
     }
-    let old = short(&wt, "HEAD");
+    let old = git::short(&wt, "HEAD").unwrap_or_default();
     if git::is_ancestor(&wt, &base, "HEAD") {
         let parents = git::out(&wt, &["rev-list", "--parents", "-n", "1", "HEAD"])
             .map_or(0, |s| s.split_whitespace().count());
@@ -151,7 +147,7 @@ pub fn merge(
             .and_then(|n| git::commit(&wt, n))
             .is_some_and(|n| Some(n) == git::commit(&wt, "HEAD"));
         if parents >= 3 && !recorded {
-            let from = short(&wt, "HEAD^1");
+            let from = git::short(&wt, "HEAD^1").unwrap_or_default();
             log(db, slug, &old, &base, &from, now)?;
             return Ok(Ok(Merged::Recorded { head: old }));
         }
@@ -165,7 +161,7 @@ pub fn merge(
         }
         return Ok(Err(MergeRefused::Git(e)));
     }
-    let head = short(&wt, "HEAD");
+    let head = git::short(&wt, "HEAD").unwrap_or_default();
     log(db, slug, &head, &base, &old, now)?;
     Ok(Ok(Merged::Done { head, base }))
 }

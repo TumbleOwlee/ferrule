@@ -1,7 +1,7 @@
 //! `git` as a subprocess, for the read-only questions the run commands ask.
 
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The directory a command runs in: the project root, whose empty path
@@ -135,9 +135,33 @@ pub fn is_ancestor(dir: &Path, rev: &str, of: &str) -> bool {
     ok(dir, &["merge-base", "--is-ancestor", rev, of])
 }
 
+/// The branch checked out at `dir`; `None` when the head is detached.
+#[must_use]
+pub fn branch(dir: &Path) -> Option<String> {
+    out(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
+}
+
+/// The abbreviated sha `rev` resolves to.
+#[must_use]
+pub fn short(dir: &Path, rev: &str) -> Option<String> {
+    out(dir, &["rev-parse", "--short", rev])
+}
+
+/// The top level of the checkout `dir` is in.
+#[must_use]
+pub fn toplevel(dir: &Path) -> Option<PathBuf> {
+    out(dir, &["rev-parse", "--show-toplevel"]).map(PathBuf::from)
+}
+
+/// The best common ancestor of `a` and `b`.
+#[must_use]
+pub fn merge_base(dir: &Path, a: &str, b: &str) -> Option<String> {
+    out(dir, &["merge-base", a, b]).filter(|s| !s.is_empty())
+}
+
 /// The checkout's git directory: `<dir>/.git` itself, or the path a
 /// linked worktree's `.git` file names.
-fn git_dir(dir: &Path) -> Option<std::path::PathBuf> {
+fn git_dir(dir: &Path) -> Option<PathBuf> {
     let dot = dir.join(".git");
     if dot.is_dir() {
         return Some(dot);
@@ -266,5 +290,46 @@ mod tests {
         assert_eq!(out(dir.path(), &["rev-parse", "--verify", "nope"]), None);
         let args = [OsStr::new("rev-parse"), OsStr::new("--git-dir")];
         assert_eq!(run(dir.path(), &args).unwrap(), ".git");
+    }
+
+    /// Outside a repository, the branch, the short sha, the top level and the
+    /// merge base are all unknown.
+    #[test]
+    fn ut_checkout_queries_answer_none_outside_git() {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(branch(t.path()), None);
+        assert_eq!(short(t.path(), "HEAD"), None);
+        assert_eq!(toplevel(t.path()), None);
+        assert_eq!(merge_base(t.path(), "HEAD", "main"), None);
+    }
+
+    /// The branch is the short name of a symbolic head and unknown on a
+    /// detached one. The short sha abbreviates the full one, the top level is
+    /// found from a subdirectory, and two branches share their fork point.
+    #[test]
+    fn ut_checkout_queries_read_a_repository() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path();
+        assert!(g(dir, &["init", "-q", "-b", "main"]));
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/f"), "0\n").unwrap();
+        assert!(g(dir, &["add", "sub/f"]));
+        assert!(g(dir, &["commit", "-qm", "0"]));
+        let fork = commit(dir, "HEAD").unwrap();
+        assert!(g(dir, &["checkout", "-q", "-b", "feat/x"]));
+        assert!(g(dir, &["commit", "-q", "--allow-empty", "-m", "1"]));
+        assert_eq!(branch(dir).as_deref(), Some("feat/x"));
+        let abbrev = short(dir, "main").unwrap();
+        assert!(abbrev.len() < fork.len() && fork.starts_with(&abbrev));
+        assert_eq!(short(dir, "nope"), None);
+        assert_eq!(
+            toplevel(&dir.join("sub")),
+            Some(std::fs::canonicalize(dir).unwrap())
+        );
+        assert_eq!(merge_base(dir, "HEAD", "main"), Some(fork));
+        assert_eq!(merge_base(dir, "HEAD", "nope"), None);
+        assert!(g(dir, &["checkout", "-q", "--detach"]));
+        assert_eq!(branch(dir), None);
+        assert!(short(dir, "HEAD").is_some());
     }
 }

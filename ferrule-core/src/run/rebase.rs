@@ -115,12 +115,8 @@ impl RebaseRefused {
     }
 }
 
-fn short(wt: &Path, rev: &str) -> String {
-    git::out(wt, &["rev-parse", "--short", rev]).unwrap_or_default()
-}
-
 fn list(wt: &Path, tip: &str, base: &str) -> Option<Vec<String>> {
-    let point = git::out(wt, &["merge-base", tip, base]).filter(|s| !s.is_empty())?;
+    let point = git::merge_base(wt, tip, base)?;
     let out = git::out(
         wt,
         &[
@@ -153,7 +149,7 @@ fn pairs(
         let Some(i) = old.iter().position(|o| *o == full) else {
             continue;
         };
-        let pair = (e.card.clone(), short(wt, &new[i]));
+        let pair = (e.card.clone(), git::short(wt, &new[i]).unwrap_or_default());
         if !pairs.contains(&pair) {
             pairs.push(pair);
         }
@@ -238,7 +234,7 @@ pub(crate) fn prepare(
         }
     }
     let branch = branch.unwrap_or_default();
-    if git::out(&wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() != Some(&branch) {
+    if git::branch(&wt).as_deref() != Some(&branch) {
         return Ok(Err(Pre::Branch(branch)));
     }
     let dirty = if merging {
@@ -293,7 +289,7 @@ pub fn rebase(
         }
         return Ok(Err(RebaseRefused::Git(e)));
     }
-    let head = short(&wt, "HEAD");
+    let head = git::short(&wt, "HEAD").unwrap_or_default();
     let Some(newest) = events.last().and_then(|e| e.value.as_deref()) else {
         return Ok(Ok(Rebased::Unchanged { head }));
     };
@@ -316,13 +312,13 @@ pub fn rebase(
         if message(&wt, o) != message(&wt, n) {
             return Ok(Err(RebaseRefused::Mismatch {
                 at: i + 1,
-                old: short(&wt, o),
-                new: short(&wt, n),
+                old: git::short(&wt, o).unwrap_or_default(),
+                new: git::short(&wt, n).unwrap_or_default(),
             }));
         }
     }
     let pairs = pairs(&wt, &events, &old, &new);
-    let from = short(&wt, &old_head);
+    let from = git::short(&wt, &old_head).unwrap_or_default();
     db.write(|w| {
         for (card, sha) in &pairs {
             w.log(card, &format!("commit={sha}"), &[], now)?;

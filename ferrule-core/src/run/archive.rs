@@ -441,8 +441,7 @@ fn files_below(dir: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
 /// The worktree's checks: nothing uncommitted, nothing unpushed. Returns its
 /// branch.
 fn worktree_clean(wt: &Path) -> Result<String, CleanupRefusal> {
-    let branch = git::out(wt, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        .ok_or(CleanupRefusal::DetachedHead)?;
+    let branch = git::branch(wt).ok_or(CleanupRefusal::DetachedHead)?;
     if !git::out(wt, &["status", "--porcelain"]).is_some_and(|s| s.is_empty()) {
         return Err(CleanupRefusal::UncommittedChanges);
     }

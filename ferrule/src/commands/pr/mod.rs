@@ -354,7 +354,7 @@ pub(crate) fn failed(
     let root = project::root();
     let dir = ferrule_core::git::at(&root);
     // A detached HEAD names no branch: `HEAD` would be looked up as one.
-    let current = || git::out(dir, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let current = || git::branch(dir);
     let branch = branch
         .map(str::to_owned)
         .or_else(current)
@@ -458,8 +458,7 @@ fn publish_pr(
 /// `git push -u origin <current branch>`, refusing the main branch.
 fn push_branch(config: &Config, out: &mut impl Write) -> io::Result<u8> {
     let here = std::env::current_dir()?;
-    let Some(branch) = ferrule_core::git::out(&here, &["symbolic-ref", "--short", "-q", "HEAD"])
-    else {
+    let Some(branch) = ferrule_core::git::branch(&here) else {
         return refuse(
             out,
             &Refusal::new("push", "no-branch").hint("check out a branch first"),

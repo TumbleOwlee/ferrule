@@ -689,7 +689,7 @@ pub(crate) fn run_in(
     if steps.level == Level::Full && steps.all.is_empty() {
         return Ok(Outcome::NoSteps);
     }
-    let sha = git::out(wt, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let sha = git::short(wt, "HEAD").unwrap_or_default();
     let tree = tree(wt);
     let dirty = differs_from_head(wt, tree.as_deref());
     // The new tests run after the level's steps; they join the cache key, so

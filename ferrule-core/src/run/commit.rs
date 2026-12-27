@@ -177,7 +177,7 @@ pub fn commit(
     now: &str,
 ) -> rusqlite::Result<Result<Committed, CommitRefused>> {
     let CommitArgs { card, message, add } = args;
-    let branch = git::out(here, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
     }
@@ -198,9 +198,8 @@ pub fn commit(
     }
     if git::ok(here, &["diff", "--cached", "--quiet"]) && git::commit(here, "MERGE_HEAD").is_none()
     {
-        let head = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
-        let dirty = git::out(here, &["rev-parse", "--show-toplevel"])
-            .is_none_or(|top| gauntlet::dirty(Path::new(&top)));
+        let head = git::short(here, "HEAD").unwrap_or_default();
+        let dirty = git::toplevel(here).is_none_or(|top| gauntlet::dirty(&top));
         return Ok(Err(CommitRefused::NothingStaged { head, dirty }));
     }
     let mut notes = Notes::default();
@@ -223,7 +222,7 @@ pub fn commit(
     if crate::remote::run("git", &args, Some(&format!("{text}\n")), Path::new("")).is_err() {
         return Ok(Err(CommitRefused::Git));
     }
-    let sha = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let sha = git::short(here, "HEAD").unwrap_or_default();
     let logged = on.map(|(db, id)| log_commit(db, id, &sha, tests.replaced, &notes, now));
     Ok(Ok(Committed { sha, logged }))
 }
@@ -309,8 +308,8 @@ fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<Str
 
 /// What is stopped in the checkout `here` belongs to.
 fn underway(here: &Path) -> Option<git::Underway> {
-    let top = git::out(here, &["rev-parse", "--show-toplevel"]);
-    git::underway(top.as_deref().map_or(here, Path::new))
+    let top = git::toplevel(here);
+    git::underway(top.as_deref().unwrap_or(here))
 }
 
 fn log_commit(
@@ -406,7 +405,7 @@ pub fn adopt(
     tests: TestCheck<'_>,
     now: &str,
 ) -> rusqlite::Result<Result<Committed, CommitRefused>> {
-    let branch = git::out(here, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
     }
@@ -419,13 +418,11 @@ pub fn adopt(
         Ok(pair) => pair,
         Err(r) => return Ok(Err(r)),
     };
-    if git::out(here, &["rev-parse", "--show-toplevel"])
-        .is_none_or(|top| gauntlet::dirty(Path::new(&top)))
-    {
+    if git::toplevel(here).is_none_or(|top| gauntlet::dirty(&top)) {
         return Ok(Err(CommitRefused::Dirty));
     }
     let head = git::commit(here, "HEAD").unwrap_or_default();
-    let short = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let short = git::short(here, "HEAD").unwrap_or_default();
     if git::commit(here, sha).is_none_or(|full| full != head) {
         return Ok(Err(CommitRefused::NotHead { head: short }));
     }
@@ -447,7 +444,7 @@ pub fn adopt(
             logged.push(full);
         }
     }
-    let range = git::out(here, &["merge-base", "HEAD", main]).map(|base| format!("{base}..HEAD^"));
+    let range = git::merge_base(here, "HEAD", main).map(|base| format!("{base}..HEAD^"));
     let earlier = range.and_then(|r| git::out(here, &["rev-list", "--reverse", &r]));
     let Some(earlier) = earlier else {
         return Ok(Err(CommitRefused::NoMergeBase));
@@ -456,7 +453,7 @@ pub fn adopt(
         .split_whitespace()
         .find(|c| !logged.iter().any(|l| l == c))
     {
-        let sha = git::out(here, &["rev-parse", "--short", first]).unwrap_or_default();
+        let sha = git::short(here, first).unwrap_or_default();
         return Ok(Err(CommitRefused::Unlogged { sha }));
     }
     let mut notes = Notes::default();

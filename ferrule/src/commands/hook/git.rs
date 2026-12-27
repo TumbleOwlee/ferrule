@@ -57,9 +57,7 @@ pub fn run(hook: GitHook, args: &[String], input: &mut impl Read) -> io::Result<
     match hook {
         GitHook::PreCommit => {
             let here = std::env::current_dir()?;
-            if git::out(&here, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref()
-                == Some(main.as_str())
-            {
+            if git::branch(&here).as_deref() == Some(main.as_str()) {
                 eprintln!(
                     "ferrule: commit on '{main}' refused: branch off it, never commit to it."
                 );

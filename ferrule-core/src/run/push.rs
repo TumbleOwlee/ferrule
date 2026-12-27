@@ -159,7 +159,7 @@ impl Run<'_> {
             return Ok(Ok(None));
         }
         let pushed = board::last_pushed(self.conn, self.slug)?.and_then(|s| git::commit(wt, &s));
-        let short = |sha: &str| git::out(wt, &["rev-parse", "--short", sha]).unwrap_or_default();
+        let short = |sha: &str| git::short(wt, sha).unwrap_or_default();
         let moved = match remote {
             Some(Remote::At(r)) if Some(&r) != pushed.as_ref() => Some(short(&r)),
             Some(Remote::Missing) if pushed.is_some() => Some("none".to_owned()),
@@ -225,7 +225,7 @@ impl Run<'_> {
         if gauntlet::dirty(&wt) {
             return Ok(Err(PushRefused::Dirty));
         }
-        let Some(head) = git::out(&wt, &["rev-parse", "HEAD"]) else {
+        let Some(head) = git::commit(&wt, "HEAD") else {
             return Ok(Err(PushRefused::Sha("missing".to_owned())));
         };
         if let Err(refused) = self.verified(&head)? {

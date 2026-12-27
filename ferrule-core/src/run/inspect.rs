@@ -183,7 +183,7 @@ pub fn status(
         let range = format!("{main_branch}..HEAD");
         Worktree::Present {
             path,
-            head: git::out(&wt, &["rev-parse", "--short", "HEAD"]),
+            head: git::short(&wt, "HEAD"),
             ahead: git::out(&wt, &["rev-list", "--count", &range]),
             uncommitted: git::out(&wt, &["status", "--porcelain"]).map_or(0, |o| o.lines().count()),
         }
