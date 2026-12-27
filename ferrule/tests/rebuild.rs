@@ -363,3 +363,48 @@ fn it_rebuild_refuses_a_bad_stage_before_the_worktree() {
         assert!(!r.root.join(".ferrule/runs/rb").exists());
     }
 }
+
+/// Serves the rebuild PR with both stage titles replaced by a dashed one.
+fn serve_dashed(r: &Repo, mark: &str) {
+    let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt"))
+        .unwrap()
+        .replace("SHA0", &r.sha0)
+        .replace("SHA1", &r.sha1)
+        .replace("Retry with backoff", "Read lines — strict")
+        .replace("Render reconnecting", "Read lines — strict")
+        .replace("tier batched", &format!("tier batched{mark}"));
+    r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+}
+
+/// GA-R-199, GA-R-200 — a done stage keeps its dashed title and its commit.
+#[test]
+fn it_rebuild_keeps_the_dashed_title_of_a_done_stage() {
+    let r = Repo::new();
+    serve_dashed(&r, "");
+    r.rebuild();
+    let s1 = r.ferrule(&["board", "show", "rb.s1"]).text();
+    assert!(
+        s1.contains("state: done")
+            && s1.contains("title: Read lines — strict")
+            && s1.contains(&format!("commit={}", r.sha1)),
+        "{s1}"
+    );
+}
+
+/// GA-R-093, GA-R-199 — an open stage keeps its dashed title, tier and stop mark.
+#[test]
+fn it_rebuild_keeps_the_dashed_title_of_an_open_stage() {
+    for (mark, stop) in [("", "stop: no"), (" stop", "stop: yes")] {
+        let r = Repo::new();
+        serve_dashed(&r, mark);
+        r.rebuild();
+        let s2 = r.ferrule(&["board", "show", "rb.s2"]).text();
+        assert!(
+            s2.contains("state: open")
+                && s2.contains("title: Read lines — strict")
+                && s2.contains("tier: batched")
+                && s2.contains(stop),
+            "{s2}"
+        );
+    }
+}

@@ -19,6 +19,7 @@ use crate::spec::{
     self,
     diff::{Part, Render, SpecDiff},
 };
+use crate::stage_list::{self, StageLine, Status, Word};
 use crate::store::Reader;
 use crate::{artifacts, git, markdown, remote};
 
@@ -762,37 +763,10 @@ fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error>
     Ok(rows)
 }
 
-/// A stage's verification beyond unit tests, as sub-items of its line.
-fn verification(summary: &str, sid: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (what, nested) in artifacts::verifications(summary, sid) {
-        out.push(format!("  - beyond unit tests: {what}"));
-        out.extend(nested.iter().map(|n| format!("    - {n}")));
-    }
-    out
-}
-
-/// The `<!-- s<n> [blocked-by <list>] [tier <t>] [stop] -->` marker of a stage
-/// line; `own` and a missing tier write no tier word.
-fn stage_mark(sid: &str, blockers: &[&str], tier: &str, stop: bool) -> String {
-    let mut mark = format!("<!-- {sid}");
-    if !blockers.is_empty() {
-        let _ = write!(mark, " blocked-by {}", blockers.join(","));
-    }
-    if !tier.is_empty() && tier != "own" {
-        let _ = write!(mark, " tier {tier}");
-    }
-    if stop {
-        mark.push_str(" stop");
-    }
-    mark.push_str(" -->");
-    mark
-}
-
 fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
-    out.push_str("## Stages\n");
     let cards = board::stages(c.conn, c.slug)?;
-    for (sid, what) in listed_stages(c, summary)? {
+    let mut stages = Vec::new();
+    for (sid, title) in listed_stages(c, summary)? {
         let card = cards.iter().find(|(n, _, _)| format!("s{n}") == sid);
         let (state, commit, blocked) = match card {
             Some((_, id, st)) => (
@@ -808,40 +782,51 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
             .map(str::trim)
             .filter(|b| !b.is_empty())
             .collect();
-        let short: Vec<&str> = blockers
-            .iter()
-            .map(|b| b.rsplit_once('.').map_or(*b, |(_, s)| s))
-            .collect();
         let (tier, stop) = match card {
             Some((_, id, _)) => (
-                board::field(c.conn, id, "tier")?.unwrap_or_default(),
+                board::field(c.conn, id, "tier")?.filter(|t| !t.is_empty() && t != "own"),
                 board::field(c.conn, id, "stop")?.as_deref() == Some("yes"),
             ),
-            None => (String::new(), false),
+            None => (None, false),
         };
-        let mark = stage_mark(&sid, &short, &tier, stop);
-        let line = match state {
-            Some(State::Done) => format!(
-                "- [x] {what} ({}) {mark}",
-                commit.as_deref().unwrap_or("no commit")
-            ),
-            Some(State::InReview) => format!("- [ ] {what} — in review {mark}"),
-            Some(State::InProgress) => format!("- [ ] {what} — implementing {mark}"),
+        let status = match state {
+            Some(State::Done) => Status::Done { commit },
+            Some(State::InReview) => Status::Open(Some(Word::InReview)),
+            Some(State::InProgress) => Status::Open(Some(Word::Implementing)),
             Some(State::Open) => {
                 let mut open = false;
                 for b in &blockers {
                     open |= board::state(c.conn, b)? != Some(State::Done);
                 }
-                let word = if open { "blocked" } else { "next" };
-                format!("- [ ] {what} — {word} {mark}")
+                Status::Open(Some(if open { Word::Blocked } else { Word::Next }))
             }
-            None => format!("- [ ] {what} {mark}"),
+            None => Status::Open(None),
         };
-        let _ = writeln!(out, "{line}");
-        for v in verification(summary, &sid) {
-            let _ = writeln!(out, "{v}");
-        }
+        let blocked_by = blockers
+            .iter()
+            .map(|b| b.rsplit_once('.').map_or(*b, |(_, s)| s).to_owned())
+            .collect();
+        let verification = artifacts::verifications(summary, &sid)
+            .into_iter()
+            .map(|(what, nested)| {
+                (
+                    what.to_owned(),
+                    nested.into_iter().map(str::to_owned).collect(),
+                )
+            })
+            .collect();
+        stages.push(StageLine {
+            sid,
+            title,
+            status,
+            blocked_by,
+            tier,
+            stop,
+            verification,
+        });
     }
+    out.push_str("## Stages\n");
+    out.push_str(&stage_list::render(&stages));
     out.push('\n');
     Ok(())
 }
@@ -1024,21 +1009,6 @@ mod tests {
         assert!(out.contains("- OPS-R-002"), "{out}");
     }
 
-    /// GA-R-093 — the stage marker carries a non-own tier and a stop.
-    #[test]
-    fn ut_stage_marker_carries_tier_and_stop() {
-        assert_eq!(
-            stage_mark("s2", &["s1"], "batched", false),
-            "<!-- s2 blocked-by s1 tier batched -->"
-        );
-        assert_eq!(
-            stage_mark("s1", &["s0"], "own", true),
-            "<!-- s1 blocked-by s0 stop -->"
-        );
-        assert_eq!(stage_mark("s0", &[], "own", false), "<!-- s0 -->");
-        assert_eq!(stage_mark("s0", &[], "", false), "<!-- s0 -->");
-    }
-
     use super::*;
 
     const DECISIONS: &str = "# d\n\n- keep it (chosen) [spec R2] — why · planner\n- gone (chosen) [spec R9] — why · planner\n- fixed (chosen) [spec MB-R-005] — why · planner\n";
@@ -1127,10 +1097,52 @@ mod tests {
         );
     }
 
+    /// A stage card with the own tier writes no tier word in its line.
+    #[test]
+    fn ut_body_stage_line_leaves_out_the_own_tier() {
+        let store = crate::store::Store::memory().unwrap();
+        let card = board::NewCard {
+            id: "demo.s1".into(),
+            state: State::InReview,
+            fields: vec![("tier".into(), "own".into())],
+            log: Vec::new(),
+        };
+        board::insert_all(&store.conn, &[card], "2026-10-05T09:00").unwrap();
+        let c = Ctx {
+            conn: &store.conn,
+            dir: PathBuf::new(),
+            slug: "demo",
+        };
+        let mut out = String::new();
+        stages(&c, "| s1 | Read |\n", &mut out).unwrap();
+        assert_eq!(out, "## Stages\n- [ ] Read — in review <!-- s1 -->\n\n");
+    }
+
     #[test]
     fn ut_verification_accepts_tight_and_spaced_lists() {
         let tight = "Verification beyond unit tests:\n- s1,s3 — demo\n  - see it\n";
         let spaced = tight.replace("s1,s3", "s1, s3");
+        // The item lines below a stage's line.
+        let verification = |summary: &str, sid: &str| -> Vec<String> {
+            let verification = artifacts::verifications(summary, sid)
+                .into_iter()
+                .map(|(what, subs)| {
+                    let subs = subs.into_iter().map(str::to_owned).collect();
+                    (what.to_owned(), subs)
+                })
+                .collect();
+            let stage = StageLine {
+                sid: sid.to_owned(),
+                title: String::new(),
+                status: Status::Open(None),
+                blocked_by: Vec::new(),
+                tier: None,
+                stop: false,
+                verification,
+            };
+            let out = stage_list::render(&[stage]);
+            out.lines().skip(1).map(str::to_owned).collect()
+        };
         for sid in ["s1", "s3"] {
             assert_eq!(verification(tight, sid), verification(&spaced, sid));
             assert_eq!(verification(tight, sid).len(), 2);

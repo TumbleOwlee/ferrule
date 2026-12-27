@@ -1,12 +1,7 @@
 //! A run's lost board recreated from its issue, its draft PR and git, so the
 //! run resumes through the usual reconcile. plan.md is never rebuilt.
 //!
-//! The draft PR's `## Stages` lines carry the stage ids in HTML comments
-//! (`<!-- s<n> [blocked-by <list>] [tier <t>] [stop] -->`, e.g.
-//! `<!-- s2 blocked-by s1 tier batched -->`, `<!-- s1 blocked-by s0 stop -->`);
-//! `tier` and `stop` appear only for a non-own tier and a stop, and a stage
-//! naming neither is own with no stop. A ticked line is a landed stage with
-//! its commit in parentheses.
+//! The stages come from the draft PR's `## Stages` lines ([`stage_list`]).
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -18,6 +13,7 @@ use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::remote::Item;
 use crate::run::tier::Tier;
+use crate::stage_list::{self, StageLine, Status};
 use crate::store::Board;
 
 /// Why nothing was written.
@@ -166,22 +162,6 @@ pub trait Source {
     fn issue(&self) -> Result<Option<Item>, String>;
 }
 
-/// One `## Stages` line.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Stage {
-    sid: String,
-    done: bool,
-    blocked_by: Vec<String>,
-    sha: Option<String>,
-    title: String,
-    tier: Tier,
-    /// A `tier` word `Tier::parse` refused.
-    bad_tier: Option<String>,
-    stop: bool,
-    /// `beyond unit tests:` text and its sub-lines.
-    verification: Option<(String, Vec<String>)>,
-}
-
 /// The lines under `## <name>` up to the next heading or `Closes #`.
 fn section<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
     let heading = format!("## {name}");
@@ -197,89 +177,6 @@ fn trim_blank_end(mut v: Vec<&str>) -> Vec<&str> {
         v.pop();
     }
     v
-}
-
-fn stages(pr: &str) -> Vec<Stage> {
-    let mut out: Vec<Stage> = Vec::new();
-    for line in section(pr, "Stages") {
-        if let Some(rest) = line.strip_prefix("  - beyond unit tests: ") {
-            if let Some(s) = out.last_mut() {
-                s.verification = Some((rest.to_owned(), Vec::new()));
-            }
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("    - ") {
-            if let Some((_, subs)) = out.last_mut().and_then(|s| s.verification.as_mut()) {
-                subs.push(rest.to_owned());
-            }
-            continue;
-        }
-        let done = if line.starts_with("- [x] ") {
-            true
-        } else if line.starts_with("- [ ] ") {
-            false
-        } else {
-            continue;
-        };
-        let Some(start) = line.find("<!-- s") else {
-            continue;
-        };
-        let Some(end) = line[start..].find(" -->") else {
-            continue;
-        };
-        let mut words = line[start + 5..start + end].split(' ');
-        let sid = words.next().unwrap_or("").to_owned();
-        let mut blocked_by = Vec::new();
-        let mut tier = Tier::Own;
-        let mut bad_tier = None;
-        let mut stop = false;
-        while let Some(word) = words.next() {
-            match word {
-                "blocked-by" => {
-                    if let Some(list) = words.next() {
-                        blocked_by = list.split(',').map(str::to_owned).collect();
-                    }
-                }
-                "tier" => {
-                    if let Some(t) = words.next() {
-                        match Tier::parse(t) {
-                            Some(t) => tier = t,
-                            None => bad_tier = Some(t.to_owned()),
-                        }
-                    }
-                }
-                "stop" => stop = true,
-                _ => {}
-            }
-        }
-        let mut title = line[6..start].trim_end();
-        if let Some(i) = title.find(" — ") {
-            title = &title[..i];
-        }
-        let mut sha = None;
-        if let Some(open) = title.rfind(" (")
-            && title.ends_with(')')
-            && title[open + 2..title.len() - 1]
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit())
-            && title.len() >= open + 3 + board::SHA_MIN
-        {
-            sha = Some(title[open + 2..title.len() - 1].to_owned());
-            title = &title[..open];
-        }
-        out.push(Stage {
-            sid,
-            done,
-            blocked_by,
-            sha,
-            title: title.to_owned(),
-            tier,
-            bad_tier,
-            stop,
-            verification: None,
-        });
-    }
-    out
 }
 
 /// `**ID** — text` or `| **ID** | a | b |`, as `(id, text)`.
@@ -375,7 +272,7 @@ fn slug_of(branch: &str) -> Result<String, Refused> {
 
 /// Every stage is `s<n>`, named once, and blocks only on `s<n>` stages;
 /// checked before anything is written.
-fn check_stages(st: &[Stage]) -> Result<(), Refused> {
+pub(crate) fn check_stages(st: &[StageLine]) -> Result<(), Refused> {
     let sid = |d: &str| {
         d.strip_prefix('s')
             .is_some_and(|n| n.parse::<u32>().is_ok())
@@ -385,7 +282,7 @@ fn check_stages(st: &[Stage]) -> Result<(), Refused> {
         if !sid(&s.sid) || !seen.insert(s.sid.as_str()) {
             return Err(Refused::BadStage(s.sid.clone()));
         }
-        if s.bad_tier.is_some() {
+        if s.tier.as_deref().is_some_and(|t| Tier::parse(t).is_none()) {
             return Err(Refused::BadStage(s.sid.clone()));
         }
         if let Some(d) = s.blocked_by.iter().find(|d| !sid(d)) {
@@ -408,7 +305,7 @@ pub fn rebuild(
 ) -> Result<(String, usize, Option<String>), Error> {
     let conn = db.conn_mut();
     let pr = source.pr().map_err(Refused::Host)?.ok_or(Refused::NoPr)?;
-    let st = stages(&pr.body);
+    let st = stage_list::parse(&pr.body);
     if !pr.body.lines().any(|l| l == "## Stages") {
         return Err(Refused::NoStages.into());
     }
@@ -435,8 +332,13 @@ pub fn rebuild(
         return Err(Refused::NoStages.into());
     }
     check_stages(&st)?;
-    for s in st.iter().filter(|s| s.done) {
-        let sha = s.sha.clone().ok_or_else(|| Refused::NoSha(s.sid.clone()))?;
+    for s in &st {
+        let Status::Done { commit } = &s.status else {
+            continue;
+        };
+        let sha = commit
+            .clone()
+            .ok_or_else(|| Refused::NoSha(s.sid.clone()))?;
         if !git::ok(root, &["cat-file", "-e", &format!("{sha}^{{commit}}")]) {
             return Err(Refused::Sha(sha).into());
         }
@@ -491,14 +393,19 @@ pub fn rebuild(
 }
 
 /// The stage cards of a rebuilt run, and the first not done.
-fn stage_cards(slug: &str, branch: &str, st: &[Stage]) -> (Vec<NewCard>, Option<String>) {
+fn stage_cards(slug: &str, branch: &str, st: &[StageLine]) -> (Vec<NewCard>, Option<String>) {
     let mut cards = Vec::new();
     let mut next = None;
     for s in st {
         let deps: Vec<String> = s.blocked_by.iter().map(|d| format!("{slug}.{d}")).collect();
+        let (done, commit) = match &s.status {
+            Status::Done { commit } => (true, commit.as_deref()),
+            Status::Open(_) => (false, None),
+        };
+        let tier = s.tier.as_deref().and_then(Tier::parse).unwrap_or(Tier::Own);
         cards.push(NewCard {
             id: format!("{slug}.{}", s.sid),
-            state: if s.done { State::Done } else { State::Open },
+            state: if done { State::Done } else { State::Open },
             fields: vec![
                 ("title".to_owned(), s.title.clone()),
                 ("blocked-by".to_owned(), format!("[{}]", deps.join(", "))),
@@ -508,18 +415,15 @@ fn stage_cards(slug: &str, branch: &str, st: &[Stage]) -> (Vec<NewCard>, Option<
                     "stop".to_owned(),
                     if s.stop { "yes" } else { "no" }.to_owned(),
                 ),
-                ("tier".to_owned(), s.tier.as_str().to_owned()),
+                ("tier".to_owned(), tier.as_str().to_owned()),
             ],
-            log: if s.done {
-                vec![(
-                    format!("commit={}", s.sha.as_deref().unwrap_or("")),
-                    Vec::new(),
-                )]
+            log: if done {
+                vec![(format!("commit={}", commit.unwrap_or("")), Vec::new())]
             } else {
                 Vec::new()
             },
         });
-        if !s.done && next.is_none() {
+        if !done && next.is_none() {
             next = Some(s.sid.clone());
         }
     }
@@ -531,7 +435,7 @@ fn artifacts(
     slug: &str,
     issue: &Item,
     pr: &Item,
-    st: &[Stage],
+    st: &[StageLine],
     main: &str,
     branch: &str,
 ) -> std::io::Result<()> {
@@ -597,10 +501,10 @@ fn artifacts(
         let stop = if s.stop { "yes" } else { "—" };
         let _ = writeln!(text, "| {} | {} | — | — | {stop} |", s.sid, s.title);
     }
-    if st.iter().any(|s| s.verification.is_some()) {
+    if st.iter().any(|s| !s.verification.is_empty()) {
         text.push_str("\nVerification beyond unit tests:\n");
         for s in st {
-            if let Some((what, subs)) = &s.verification {
+            if let Some((what, subs)) = s.verification.last() {
                 let _ = writeln!(text, "- {} — {what}", s.sid);
                 for sub in subs {
                     let _ = writeln!(text, "  - {sub}");
@@ -614,38 +518,6 @@ fn artifacts(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// GA-E-015 — a line naming no tier reads as own, with no stop.
-    #[test]
-    fn ut_stage_lines() {
-        let pr = "## Stages\n- [x] Land spec (abc1234) <!-- s0 -->\n- [ ] Retry — next <!-- s1 blocked-by s0 -->\n  - beyond unit tests: demo\n    - see it\n\n## Review here\n";
-        let s = stages(pr);
-        assert_eq!(s.len(), 2);
-        assert_eq!(
-            (s[0].done, s[0].sha.as_deref(), s[0].title.as_str()),
-            (true, Some("abc1234"), "Land spec")
-        );
-        assert_eq!(s[1].blocked_by, ["s0"]);
-        assert_eq!((s[1].tier, s[1].stop), (Tier::Own, false));
-        assert_eq!(
-            s[1].verification,
-            Some(("demo".into(), vec!["see it".into()]))
-        );
-    }
-
-    /// GA-R-093, GA-E-015 — tier and stop words are read; a missing tier is own, an unknown one refused.
-    #[test]
-    fn ut_stage_tier_and_stop_words() {
-        let pr = "## Stages\n- [ ] A — next <!-- s1 blocked-by s0 tier batched -->\n- [ ] B — blocked <!-- s2 blocked-by s1 stop -->\n- [ ] C — blocked <!-- s3 tier fast -->\n";
-        let s = stages(pr);
-        assert_eq!(
-            (s[0].tier, s[0].stop, s[0].blocked_by.len()),
-            (Tier::Batched, false, 1)
-        );
-        assert_eq!((s[1].tier, s[1].stop), (Tier::Own, true));
-        assert_eq!(s[2].bad_tier.as_deref(), Some("fast"));
-        assert_eq!(check_stages(&s[2..]), Err(Refused::BadStage("s3".into())));
-    }
 
     #[test]
     fn ut_entries() {
