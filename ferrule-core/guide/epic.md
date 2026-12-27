@@ -22,8 +22,8 @@ The human closes the milestone once its last slice merges; the epic stays open u
 ### Slice run
 
 `/fe-feature` on a child issue ("take issue #n"), a normal run otherwise.
-- **Gate 1 board:** `ferrule run init {slug} --issue <n>` already recorded `kind: slice`, `milestone` and `slice` on the card, and wrote the milestone's description to `epic.md`; there is no `slice-line.md`. Name `epic.md`'s path in every spawn brief of the run except the implementer's. Without milestones the card holds `epic: <e>` instead, `slice-line.md` holds the `**Part of epic**` line and `epic.md` the epic as it stands.
+- **Gate 1 board:** `ferrule run init {slug} --issue <n>` already recorded `kind: slice`, `milestone` and `slice` on the card, and wrote the milestone's description to `epic.md`; there is no `slice-line.md`. Name `epic.md`'s path in every spawn brief of the run except the implementer's. Without milestones the card holds `epic: <number or key>` instead, `slice-line.md` holds the `**Part of epic**` line and `epic.md` the epic as it stands.
 - **Blocked slice** — `init=refused reason=blocked`: see `ferrule guide show gate1`.
 - **Kept skeleton change** — write `milestone-change.md` and run `ferrule issue post {slug} --comment`: the milestone's description is updated in place with a changelog entry. Without milestones it posts `issue-comment.md` on the epic.
-- **Split** — `ferrule issue post {slug} --split` files the split-off issue in the same milestone with `parent` set to the issue it came from. Without milestones it prepends `**Part of epic** #<e> · split from #<slice>` and names it in a one-line comment on the epic.
+- **Split** — `ferrule issue post {slug} --split` files the split-off issue in the same milestone with `parent` set to the issue it came from. Without milestones it prepends `**Part of epic** #<e> · split from #<slice>` (a Jira epic by its bare key: `**Part of epic** KEY-1 · …`) and names it in a one-line comment on the epic.
 - Slices whose `Depends on` don't chain may run at the same time; gate 4's ID collision check covers them.

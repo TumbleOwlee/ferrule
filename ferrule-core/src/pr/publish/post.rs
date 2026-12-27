@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 
 use crate::artifacts;
 use crate::issue::changelog::keep_changelog;
+use crate::issue::request;
 use crate::remote::{Milestones, NewIssue, SearchState};
 
 use super::{
@@ -697,8 +698,8 @@ impl Run<'_> {
         if let Some(e) = &epic {
             let _ = write!(
                 text,
-                "**Part of epic** {} · split from {issue}\n\n",
-                e.cite()
+                "{} · split from {issue}\n\n",
+                request::epic_mark(Some(e))
             );
         }
         text.push_str(body.trim_end());

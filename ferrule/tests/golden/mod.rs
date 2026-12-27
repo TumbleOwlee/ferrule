@@ -108,7 +108,9 @@ pub fn check(name: &str, got: &str) {
 /// A fake `gh` on `PATH`: prints the fixture filed under its arguments
 /// ([`FakeGh::serve`]), answers any other `gh api` call that sends a body
 /// with `{}`, fails the rest, logs every call, and keeps the body of the
-/// last `--body-file -` call.
+/// last `--body-file -` call. It also puts a fake `curl` on `PATH`, which
+/// prints the fixture filed under its URL ([`FakeGh::serve_url`]) and fails
+/// the rest.
 pub struct FakeGh {
     pub dir: tempfile::TempDir,
 }
@@ -134,14 +136,29 @@ esac
 echo "gh: no fixture for: $*" >&2
 exit 1
 "#;
-        let gh = dir.path().join("bin/gh");
-        std::fs::write(&gh, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir(dir.path().join("curl")).unwrap();
+        let curl = r#"#!/bin/sh
+cat > /dev/null
+for url; do :; done
+key=$(printf '%s' "$url" | tr -c 'A-Za-z0-9=._-' '_' | cut -c1-120)
+[ -f "$GH_DIR/curl/$key" ] || exit 22
+cat "$GH_DIR/curl/$key"
+"#;
+        for (name, script) in [("gh", script), ("curl", curl)] {
+            let path = dir.path().join("bin").join(name);
+            std::fs::write(&path, script).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
         }
         FakeGh { dir }
+    }
+
+    /// `curl` on `url` prints `text`.
+    pub fn serve_url(&self, url: &str, text: &str) {
+        std::fs::write(self.dir.path().join("curl").join(Self::key(&[url])), text).unwrap();
     }
 
     fn key(args: &[&str]) -> String {

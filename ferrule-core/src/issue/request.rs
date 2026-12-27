@@ -1,6 +1,8 @@
 //! A reused issue's original request, read back from its body: the text
 //! the user wrote, never a body this workflow assembled around it.
 
+use crate::remote::ItemRef;
+
 /// Which part of the issue to print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -8,7 +10,7 @@ pub enum Part {
     Request,
     /// An assembled body's spec, architecture, requirements and scenarios.
     Spec,
-    /// The epic number of a slice issue.
+    /// The epic number or Jira key of a slice issue.
     Epic,
     /// A slice issue's whole `**Part of epic**` line.
     SliceLine,
@@ -39,7 +41,42 @@ fn trimmed(body: &str) -> Vec<&str> {
     drop_first_blank(lines)
 }
 
-const EPIC: &str = "**Part of epic** #";
+const MARK: &str = "**Part of epic** ";
+
+/// The epic a "Part of epic" line names; `None` for any other line. A number
+/// needs the bold marks. A Jira key is read without them too, since Jira
+/// returns bold text without its marks.
+fn epic_line(line: &str) -> Option<ItemRef> {
+    let marked = line.strip_prefix(MARK);
+    if let Some(number) = marked.and_then(|r| r.strip_prefix('#')) {
+        let digits: String = number.chars().take_while(char::is_ascii_digit).collect();
+        return digits.parse().ok().map(ItemRef::Number);
+    }
+    let rest = marked.or_else(|| line.strip_prefix("Part of epic "))?;
+    let (word, tail) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
+    if !(tail.is_empty() || tail.starts_with(" ·")) {
+        return None;
+    }
+    match ItemRef::parse(word) {
+        Ok(ItemRef::Key(key)) if key == word => Some(ItemRef::Key(key)),
+        _ => None,
+    }
+}
+
+/// `**Part of epic** #70` or `**Part of epic** KEY-1`; `#?` without an epic.
+#[must_use]
+pub fn epic_mark(epic: Option<&ItemRef>) -> String {
+    format!(
+        "{MARK}{}",
+        epic.map_or_else(|| "#?".to_owned(), ItemRef::cite)
+    )
+}
+
+/// The epic the first such line of an issue body names.
+#[must_use]
+pub fn epic_of(body: &str) -> Option<ItemRef> {
+    trimmed(body).into_iter().find_map(epic_line)
+}
 
 /// The lines of `part`; none when the body holds no such part.
 #[must_use]
@@ -47,24 +84,19 @@ pub fn part(body: &str, part: Part) -> Vec<String> {
     let lines = trimmed(body);
     let owned = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect();
     match part {
+        // A numbered line without digits, as an unfiled epic leaves it, is
+        // still a slice line.
         Part::SliceLine => owned(
             lines
                 .into_iter()
-                .filter(|l| l.starts_with(EPIC))
+                .filter(|l| {
+                    l.strip_prefix(MARK).is_some_and(|r| r.starts_with('#'))
+                        || epic_line(l).is_some()
+                })
                 .take(1)
                 .collect(),
         ),
-        Part::Epic => lines
-            .iter()
-            .filter_map(|l| l.strip_prefix(EPIC))
-            .map(|r| {
-                r.chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect::<String>()
-            })
-            .find(|n| !n.is_empty())
-            .into_iter()
-            .collect(),
+        Part::Epic => epic_of(body).iter().map(ToString::to_string).collect(),
         Part::Spec => {
             if !assembled(&lines.join("\n")) {
                 return Vec::new();
@@ -127,5 +159,55 @@ mod tests {
             ["**Part of epic** #70 · **Slice** 1 of 3"]
         );
         assert!(part("x\n", Part::Epic).is_empty());
+    }
+
+    /// RU-R-079 — a slice line names its epic by number or by Jira key; a line
+    /// that only looks like one names none.
+    #[test]
+    fn ut_epic_line_reads_numbers_and_keys() {
+        let key = || Some(ItemRef::Key("KEY-1".to_owned()));
+        let line = "**Part of epic** KEY-1 · **Slice** 1 of 3";
+        assert_eq!(epic_of(line), key());
+        assert_eq!(part(line, Part::Epic), ["KEY-1"]);
+        assert_eq!(part(line, Part::SliceLine), [line]);
+        assert_eq!(epic_of("intro\n**Part of epic** KEY-1\n"), key());
+        assert_eq!(epic_of("**Part of epic** #70x"), Some(ItemRef::Number(70)));
+        for other in [
+            "Part of epic UTF-8 work",
+            "Part of epic #70",
+            "**Part of epic** KEY-1 and more",
+            "**Part of epic** https://x/browse/KEY-1",
+        ] {
+            assert_eq!(epic_of(other), None, "{other}");
+            assert!(part(other, Part::Epic).is_empty(), "{other}");
+            assert!(part(other, Part::SliceLine).is_empty(), "{other}");
+        }
+        let unfiled = "**Part of epic** #? · **Slice** 1 of 3";
+        assert_eq!(epic_of(unfiled), None);
+        assert_eq!(part(unfiled, Part::SliceLine), [unfiled]);
+    }
+
+    /// RU-R-080, RU-R-081 — the written line names a numbered epic as `#<n>`
+    /// and a Jira epic by its bare key; without an epic it holds `#?`.
+    #[test]
+    fn ut_epic_mark_cites_a_number_or_a_key() {
+        assert_eq!(
+            epic_mark(Some(&ItemRef::Number(70))),
+            "**Part of epic** #70"
+        );
+        assert_eq!(
+            epic_mark(Some(&ItemRef::Key("KEY-1".to_owned()))),
+            "**Part of epic** KEY-1"
+        );
+        assert_eq!(epic_mark(None), "**Part of epic** #?");
+    }
+
+    /// RU-E-041 — a key line is read without the bold marks too.
+    #[test]
+    fn ut_epic_line_reads_a_key_without_bold_marks() {
+        let line = "Part of epic KEY-1 · Slice 1 of 3 · Depends on none";
+        assert_eq!(epic_of(line), Some(ItemRef::Key("KEY-1".to_owned())));
+        assert_eq!(part(line, Part::Epic), ["KEY-1"]);
+        assert_eq!(part(line, Part::SliceLine), [line]);
     }
 }

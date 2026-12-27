@@ -3939,6 +3939,130 @@ fn it_issue_body_is_prose_without_milestones() {
     std::fs::write(&settings, kept).unwrap();
 }
 
+const JIRA_CREDENTIALS: &str = r#"{"baseUrl":"http://jira.test","email":"a@b.c","apiToken":"t"}"#;
+
+/// Makes Jira the tracker of `p`.
+fn use_jira(p: &Project) {
+    std::fs::write(
+        p.root.join(".ferrule/ferrule.toml"),
+        "[backend]\ntracker = \"jira\"\n",
+    )
+    .unwrap();
+}
+
+/// Jira answers for issue `key`, its description the one paragraph of
+/// `content`, without comments.
+fn serve_jira_issue(gh: &FakeGh, key: &str, content: &serde_json::Value) {
+    let issue = serde_json::json!({
+        "key": key,
+        "fields": {
+            "summary": "Retry",
+            "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+            "reporter": {"displayName": "Ann"},
+            "description": {
+                "type": "doc",
+                "version": 1,
+                "content": [{"type": "paragraph", "content": content}],
+            },
+        },
+    });
+    let base = format!("http://jira.test/rest/api/3/issue/{key}");
+    gh.serve_url(
+        &format!("{base}?fields=summary,status,reporter,description"),
+        &issue.to_string(),
+    );
+    gh.serve_url(
+        &format!("{base}/comment?orderBy=created&startAt=0&maxResults=100"),
+        r#"{"comments":[],"total":0}"#,
+    );
+}
+
+fn jira_text(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "text", "text": text})
+}
+
+fn jira_init(p: &Project, slug: &str) -> String {
+    p.ferrule(&["run", "init", slug, "--issue", "KEY-2"])
+        .env("FERRULE_JIRA_CREDENTIALS", JIRA_CREDENTIALS)
+        .text()
+}
+
+/// S9, RU-R-079, RU-E-041 — a Jira issue naming its epic by key starts a slice
+/// run of that epic, whether the line carries its marks as text or Jira holds
+/// them as bold type and returns none.
+#[test]
+fn it_init_on_a_jira_issue_is_a_slice_of_its_epic() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(&p.gh, "KEY-1", &serde_json::json!([jira_text("The epic.")]));
+    let literal = "**Part of epic** KEY-1 · **Slice** 1 of 3 · **Depends on** none";
+    let strong = |text: &str| serde_json::json!({"type": "text", "text": text, "marks": [{"type": "strong"}]});
+    let bold = serde_json::json!([
+        strong("Part of epic"),
+        jira_text(" KEY-1 · "),
+        strong("Slice"),
+        jira_text(" 1 of 3 · "),
+        strong("Depends on"),
+        jira_text(" none"),
+    ]);
+    for (slug, content, line) in [
+        ("sl", serde_json::json!([jira_text(literal)]), literal),
+        (
+            "sm",
+            bold,
+            "Part of epic KEY-1 · Slice 1 of 3 · Depends on none",
+        ),
+    ] {
+        serve_jira_issue(&p.gh, "KEY-2", &content);
+        assert_eq!(
+            jira_init(&p, slug),
+            format!("init=done slug={slug} kind=slice epic=KEY-1\nexit=0")
+        );
+        assert_eq!(p.field(slug, "kind"), "slice");
+        assert_eq!(p.field(slug, "epic"), "KEY-1");
+        let path = p
+            .root
+            .join(".ferrule/runs")
+            .join(slug)
+            .join("slice-line.md");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), format!("{line}\n"));
+    }
+}
+
+/// RU-E-042 — Jira holds a key it turned into a link preview as a card without
+/// text, so the line names no epic and the run starts as a plain run.
+#[test]
+fn it_init_on_a_jira_link_preview_runs_plain() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([
+            jira_text("**Part of epic** "),
+            {"type": "inlineCard", "attrs": {"url": "http://jira.test/browse/KEY-1"}},
+            jira_text(" · **Slice** 1 of 3 · **Depends on** none"),
+        ]),
+    );
+    assert_eq!(jira_init(&p, "sl"), "init=done slug=sl\nexit=0");
+    let card = p.ok(&["board", "show", "sl"]);
+    assert!(!card.contains("kind:"), "{card}");
+}
+
+/// S10, RU-R-081 — on a Jira epic, a slice's text names the epic by its bare key.
+#[test]
+fn it_issue_body_names_a_jira_epic_by_its_key() {
+    let p = epic_project(&[]);
+    use_jira(&p);
+    seed_set(&p.root, "lb", &["issue=KEY-1"]);
+    let got = p.ok(&["issue", "body", "lb", "--slice", "1"]);
+    assert!(
+        got.lines()
+            .any(|l| l.starts_with("**Part of epic** KEY-1 ·")),
+        "{got}"
+    );
+}
+
 /// The demo run as a slice run of epic 70 on issue 12 and milestone 4.
 fn slice_run() -> Project {
     let p = Project::new();

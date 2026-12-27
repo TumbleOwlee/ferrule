@@ -366,7 +366,7 @@ pub struct RequestPart {
     /// An assembled body's spec, architecture, requirements and scenarios.
     #[arg(long)]
     pub spec: bool,
-    /// The epic number of a slice issue.
+    /// The epic number or Jira key of a slice issue.
     #[arg(long)]
     pub epic: bool,
     /// A slice issue's whole `**Part of epic**` line.

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use crate::card::board::{self, State};
 use crate::card::typed::{Change, Name, Typed};
+use crate::issue::request;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
 use crate::spec::{
@@ -373,8 +374,8 @@ fn slice_issue(c: &Ctx, issue: &str, n: u32, metadata: Metadata) -> Result<Strin
     if metadata == Metadata::Prose {
         let _ = write!(
             out,
-            "**Part of epic** #{} · **Slice** {n} of {} · **Depends on** {deps}\n\n",
-            c.field("issue")?.as_deref().unwrap_or("?"),
+            "{} · **Slice** {n} of {} · **Depends on** {deps}\n\n",
+            request::epic_mark(c.run.issue()?.as_ref()),
             all.len()
         );
     }

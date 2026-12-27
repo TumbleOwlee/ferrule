@@ -423,14 +423,9 @@ pub fn init(
             }
         }
         (None, Some(_)) if !request => {
-            let epic = item
-                .as_ref()
-                .and_then(|i| request::part(&i.body, Part::Epic).into_iter().next());
-            epic_item = epic
-                .as_deref()
-                .map(|e| ItemRef::parse(e).and_then(|e| tracker.view(&e)))
-                .transpose()?;
-            if let Some(e) = epic {
+            let epic = item.as_ref().and_then(|i| request::epic_of(&i.body));
+            epic_item = epic.as_ref().map(|e| tracker.view(e)).transpose()?;
+            if let Some(e) = epic.map(|e| e.to_string()) {
                 fields.push(("kind".to_owned(), "slice".to_owned()));
                 fields.push(("epic".to_owned(), e.clone()));
                 slice = Some(SliceOf::Epic(e));
