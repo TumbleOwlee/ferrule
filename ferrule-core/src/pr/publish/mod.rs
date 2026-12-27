@@ -482,6 +482,7 @@ pub fn run_of(card: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
     use crate::pr::feedback::Thread;
     use crate::remote::fake::{FakeHost, FakeTracker};
 
@@ -502,7 +503,7 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         board::create(
-            db.conn_mut(),
+            &mut db,
             "r",
             board::State::InProgress,
             &fields,
@@ -589,9 +590,7 @@ mod tests {
             "adopted by its exact title and given the run's body, never filed"
         );
         assert_eq!(
-            board::field(db.conn_mut(), "r", "issue")
-                .unwrap()
-                .as_deref(),
+            board::field(&db, "r", "issue").unwrap().as_deref(),
             Some("31")
         );
     }
@@ -658,7 +657,7 @@ mod tests {
         );
         // The posted= line is lost: the marker on the issue answers instead.
         let deleted = db
-            .conn_mut()
+            .raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         assert_eq!(deleted, 1);
@@ -682,7 +681,7 @@ mod tests {
             "post=refused reason=unsupported host=Fake \
              hint=issue search is not implemented for Fake yet; do it on Fake by hand"
         );
-        assert_eq!(board::field(db.conn_mut(), "r", "issue").unwrap(), None);
+        assert_eq!(board::field(&db, "r", "issue").unwrap(), None);
     }
 
     #[test]
@@ -762,7 +761,7 @@ mod tests {
         )
         .unwrap();
         if ready {
-            board::log(db.conn_mut(), "r", "pr=ready", &[], "t").unwrap();
+            board::log(&mut db, "r", "pr=ready", &[], "t").unwrap();
         }
         (dir, db, layout, host)
     }
@@ -876,10 +875,7 @@ mod tests {
             "adopted, its body synced, never opened"
         );
         assert!(host.0.borrow().body.starts_with("Draft"));
-        assert_eq!(
-            board::field(db.conn_mut(), "r", "pr").unwrap().as_deref(),
-            Some("41")
-        );
+        assert_eq!(board::field(&db, "r", "pr").unwrap().as_deref(), Some("41"));
     }
 
     #[test]
@@ -970,7 +966,7 @@ mod tests {
     }
 
     fn field(db: &mut Board, key: &str) -> Option<String> {
-        board::field(db.conn_mut(), "r", key).unwrap()
+        board::field(db, "r", key).unwrap()
     }
 
     /// RU-R-013 — an epic files one milestone and no issue.
@@ -1347,7 +1343,7 @@ mod tests {
             "Area: ghost — x\n",
         )
         .unwrap();
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM card_fields WHERE key = 'slices'", [])
             .unwrap();
         tracker.0.borrow_mut().open.clear();
@@ -1378,7 +1374,7 @@ mod tests {
             open: true,
         };
         let reset = |db: &mut Board| {
-            board::set(db.conn_mut(), "r", "slices", "[20, -]").unwrap();
+            board::set(db, "r", "slices", "[20, -]").unwrap();
         };
         // Everything is there: the rerun writes nothing.
         reset(&mut db);
@@ -1428,7 +1424,7 @@ mod tests {
         )
         .unwrap();
         file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
-        let reset = |db: &mut Board| board::set(db.conn_mut(), "r", "slices", "[-]").unwrap();
+        let reset = |db: &mut Board| board::set(db, "r", "slices", "[-]").unwrap();
         reset(&mut db);
         tracker.0.borrow_mut().links.insert(
             20,
@@ -1477,7 +1473,7 @@ mod tests {
                 filed(&mut run, Target::Run, None).unwrap(),
                 (ItemRef::Number(31), Action::Adopted)
             );
-            db.conn_mut()
+            db.raw()
                 .execute("DELETE FROM card_fields WHERE key = 'issue'", [])
                 .unwrap();
         }
@@ -1621,7 +1617,7 @@ mod tests {
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("@ann · Split off #8 — Split title"), "{d}");
         // A rerun records no second entry.
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
+        board::set(&mut db, "r", "split", "").unwrap();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert_eq!(d.matches("ferrule:change").count(), 1, "{d}");
@@ -1743,7 +1739,7 @@ mod tests {
         );
         let body = tracker.0.borrow().bodies[&8].clone();
         assert!(!body.contains("Areas:"), "{body}");
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
+        board::set(&mut db, "r", "split", "").unwrap();
         std::fs::write(layout.run_dir("r").join("split-issue.md"), SPLIT).unwrap();
         tracker.0.borrow_mut().open.clear();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
@@ -1814,7 +1810,7 @@ mod tests {
         let body = tracker.0.borrow().bodies[&8].clone();
         assert!(!body.contains("Found in"), "{body}");
         assert!(body.contains("Body of follow."), "{body}");
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         tracker.0.borrow_mut().links.insert(
@@ -2010,7 +2006,7 @@ mod tests {
         );
         // The comment goes to the run's issue alone, not an epic.
         assert_eq!(tracker.0.borrow().comments.len(), 1);
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         let from = tracker.calls().len();
@@ -2220,8 +2216,8 @@ mod tests {
         );
         assert!(body.ends_with("\n\nSplit from #12\n"), "{body}");
         tracker.0.borrow_mut().open.clear();
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
-        db.conn_mut()
+        board::set(&mut db, "r", "split", "").unwrap();
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
@@ -2259,7 +2255,7 @@ mod tests {
         let text = "Kept R3.\n";
         let sum = crate::install::hash(text);
         board::log(
-            db.conn_mut(),
+            &mut db,
             "r",
             "posted=comment",
             &["issue=12".to_owned(), format!("sum={sum}")],

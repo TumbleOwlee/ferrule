@@ -358,9 +358,8 @@ impl fmt::Display for Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::card::board;
     use crate::run::check::{Check, Logged};
-    use crate::store::{Store, Writer};
+    use crate::store::Board;
 
     fn review(
         result: Review<'static>,
@@ -623,15 +622,15 @@ mod tests {
     /// prints the body it stores.
     #[test]
     fn ut_every_entry_stores_its_line() {
-        let mut db = Store::memory().unwrap();
+        let mut db = Board::memory().unwrap();
         for card in ["r", "r.s1"] {
-            board::create(&mut db.conn, card, State::Open, &[], "t").unwrap();
+            crate::card::board::testing::create(&mut db, card, State::Open, &[], "t").unwrap();
         }
         for (card, lines) in [("r.s1", stage_lines()), ("r", run_lines())] {
             for (entry, want) in lines {
-                Writer::new(&db.conn).record(card, &entry, "t").unwrap();
+                crate::card::board::testing::record(&mut db, card, &entry, "t").unwrap();
                 let body: String = db
-                    .conn
+                    .raw()
                     .query_row(
                         "SELECT body FROM events ORDER BY id DESC LIMIT 1",
                         [],

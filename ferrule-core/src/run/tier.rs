@@ -428,8 +428,7 @@ pub fn review_point(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::card::board;
-    use crate::store::Reader;
+    use crate::card::board::testing as board;
 
     fn stage(n: u32, tier: Option<Tier>, risk: &[Risk]) -> PlanStage {
         PlanStage {
@@ -552,29 +551,29 @@ mod tests {
             assert_eq!(Promotion::parse(p.as_str()), Some(p));
         }
         assert_eq!(Promotion::parse("never"), None);
-        let mut s = crate::store::Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         board::create(
-            &mut s.conn,
+            &mut s,
             "r.s1",
             board::State::Open,
             &[("tier".to_owned(), "batched".to_owned())],
             "t",
         )
         .unwrap();
-        let got = effective(&Reader::new(&s.conn), "r", 1).unwrap();
+        let got = s.read(|r| effective(r, "r", 1)).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Batched, None)
         );
         board::log(
-            &mut s.conn,
+            &mut s,
             "r.s1",
             "tier=own",
             &["promoted=spec-change".to_owned()],
             "t",
         )
         .unwrap();
-        let got = effective(&Reader::new(&s.conn), "r", 1).unwrap();
+        let got = s.read(|r| effective(r, "r", 1)).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Own, Some(Promotion::SpecChange))

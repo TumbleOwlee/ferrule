@@ -629,11 +629,17 @@ mod tests {
             ("review=clean", (None, None, None)),
             ("review=clean minors=x round=-1", (None, None, None)),
         ] {
-            let mut s = crate::store::Store::memory().unwrap();
-            crate::card::board::create(&mut s.conn, "r", crate::card::board::State::Open, &[], "t")
-                .unwrap();
-            crate::card::board::insert_body(&s.conn, "r", "t", body);
-            let events = crate::card::board::events(&s.conn, "r", &[]).unwrap();
+            let mut s = crate::store::Board::memory().unwrap();
+            crate::card::board::testing::create(
+                &mut s,
+                "r",
+                crate::card::board::State::Open,
+                &[],
+                "t",
+            )
+            .unwrap();
+            crate::card::board::testing::insert_body(&mut s, "r", "t", body);
+            let events = crate::card::board::testing::events(&s, "r", &[]).unwrap();
             let Typed::Review {
                 scope,
                 minors,

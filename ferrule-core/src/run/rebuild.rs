@@ -306,7 +306,6 @@ pub fn rebuild(
     source: &dyn Source,
     now: &str,
 ) -> Result<(String, usize, Option<String>), Error> {
-    let conn = db.conn_mut();
     let pr = source.pr().map_err(Refused::Host)?.ok_or(Refused::NoPr)?;
     let st = stage_list::parse(&pr.body);
     if !pr.body.lines().any(|l| l == "## Stages") {
@@ -317,9 +316,9 @@ pub fn rebuild(
         .map_err(Refused::Host)?
         .ok_or(Refused::NoBranch)?;
     let slug = slug_of(&branch)?;
-    let exists = board::state(conn, &slug)?.is_some()
-        || !board::stages(conn, &slug)?.is_empty()
-        || layout.run_dir(&slug).exists();
+    let exists = db.read(|r| {
+        Ok::<_, rusqlite::Error>(r.state(&slug)?.is_some() || !r.stages(&slug)?.is_empty())
+    })? || layout.run_dir(&slug).exists();
     if exists {
         return Err(Refused::BoardExists.into());
     }
@@ -369,23 +368,21 @@ pub fn rebuild(
     // when all are there: a refused card leaves no worktree, a failed
     // worktree or file leaves no card, and the rerun is not refused as one
     // that exists.
-    let sql = |e: rusqlite::Error| Error::Board(board::BatchError::Card(String::new(), e.into()));
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    board::insert_all(&tx, &cards, now).map_err(Error::Board)?;
-    super::ensure_worktree(
-        layout,
-        &layout.worktree(&slug),
-        &branch,
-        &format!("origin/{branch}"),
-    )
-    .map_err(Refused::Worktree)?;
-    if let Err(e) = artifacts(layout, &slug, &issue, &pr, &st, main, &branch) {
-        let _ = std::fs::remove_dir_all(layout.run_dir(&slug));
-        return Err(e.into());
-    }
-    tx.commit().map_err(sql)?;
+    db.write(|w| {
+        w.create_all(&cards, now).map_err(Error::Board)?;
+        super::ensure_worktree(
+            layout,
+            &layout.worktree(&slug),
+            &branch,
+            &format!("origin/{branch}"),
+        )
+        .map_err(Refused::Worktree)?;
+        if let Err(e) = artifacts(layout, &slug, &issue, &pr, &st, main, &branch) {
+            let _ = std::fs::remove_dir_all(layout.run_dir(&slug));
+            return Err(e.into());
+        }
+        Ok::<_, Error>(())
+    })?;
     Ok((slug, st.len(), next))
 }
 

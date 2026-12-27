@@ -337,8 +337,9 @@ pub fn init(
         request,
         start_blocked,
     } = spec;
-    let conn = db.conn_mut();
-    if board::state(conn, slug)?.is_some() || !board::stages(conn, slug)?.is_empty() {
+    if db.read(|r| {
+        Ok::<_, rusqlite::Error>(r.state(slug)?.is_some() || !r.stages(slug)?.is_empty())
+    })? {
         return Err(Error::Refused(GateRefusal::Exists));
     }
     let item = issue.map(|n| tracker.view(n)).transpose()?;
@@ -373,17 +374,14 @@ pub fn init(
             });
         }
     }
-    board::create_all(
-        conn,
-        &[NewCard {
-            id: slug.to_owned(),
-            state: State::Open,
-            fields,
-            log,
-        }],
-        now,
-    )
-    .map_err(Error::Board)?;
+    let card = NewCard {
+        id: slug.to_owned(),
+        state: State::Open,
+        fields,
+        log,
+    };
+    db.write(|w| w.create_all(&[card], now))
+        .map_err(Error::Board)?;
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
     let run = layout.run(slug);
@@ -1266,6 +1264,7 @@ pub fn replan_approve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
     #[test]
     fn ut_plan_stage_table() {
@@ -1381,7 +1380,7 @@ mod tests {
         let t = slice_tracker(in_milestone(Vec::new(), 0));
         let got = start(&mut db, &layout, &t, false).unwrap();
         assert_eq!(placed(got), Some(("milestone", "4".to_owned(), Some(2))));
-        let mut f = |k| board::field(db.conn_mut(), "r", k).unwrap();
+        let f = |k| board::field(&db, "r", k).unwrap();
         assert_eq!(f("kind").as_deref(), Some("slice"));
         assert_eq!(f("milestone").as_deref(), Some("4"));
         assert_eq!(f("slice").as_deref(), Some("2"));
@@ -1419,7 +1418,7 @@ mod tests {
         let (names, unreadable) = blocked(start(&mut db, &layout, &t, false));
         assert_eq!(names, ["#3", "o/r#5"]);
         assert_eq!(unreadable, 0);
-        assert_eq!(board::state(db.conn_mut(), "r").unwrap(), None);
+        assert_eq!(board::state(&db, "r").unwrap(), None);
         assert!(!layout.run_dir("r").exists());
     }
 
@@ -1440,7 +1439,7 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(vec![blocker("#3", 3, true)], 1));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].text.as_deref(), Some("#3 +1 unreadable"));
         assert_eq!(
@@ -1457,7 +1456,7 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(vec![blocker("#4", 4, false)], 0));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         assert!(events.is_empty());
     }
 
@@ -1470,7 +1469,7 @@ mod tests {
             .collect();
         let t = slice_tracker(in_milestone(many, 3));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         let text = events[0].text.as_deref().unwrap();
         assert!(text.chars().count() <= 100, "{text}");
         assert!(text.starts_with("owner/repo#1000, "), "{text}");
@@ -1490,7 +1489,7 @@ mod tests {
         );
         let got = start(&mut db, &layout, &t, false).unwrap();
         assert_eq!(got, None);
-        assert_eq!(board::field(db.conn_mut(), "r", "kind").unwrap(), None);
+        assert_eq!(board::field(&db, "r", "kind").unwrap(), None);
         assert!(!t.calls().iter().any(|c| c == "view 70"));
     }
 
@@ -1513,7 +1512,7 @@ mod tests {
         let got = start(&mut db, &layout, &t, false).unwrap();
         assert_eq!(placed(got), Some(("epic", "70".to_owned(), None)));
         assert_eq!(
-            board::field(db.conn_mut(), "r", "epic").unwrap().as_deref(),
+            board::field(&db, "r", "epic").unwrap().as_deref(),
             Some("70")
         );
         let dir = layout.run_dir("r");
@@ -1541,7 +1540,7 @@ mod tests {
         assert_eq!(got, None);
         assert!(!t.calls().iter().any(|c| c.starts_with("links")));
         assert_eq!(
-            board::field(db.conn_mut(), "r", "kind").unwrap().as_deref(),
+            board::field(&db, "r", "kind").unwrap().as_deref(),
             Some("request")
         );
     }
@@ -1575,7 +1574,7 @@ mod tests {
         )
         .unwrap();
         let fields = [("arch".to_owned(), "2026-01-01".to_owned())];
-        board::create(db.conn_mut(), "r", State::Open, &fields, "2026-01-02T03:04").unwrap();
+        board::create(&mut db, "r", State::Open, &fields, "2026-01-02T03:04").unwrap();
         let t = FakeTracker::default();
         let hosts = Hosts {
             code: Box::new(FakeHost::default()),
@@ -1613,8 +1612,8 @@ mod tests {
             "{got:?}"
         );
         assert_eq!(filed(&t), 1, "the issue comes first");
-        assert!(board::stages(db.conn_mut(), "r").unwrap().is_empty());
-        assert_eq!(board::field(db.conn_mut(), "r", "branch").unwrap(), None);
+        assert!(board::stages(&db, "r").unwrap().is_empty());
+        assert_eq!(board::field(&db, "r", "branch").unwrap(), None);
 
         let got = gate2(
             &mut db,
@@ -1627,9 +1626,7 @@ mod tests {
         assert_eq!(got.stages, Some(2));
         assert!(layout.worktree("r").is_dir());
         assert_eq!(
-            board::field(db.conn_mut(), "r", "branch")
-                .unwrap()
-                .as_deref(),
+            board::field(&db, "r", "branch").unwrap().as_deref(),
             Some("feat/r")
         );
     }
@@ -1640,14 +1637,14 @@ mod tests {
         let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
         let config = Config::default();
         gate2(&mut db, &layout, &config, &hosts, Gate2::default()).unwrap();
-        board::set(db.conn_mut(), "r.s1", "title", "Kept").unwrap();
+        board::set(&mut db, "r.s1", "title", "Kept").unwrap();
         let more = format!("{PLAN}| s2 | Add jitter | b.rs | s1 |\n");
         std::fs::write(layout.run_dir("r").join("plan.md"), more).unwrap();
         let got = gate2(&mut db, &layout, &config, &hosts, Gate2::default()).unwrap();
         assert!(got.recorded);
         assert_eq!(got.stages, Some(3));
         assert_eq!(filed(&t), 1);
-        let mut title = |id| board::field(db.conn_mut(), id, "title").unwrap();
+        let title = |id| board::field(&db, id, "title").unwrap();
         assert_eq!(title("r.s1").as_deref(), Some("Kept"));
         assert_eq!(title("r.s2").as_deref(), Some("Add jitter"));
     }
@@ -1670,7 +1667,7 @@ mod tests {
                 "{got:?}"
             );
             assert!(t.calls().is_empty());
-            assert!(board::stages(db.conn_mut(), "r").unwrap().is_empty());
+            assert!(board::stages(&db, "r").unwrap().is_empty());
             assert!(!layout.worktree("r").exists());
         }
         let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
@@ -1700,13 +1697,7 @@ mod tests {
             "{got:?}"
         );
         assert!(t.calls().is_empty());
-        board::record(
-            db.conn_mut(),
-            "r",
-            &Entry::Replan { from: 1 },
-            "2026-01-02T03:04",
-        )
-        .unwrap();
+        board::record(&mut db, "r", &Entry::Replan { from: 1 }, "2026-01-02T03:04").unwrap();
         let got = replan_approve(&mut db, &layout, "r", &[], "2026-01-02T03:04");
         assert!(
             matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
@@ -1719,7 +1710,7 @@ mod tests {
     #[test]
     fn ut_gate2_refused_move_writes_nothing() {
         let (_d, mut db, layout, _t, hosts) = gate2_setup(PLAN);
-        board::create(db.conn_mut(), "q", State::Done, &[], "t").unwrap();
+        board::create(&mut db, "q", State::Done, &[], "t").unwrap();
         std::fs::rename(layout.run_dir("r"), layout.run_dir("q")).unwrap();
         let now = "2026-01-02T03:04";
         let got = approve_gate2(
@@ -1738,9 +1729,9 @@ mod tests {
             "{got:?}"
         );
         for key in ["branch", "gate2"] {
-            assert_eq!(board::field(db.conn_mut(), "q", key).unwrap(), None);
+            assert_eq!(board::field(&db, "q", key).unwrap(), None);
         }
-        assert!(board::stages(db.conn_mut(), "q").unwrap().is_empty());
+        assert!(board::stages(&db, "q").unwrap().is_empty());
     }
 
     #[test]

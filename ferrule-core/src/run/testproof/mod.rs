@@ -746,7 +746,7 @@ mod tests {
 
     fn log(db: &mut Board, card: &str, event: &str, args: &[&str]) {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-        db.write(|w| w.log(card, event, &args, NOW)).unwrap();
+        crate::card::board::testing::log(db, card, event, &args, NOW).unwrap();
     }
 
     fn checked(

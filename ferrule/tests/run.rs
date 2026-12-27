@@ -2645,3 +2645,115 @@ fn it_board_dump_lists_archived_runs_on_request() {
     let only = dump(&["--run", "demo", "--archived"]);
     assert_eq!(slugs(&only), ["demo"]);
 }
+
+/// S7 — a run whose card already holds the lines an earlier ferrule logged
+/// reads the same: status, reconcile, the next step, the card, the PR body
+/// and, once archived, its metrics line.
+#[test]
+fn it_a_run_logged_before_goes_on() {
+    use std::fmt::Write as _;
+
+    let s = Scratch::new(2);
+    let bare = s.root.parent().unwrap().join("origin.git");
+    git(&s.root, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(
+        &s.root,
+        &["remote", "add", "origin", bare.to_str().unwrap()],
+    );
+    git(&s.root, &["push", "-q", "origin", "main"]);
+    git(&s.wt, &["push", "-q", "-u", "origin", "feat/ss"]);
+    let head = git(&s.wt, &["rev-parse", "--short", "HEAD"]);
+    s.artifact("issue.md", "# Retry\n\n## Goal\nReconnect.\n");
+    seed_log(&s.root, NOW, "ss.s0", &[&format!("commit={head}")]);
+    for line in [
+        "review=approved scope=s1",
+        "review=3-open",
+        "review=3-resolved",
+        "replan=approved",
+        "gauntlet=pass cov=? sha=aaa1111",
+        "pushed=aaa1111",
+        "rebase=bbb2222",
+        "posted=follow-up issue=77 k=1",
+    ] {
+        let words: Vec<&str> = line.split(' ').collect();
+        seed_log(&s.root, NOW, "ss", &words);
+    }
+    let shown = |args: &[&str]| s.run(args).text().replace(&head, "<head>");
+    let mut got = String::new();
+    for args in [
+        &["run", "status", "ss"][..],
+        &["run", "reconcile", "ss", "--local"],
+        &["gate", "next", "ss", "gate3", "status=clean", "minors=0"],
+        &["board", "show", "ss"],
+        &["pr", "body", "ss", "draft"],
+    ] {
+        let _ = writeln!(got, "$ {}\n{}", args.join(" "), shown(args));
+    }
+    seed_set(&s.root, "ss", &["pr=5"]);
+    seed_log(&s.root, NOW, "ss", &["ci=0"]);
+    for args in [&["run", "cleanup", "ss"][..], &["run", "metrics"]] {
+        let _ = writeln!(got, "$ {}\n{}", args.join(" "), shown(args));
+    }
+    assert_eq!(got, EXPECTED_LOGGED_BEFORE);
+}
+
+const EXPECTED_LOGGED_BEFORE: &str = r"$ run status ss
+run=ss state=inprogress branch=feat/ss issue=- pr=- pr-state=- gates=gate1,arch,gate2
+stage=s0 state=done commit=<head> title=Stage 0
+stage=s1 state=open commit=- title=Stage 1
+stage=s2 state=open commit=- title=Stage 2
+worktree=.ferrule/worktrees/ss head=<head> ahead=0 uncommitted=0
+gauntlet=-
+ci=-
+last=ss 2026-10-05T09:00 posted=follow-up issue=77 k=1
+exit=0
+$ run reconcile ss --local
+reconcile=clean next=s1
+exit=0
+$ gate next ss gate3 status=clean minors=0
+logged: review=clean
+next=stage-stop
+run: ferrule stage stop ss s1 --threads <n>
+do: run the stage stop decision with the PR thread count
+guide: ferrule guide show stage-review --slug ss
+exit=0
+$ board show ss
+---
+id: ss
+state: inprogress
+branch: feat/ss
+gate1: 2026-10-01
+arch: 2026-10-02
+gate2: 2026-10-03
+---
+2026-10-05T09:00 review=approved scope=s1
+2026-10-05T09:00 review=3-open
+2026-10-05T09:00 review=3-resolved
+2026-10-05T09:00 replan=approved
+2026-10-05T09:00 gauntlet=pass cov=? sha=aaa1111
+2026-10-05T09:00 pushed=aaa1111
+2026-10-05T09:00 rebase=bbb2222
+2026-10-05T09:00 posted=follow-up issue=77 k=1
+2026-10-05T09:00 review=clean
+exit=0
+$ pr body ss draft
+# Retry
+
+Draft · no spec change
+
+## Why
+Reconnect.
+
+## Stages
+
+## Review here
+- nothing on the branch yet — inline comments are answered once a stage lands
+- later stages land per their tier
+exit=0
+$ run cleanup ss
+cleanup=done archive=1
+exit=0
+$ run metrics
+ss start=2026-10-05T09:00 end=2026-10-05T09:00 first-red=- stages=3 stops=0 question=0 approval=0 stage=0 blocked=0 replans=0 overturned=0 reads=0 comprehension=0/0/0/0 zoom-out=0/0/0/0 kind=plain reviews=plan:0,stage:0,batch:0,branch:4 time=brief:-,arch:-,plan:-,stages:0,branch:0,pr:0 ci=0
+exit=0
+";

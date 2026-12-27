@@ -1156,6 +1156,7 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
     /// A missing card is refused before a missing `--stage` or `--from`.
     #[test]
@@ -1174,7 +1175,7 @@ mod tests {
         for request in &requests {
             assert!(matches!(go(&mut db, request), Err(Error::Card)));
         }
-        board::create(db.conn_mut(), "r", State::Open, &[], "t").unwrap();
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
         for request in &requests {
             assert!(matches!(go(&mut db, request), Err(Error::Usage)));
         }
@@ -1240,10 +1241,10 @@ mod tests {
     #[test]
     fn ut_replan_unseen_reads_the_stop_by_key() {
         let mut db = Board::memory().unwrap();
-        board::create(db.conn_mut(), "r", State::Open, &[], "t").unwrap();
-        board::insert_body(db.conn_mut(), "r", "t", "replan=pre-authorized");
-        board::insert_body(db.conn_mut(), "r", "t", "stop gate=gate4 kind=approval");
-        board::insert_body(db.conn_mut(), "r", "t", "note replan=pre-authorized");
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
+        board::insert_body(&mut db, "r", "t", "replan=pre-authorized");
+        board::insert_body(&mut db, "r", "t", "stop gate=gate4 kind=approval");
+        board::insert_body(&mut db, "r", "t", "note replan=pre-authorized");
         let layout = Layout::new(PathBuf::from("."));
         let run = Run {
             db: &mut db,
@@ -1253,7 +1254,7 @@ mod tests {
             metadata: Metadata::Prose,
         };
         assert!(!run.replan_unseen().unwrap());
-        board::insert_body(run.db.conn_mut(), "r", "t", "replan=pre-authorized");
+        board::insert_body(run.db, "r", "t", "replan=pre-authorized");
         assert!(run.replan_unseen().unwrap());
     }
 
@@ -1266,7 +1267,7 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        board::create(db.conn_mut(), "r", State::Open, &fields, "t").unwrap();
+        board::create(&mut db, "r", State::Open, &fields, "t").unwrap();
         render(
             &mut db,
             &layout,
@@ -1356,7 +1357,7 @@ mod tests {
     fn ut_rejected_line_is_no_missing_card() {
         let mut db = Board::memory().unwrap();
         let layout = Layout::new(PathBuf::from("."));
-        board::create(db.conn_mut(), "r", State::Open, &[], "t").unwrap();
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
         let late = "2026-10-05T09:00".repeat(12);
         let request = Request::Blocked {
             stage: Some(1),

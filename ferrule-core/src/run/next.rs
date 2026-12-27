@@ -898,6 +898,7 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
 mod tests {
     use super::*;
     use crate::card::board::State;
+    use crate::card::board::testing as board;
 
     #[test]
     fn ut_status_tokens_from_one_or_many_words() {
@@ -951,8 +952,8 @@ mod tests {
     fn ut_old_review_values_count_as_before() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Board::memory().unwrap();
-        board::create(db.conn_mut(), "ns", State::InProgress, &[], "t").unwrap();
-        board::insert_body(db.conn_mut(), "ns", "t", "review=03-open scope=branch");
+        board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+        board::insert_body(&mut db, "ns", "t", "review=03-open scope=branch");
         let layout = Layout {
             root: dir.path().to_owned(),
         };
@@ -964,11 +965,11 @@ mod tests {
             now: "2026-10-05T09:00",
             out: Vec::new(),
         };
-        let window = board::events(c.db.conn_mut(), "ns", &[]).unwrap();
+        let window = board::events(c.db, "ns", &[]).unwrap();
         branch_resolved(&mut c, &window, 0).unwrap();
         assert!(c.out.contains(&"logged: review=03-resolved".to_owned()));
-        board::insert_body(c.db.conn_mut(), "ns", "t", "review=03-resolved");
-        let window = board::events(c.db.conn_mut(), "ns", &[]).unwrap();
+        board::insert_body(c.db, "ns", "t", "review=03-resolved");
+        let window = board::events(c.db, "ns", &[]).unwrap();
         c.out.clear();
         branch_resolved(&mut c, &window, 0).unwrap();
         assert!(c.out.contains(&"logged: review=clean".to_owned()));
@@ -985,8 +986,8 @@ mod tests {
         ] {
             let dir = tempfile::tempdir().unwrap();
             let mut db = Board::memory().unwrap();
-            board::create(db.conn_mut(), "ns", State::InProgress, &[], "t").unwrap();
-            board::insert_body(db.conn_mut(), "ns", "t", stored);
+            board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+            board::insert_body(&mut db, "ns", "t", stored);
             let layout = Layout {
                 root: dir.path().to_owned(),
             };
@@ -1021,7 +1022,7 @@ mod tests {
             ("kind".to_owned(), String::new()),
         ];
         let now = "2026-10-05T09:00";
-        board::create(db.conn_mut(), "ns", State::InProgress, &fields, now).unwrap();
+        board::create(&mut db, "ns", State::InProgress, &fields, now).unwrap();
         let mut go = |at, line: &str| {
             let status = Status::parse(&[line.to_owned()]);
             next(&mut db, &layout, "ns", at, &status, now).unwrap()
@@ -1041,14 +1042,7 @@ mod tests {
     fn ut_a_log_line_the_vocabulary_rejects_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Board::memory().unwrap();
-        board::create(
-            db.conn_mut(),
-            "ns",
-            State::InProgress,
-            &[],
-            "2026-10-05T09:00",
-        )
-        .unwrap();
+        board::create(&mut db, "ns", State::InProgress, &[], "2026-10-05T09:00").unwrap();
         let layout = Layout {
             root: dir.path().to_owned(),
         };

@@ -1101,23 +1101,27 @@ mod tests {
     /// A stage card with the own tier writes no tier word in its line.
     #[test]
     fn ut_body_stage_line_leaves_out_the_own_tier() {
-        let store = crate::store::Store::memory().unwrap();
+        let mut store = crate::store::Board::memory().unwrap();
         let card = board::NewCard {
             id: "demo.s1".into(),
             state: State::InReview,
             fields: vec![("tier".into(), "own".into())],
             log: Vec::new(),
         };
-        board::insert_all(&store.conn, &[card], "2026-10-05T09:00").unwrap();
-        let r = Reader::new(&store.conn);
-        let layout = Layout::new(PathBuf::new());
-        let c = Ctx {
-            r: &r,
-            run: r.run(&layout, "demo"),
-            slug: "demo",
-        };
+        crate::card::board::testing::create_all(&mut store, &[card], "2026-10-05T09:00").unwrap();
         let mut out = String::new();
-        stages(&c, "| s1 | Read |\n", &mut out).unwrap();
+        store
+            .read(|r| {
+                let layout = Layout::new(PathBuf::new());
+                let c = Ctx {
+                    r,
+                    run: r.run(&layout, "demo"),
+                    slug: "demo",
+                };
+                stages(&c, "| s1 | Read |\n", &mut out).unwrap();
+                Ok::<_, rusqlite::Error>(())
+            })
+            .unwrap();
         assert_eq!(out, "## Stages\n- [ ] Read — in review <!-- s1 -->\n\n");
     }
 

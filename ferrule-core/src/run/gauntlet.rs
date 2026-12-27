@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 
 use crate::config::{Config, Coverage, Level, Step};
 use crate::git;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::run::testproof::{TestCommand, TestCommands};
-use crate::store::Board;
+use crate::store::{Board, Reader, Writer};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -638,7 +638,7 @@ pub fn run(
         unreviewed: derived.unreviewed,
         test: &config.test,
     };
-    let outcome = run_in(db.conn(), slug, &wt, &log, steps, force, now)?;
+    let outcome = run_in(db, slug, &wt, &log, steps, force, now)?;
     if derived.level == Level::Full {
         match &outcome {
             Outcome::Pass {
@@ -669,9 +669,37 @@ pub fn run(
     Ok(outcome)
 }
 
+/// The coverage of the pass `run` cached under `key`.
+fn cached(r: &Reader<'_>, run: &str, key: &str) -> rusqlite::Result<Option<String>> {
+    r.conn()
+        .query_row(
+            "SELECT cov FROM gauntlet_cache WHERE run = ?1 AND tree = ?2",
+            params![run, key],
+            |r| r.get(0),
+        )
+        .optional()
+}
+
+/// Drops the pass `run` has cached.
+fn clear(w: &Writer<'_>, run: &str) -> rusqlite::Result<()> {
+    w.conn()
+        .execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+    Ok(())
+}
+
+/// Caches a pass of `run` under `key`, replacing its earlier one.
+fn store(w: &Writer<'_>, run: &str, key: &str, cov: &str, now: &str) -> rusqlite::Result<()> {
+    w.conn().execute(
+        "INSERT INTO gauntlet_cache (run, tree, cov, at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (run) DO UPDATE SET tree = excluded.tree, cov = excluded.cov, at = excluded.at",
+        params![run, key, cov, now],
+    )?;
+    Ok(())
+}
+
 /// [`run`] without the card log.
 fn run_in(
-    conn: &Connection,
+    db: &mut Board,
     run: &str,
     wt: &Path,
     log: &Path,
@@ -705,13 +733,7 @@ fn run_in(
     keyed.extend(calls.iter().map(|c| c.step.clone()));
     let key = tree.as_deref().map(|t| cache_key(t, &keyed));
     if let (Some(key), false, false) = (&key, force, dirty) {
-        let cached: Option<String> = conn
-            .query_row(
-                "SELECT cov FROM gauntlet_cache WHERE run = ?1 AND tree = ?2",
-                params![run, key],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let cached = db.read(|r| cached(r, run, key))?;
         if let Some(cov) = cached {
             return Ok(Outcome::Pass {
                 cov,
@@ -732,7 +754,7 @@ fn run_in(
         match run_step(wt, step, log)? {
             StepResult::Ok => {}
             r => {
-                conn.execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+                db.write(|w| clear(w, run))?;
                 return Ok(Outcome::Fail {
                     step: step.name.clone(),
                     sha,
@@ -750,7 +772,7 @@ fn run_in(
     }
     for call in &calls {
         if let Some(failed) = call.run(wt, log)? {
-            conn.execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+            db.write(|w| clear(w, run))?;
             return Ok(Outcome::Fail {
                 step: failed
                     .names
@@ -766,11 +788,7 @@ fn run_in(
     }
     let cov = cov.unwrap_or_else(|| "?".to_owned());
     if let (Some(key), false) = (key, dirty) {
-        conn.execute(
-            "INSERT INTO gauntlet_cache (run, tree, cov, at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (run) DO UPDATE SET tree = excluded.tree, cov = excluded.cov, at = excluded.at",
-            params![run, key, cov, now],
-        )?;
+        db.write(|w| store(w, run, &key, &cov, now))?;
     }
     Ok(Outcome::Pass {
         cov,
@@ -1101,7 +1119,7 @@ mod tests {
             w.create("demo.s1", State::Open, &tier, NOW)
         })
         .unwrap();
-        db.write(|w| w.log("demo.s0", &format!("commit={landed}"), &[], NOW))
+        crate::card::board::testing::log(&mut db, "demo.s0", &format!("commit={landed}"), &[], NOW)
             .unwrap();
         let got = |scope| derive(&db, wt, "demo", scope, "main").unwrap();
         let want = |level, base: bool, stage_tests, unreviewed| Derived {
@@ -1170,14 +1188,13 @@ mod tests {
             w.create("demo.s4", State::Open, &f("tier", "batched"), NOW)
         })
         .unwrap();
-        db.write(|w| {
-            w.log(
-                "demo.s4",
-                "tier=own",
-                &["promoted=spec-change".to_owned()],
-                NOW,
-            )
-        })
+        crate::card::board::testing::log(
+            &mut db,
+            "demo.s4",
+            "tier=own",
+            &["promoted=spec-change".to_owned()],
+            NOW,
+        )
         .unwrap();
         let got: Vec<bool> = (1..=4)
             .map(|n| unreviewed(&db, "demo", n).unwrap())
@@ -1302,5 +1319,63 @@ mod tests {
                 .success()
         });
         assert!(!alive, "grandchild {pid} survived the timeout");
+    }
+
+    /// Pins that no write transaction is open while a step runs: another
+    /// connection writes the board meanwhile.
+    #[test]
+    fn ut_a_running_step_leaves_the_board_writable() {
+        use crate::store::{Build, Site};
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path().to_owned();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+        ] {
+            crate::git::run(&wt, args).unwrap();
+        }
+        let site = Site::new(wt.clone(), wt.clone(), Build::Release);
+        let mut db = Board::create(&site).unwrap();
+        let script = "touch started; i=0; while [ ! -f go ] && [ $i -lt 100 ]; \
+                      do sleep 0.1; i=$((i+1)); done";
+        let step = Step {
+            name: "wait".into(),
+            cmd: vec!["sh".into(), "-c".into(), script.into()],
+            timeout: Duration::from_secs(30),
+            coverage: None,
+            at: vec![Level::Full],
+        };
+        let other = std::thread::spawn({
+            let wt = wt.clone();
+            move || {
+                for _ in 0..100 {
+                    if wt.join("started").exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let wrote = Board::create(&site)
+                    .unwrap()
+                    .write(|w| w.create("demo", State::Open, &[], NOW));
+                std::fs::write(wt.join("go"), "").unwrap();
+                wrote
+            }
+        });
+        let steps = Steps {
+            all: std::slice::from_ref(&step),
+            level: Level::Full,
+            stage_tests: false,
+            base: None,
+            stack: None,
+            unreviewed: false,
+            test: &Config::default().test,
+        };
+        let log = wt.join("gauntlet.log");
+        let got = run_in(&mut db, "demo", &wt, &log, steps, false, NOW).unwrap();
+        other.join().unwrap().unwrap();
+        assert!(matches!(got, Outcome::Pass { .. }), "{got:?}");
     }
 }

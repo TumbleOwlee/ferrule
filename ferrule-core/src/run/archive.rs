@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{OptionalExtension, params};
 
 use crate::card::board::{self, Event};
 use crate::card::typed::Typed;
@@ -221,15 +221,14 @@ pub fn metrics(w: &Writer<'_>, slug: &str, now: &str) -> Result<String, Error> {
 /// The run's metrics line as [`metrics`] records it; with `check` exempt the
 /// CI value is `-` and no CI result is needed.
 pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<String, Error> {
-    let conn = w.conn();
-    if board::state(conn, slug)?.is_none() {
+    if w.state(slug)?.is_none() {
         return Err(Error::Card);
     }
-    let parent = board::events(conn, slug, &[])?;
-    let stages = board::stages(conn, slug)?;
+    let parent = w.events(slug, &[])?;
+    let stages = w.stages(slug)?;
     let mut stage_events = Vec::new();
     for (_, id, _) in &stages {
-        stage_events.extend(board::events(conn, id, &[])?);
+        stage_events.extend(w.events(id, &[])?);
     }
     let start = parent
         .iter()
@@ -245,8 +244,8 @@ pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<S
         .map(|e| e.at.as_str())
         .min()
         .unwrap_or("-");
-    let epic = board::field(conn, slug, "kind")?.as_deref() == Some("epic");
-    let kind = board::field(conn, slug, "kind")?.unwrap_or_else(|| "plain".to_owned());
+    let epic = w.field(slug, "kind")?.as_deref() == Some("epic");
+    let kind = w.field(slug, "kind")?.unwrap_or_else(|| "plain".to_owned());
     let ci = if epic || check == CiCheck::Exempt {
         "-".to_owned()
     } else {
@@ -295,7 +294,7 @@ pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<S
         stops(&parent, "blocked"),
         count(&parent, |t| matches!(t, Typed::Replan { from: Some(_) })),
     );
-    conn.execute(
+    w.conn().execute(
         "INSERT INTO metrics (run, start, line) VALUES (?1, ?2, ?3)
          ON CONFLICT (run, start) DO UPDATE SET line = excluded.line",
         params![slug, start, metrics_line],
@@ -477,35 +476,41 @@ pub(crate) fn issue_ref(r: &Reader<'_>, slug: &str) -> rusqlite::Result<Option<I
     Ok(None)
 }
 
+/// What the board alone says of the run's CI result; `None` when the state
+/// of its issue decides.
+fn settled(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Option<CiCheck>, Error> {
+    if matches!(
+        r.run(layout, slug).kind()?,
+        RunKind::Epic | RunKind::Request
+    ) {
+        return Ok(Some(CiCheck::Exempt));
+    }
+    if r.field(slug, "pr")?.is_some_and(|p| !p.is_empty()) {
+        return Ok(Some(CiCheck::Required));
+    }
+    let waived = r
+        .events(slug, &[])?
+        .iter()
+        .any(|e| e.typed() == Typed::IssueWaived);
+    Ok(waived.then_some(CiCheck::Exempt))
+}
+
 /// Whether the run's CI result is needed: not for an epic, a request run, a
 /// run without a PR and without an open issue, or one whose issue the user
 /// waived. Refuses a run without a PR whose issue is open or unreadable.
 fn ci_check(
-    r: &Reader<'_>,
+    db: &Board,
     layout: &Layout,
     slug: &str,
     issue: Option<&ItemRef>,
     tracker: &dyn IssueTracker,
 ) -> Result<CiCheck, Error> {
-    if matches!(
-        r.run(layout, slug).kind()?,
-        RunKind::Epic | RunKind::Request
-    ) {
-        return Ok(CiCheck::Exempt);
-    }
-    if r.field(slug, "pr")?.is_some_and(|p| !p.is_empty()) {
-        return Ok(CiCheck::Required);
+    if let Some(check) = db.read(|r| settled(r, layout, slug))? {
+        return Ok(check);
     }
     let Some(issue) = issue else {
         return Ok(CiCheck::Exempt);
     };
-    let waived = r
-        .events(slug, &[])?
-        .iter()
-        .any(|e| e.typed() == Typed::IssueWaived);
-    if waived {
-        return Ok(CiCheck::Exempt);
-    }
     match tracker.view(issue) {
         Ok(i) if i.open => Err(Error::Refused(CleanupRefusal::IssueOpen(issue.clone()))),
         Ok(_) => Ok(CiCheck::Exempt),
@@ -525,30 +530,37 @@ pub(crate) struct Pending {
     pub(crate) abandoned: bool,
 }
 
-pub(crate) fn pending(conn: &Connection, slug: &str) -> rusqlite::Result<Option<Pending>> {
-    conn.query_row(
-        "SELECT id, pending_worktree, pending_branch, pending_run_dir, abandoned FROM archives
+pub(crate) fn pending(r: &Reader<'_>, slug: &str) -> rusqlite::Result<Option<Pending>> {
+    r.conn()
+        .query_row(
+            "SELECT id, pending_worktree, pending_branch, pending_run_dir, abandoned FROM archives
          WHERE run = ?1 AND (pending_worktree IS NOT NULL OR pending_branch IS NOT NULL
                              OR pending_run_dir <> 0)
          ORDER BY id DESC LIMIT 1",
-        [slug],
-        |r| {
-            Ok(Pending {
-                id: r.get(0)?,
-                worktree: r.get(1)?,
-                branch: r.get(2)?,
-                run_dir: r.get::<_, i64>(3)? != 0,
-                abandoned: r.get::<_, i64>(4)? != 0,
-            })
-        },
-    )
-    .optional()
+            [slug],
+            |r| {
+                Ok(Pending {
+                    id: r.get(0)?,
+                    worktree: r.get(1)?,
+                    branch: r.get(2)?,
+                    run_dir: r.get::<_, i64>(3)? != 0,
+                    abandoned: r.get::<_, i64>(4)? != 0,
+                })
+            },
+        )
+        .optional()
+}
+
+/// Runs `sql`, which clears one pending mark of archive `id`.
+fn clear(w: &Writer<'_>, sql: &str, id: i64) -> rusqlite::Result<()> {
+    w.conn().execute(sql, [id])?;
+    Ok(())
 }
 
 /// Removes the worktree, deletes the branch and removes the run directory,
 /// each only when it is still there, and clears the archive's pending mark
 /// of every step done, so that a rerun finishes the rest.
-fn finish(conn: &Connection, layout: &Layout, slug: &str, todo: &Pending) -> Result<(), Error> {
+fn finish(db: &mut Board, layout: &Layout, slug: &str, todo: &Pending) -> Result<(), Error> {
     if let Some(wt) = &todo.worktree {
         let wt = Path::new(wt);
         if wt.is_dir() {
@@ -560,10 +572,13 @@ fn finish(conn: &Connection, layout: &Layout, slug: &str, todo: &Pending) -> Res
             git::run(&layout.root, &remove)
                 .map_err(|e| Error::Refused(CleanupRefusal::WorktreeRemoveFailed(e)))?;
         }
-        conn.execute(
-            "UPDATE archives SET pending_worktree = NULL WHERE id = ?1",
-            [todo.id],
-        )?;
+        db.write(|w| {
+            clear(
+                w,
+                "UPDATE archives SET pending_worktree = NULL WHERE id = ?1",
+                todo.id,
+            )
+        })?;
     }
     if let Some(branch) = &todo.branch {
         let _ = git::ok(&layout.root, &["worktree", "prune"]);
@@ -580,20 +595,26 @@ fn finish(conn: &Connection, layout: &Layout, slug: &str, todo: &Pending) -> Res
             git::run(&layout.root, &["branch", "-D", branch])
                 .map_err(|e| Error::Refused(CleanupRefusal::BranchDeleteFailed(e)))?;
         }
-        conn.execute(
-            "UPDATE archives SET pending_branch = NULL WHERE id = ?1",
-            [todo.id],
-        )?;
+        db.write(|w| {
+            clear(
+                w,
+                "UPDATE archives SET pending_branch = NULL WHERE id = ?1",
+                todo.id,
+            )
+        })?;
     }
     if todo.run_dir {
         let run_dir = layout.run_dir(slug);
         if run_dir.is_dir() {
             std::fs::remove_dir_all(&run_dir)?;
         }
-        conn.execute(
-            "UPDATE archives SET pending_run_dir = 0 WHERE id = ?1",
-            [todo.id],
-        )?;
+        db.write(|w| {
+            clear(
+                w,
+                "UPDATE archives SET pending_run_dir = 0 WHERE id = ?1",
+                todo.id,
+            )
+        })?;
     }
     Ok(())
 }
@@ -614,26 +635,24 @@ pub fn cleanup(
     now: &str,
     tracker: &dyn IssueTracker,
 ) -> Result<Cleaned, Error> {
-    let conn = db.conn_mut();
-    if let Some(id) = resume(conn, layout, slug)? {
+    if let Some(id) = resume(db, layout, slug)? {
         return Ok(Cleaned {
             archive: Some(id),
             resumed: true,
             issue: None,
         });
     }
-    let wt = super::worktree(conn, layout, slug, slug)?;
+    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
     let branch = if wt.is_dir() {
         Some(worktree_clean(&wt).map_err(Error::Refused)?)
     } else {
         None
     };
-    let r = Reader::new(conn);
-    let issue = issue_ref(&r, slug)?;
-    let check = ci_check(&r, layout, slug, issue.as_ref(), tracker)?;
+    let issue = db.read(|r| issue_ref(r, slug))?;
+    let check = ci_check(db, layout, slug, issue.as_ref(), tracker)?;
     let worktree = branch.as_ref().map(|_| wt.to_string_lossy().into_owned());
     let archive = seal(
-        conn,
+        db,
         layout,
         slug,
         now,
@@ -653,21 +672,18 @@ pub fn cleanup(
 }
 
 /// Finishes the latest archive's pending steps; its id when one was pending.
-pub(crate) fn resume(
-    conn: &mut Connection,
-    layout: &Layout,
-    slug: &str,
-) -> Result<Option<i64>, Error> {
-    let Some(todo) = pending(conn, slug)? else {
+pub(crate) fn resume(db: &mut Board, layout: &Layout, slug: &str) -> Result<Option<i64>, Error> {
+    let Some(todo) = db.read(|r| pending(r, slug))? else {
         return Ok(None);
     };
-    finish(conn, layout, slug, &todo)?;
+    finish(db, layout, slug, &todo)?;
     Ok(Some(todo.id))
 }
 
 /// The latest archive of `slug` when it is abandoned.
-pub(crate) fn last_abandoned(conn: &Connection, slug: &str) -> rusqlite::Result<Option<i64>> {
-    let row: Option<(i64, i64)> = conn
+pub(crate) fn last_abandoned(r: &Reader<'_>, slug: &str) -> rusqlite::Result<Option<i64>> {
+    let row: Option<(i64, i64)> = r
+        .conn()
         .query_row(
             "SELECT id, abandoned FROM archives WHERE run = ?1 ORDER BY id DESC LIMIT 1",
             [slug],
@@ -679,11 +695,12 @@ pub(crate) fn last_abandoned(conn: &Connection, slug: &str) -> rusqlite::Result<
 
 /// The issue the run referenced, read off archive `id`'s card file.
 pub(crate) fn archived_issue(
-    conn: &Connection,
+    r: &Reader<'_>,
     id: i64,
     slug: &str,
 ) -> Result<Option<ItemRef>, Error> {
-    let data: Option<Vec<u8>> = conn
+    let data: Option<Vec<u8>> = r
+        .conn()
         .query_row(
             "SELECT data FROM archive_files WHERE archive = ?1 AND path = ?2",
             params![id, format!("cards/{slug}.md")],
@@ -719,10 +736,8 @@ pub(crate) struct ArchivedRun {
 }
 
 /// Archives of `run` (every run when `None`), oldest first.
-pub(crate) fn archived_runs(
-    conn: &Connection,
-    run: Option<&str>,
-) -> Result<Vec<ArchivedRun>, Error> {
+pub(crate) fn archived_runs(r: &Reader<'_>, run: Option<&str>) -> Result<Vec<ArchivedRun>, Error> {
+    let conn = r.conn();
     let rows: Vec<(i64, String, String, bool)> = {
         let mut st = conn.prepare(
             "SELECT id, run, archived_at, abandoned FROM archives
@@ -781,7 +796,7 @@ pub(crate) struct Seal {
 /// One transaction: [design-check lines], [abandoned line], metrics, archive row with pending
 /// marks, cards deleted; then `finish`. `None` when nothing was archived.
 pub(crate) fn seal(
-    conn: &mut Connection,
+    db: &mut Board,
     layout: &Layout,
     slug: &str,
     now: &str,
@@ -793,34 +808,6 @@ pub(crate) fn seal(
     } else {
         Vec::new()
     };
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let has_parent = board::state(&tx, slug)?.is_some();
-    if has_parent {
-        for l in &s.checks {
-            Writer::new(&tx)
-                .record(slug, &Entry::DesignCheck(l.clone()), now)
-                .map_err(|e| match e {
-                    board::LogError::Card => Error::Card,
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
-                })?;
-        }
-        if s.abandoned {
-            Writer::new(&tx)
-                .record(slug, &Entry::Abandoned, now)
-                .map_err(|e| match e {
-                    board::LogError::Card => Error::Card,
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
-                })?;
-        }
-        record(&Writer::new(&tx), slug, now, s.check)?;
-    }
-    let mut cards: Vec<String> = Vec::new();
-    if has_parent {
-        cards.push(slug.to_owned());
-    }
-    cards.extend(board::stages(&tx, slug)?.into_iter().map(|(_, id, _)| id));
     let todo = Pending {
         id: 0,
         worktree: s.worktree,
@@ -828,37 +815,65 @@ pub(crate) fn seal(
         run_dir: run_dir.is_dir(),
         abandoned: s.abandoned,
     };
-    if cards.is_empty() && !run_dir.is_dir() {
-        tx.commit()?;
-        finish(conn, layout, slug, &todo)?;
-        return Ok(None);
-    }
-    tx.execute(
-        "INSERT INTO archives (run, archived_at, pending_worktree, pending_branch, pending_run_dir, abandoned)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![slug, now, todo.worktree, todo.branch, todo.run_dir, s.abandoned],
-    )?;
-    let id = tx.last_insert_rowid();
-    let put = |path: String, data: &[u8]| -> Result<(), Error> {
-        tx.execute(
-            "INSERT INTO archive_files (archive, path, data) VALUES (?1, ?2, ?3)",
-            params![id, path, compress(data)?],
+    let id = db.write(|w| -> Result<Option<i64>, Error> {
+        let has_parent = w.state(slug)?.is_some();
+        if has_parent {
+            for l in &s.checks {
+                record_line(w, slug, &Entry::DesignCheck(l.clone()), now)?;
+            }
+            if s.abandoned {
+                record_line(w, slug, &Entry::Abandoned, now)?;
+            }
+            record(w, slug, now, s.check)?;
+        }
+        let mut cards: Vec<String> = Vec::new();
+        if has_parent {
+            cards.push(slug.to_owned());
+        }
+        cards.extend(w.stages(slug)?.into_iter().map(|(_, id, _)| id));
+        if cards.is_empty() && !run_dir.is_dir() {
+            return Ok(None);
+        }
+        w.conn().execute(
+            "INSERT INTO archives (run, archived_at, pending_worktree, pending_branch, pending_run_dir, abandoned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![slug, now, todo.worktree, todo.branch, todo.run_dir, s.abandoned],
         )?;
-        Ok(())
+        let id = w.conn().last_insert_rowid();
+        let put = |path: String, data: &[u8]| -> Result<(), Error> {
+            w.conn().execute(
+                "INSERT INTO archive_files (archive, path, data) VALUES (?1, ?2, ?3)",
+                params![id, path, compress(data)?],
+            )?;
+            Ok(())
+        };
+        for card in &cards {
+            let text = w.show(card)?.unwrap_or_default();
+            put(format!("cards/{card}.md"), text.as_bytes())?;
+        }
+        for (rel, data) in &artifacts {
+            put(format!("artifacts/{rel}"), data)?;
+        }
+        for card in &cards {
+            w.remove(card)?;
+        }
+        Ok(Some(id))
+    })?;
+    let todo = Pending {
+        id: id.unwrap_or(0),
+        ..todo
     };
-    for card in &cards {
-        let text = board::show(&tx, card)?.unwrap_or_default();
-        put(format!("cards/{card}.md"), text.as_bytes())?;
-    }
-    for (rel, data) in &artifacts {
-        put(format!("artifacts/{rel}"), data)?;
-    }
-    for card in &cards {
-        tx.execute("DELETE FROM cards WHERE id = ?1", [card])?;
-    }
-    tx.commit()?;
-    finish(conn, layout, slug, &Pending { id, ..todo })?;
-    Ok(Some(id))
+    finish(db, layout, slug, &todo)?;
+    Ok(id)
+}
+
+/// Appends a line the clean-up writes; a rejected one is an internal error.
+fn record_line(w: &Writer<'_>, slug: &str, entry: &Entry, now: &str) -> Result<(), Error> {
+    w.record(slug, entry, now).map_err(|e| match e {
+        board::LogError::Card => Error::Card,
+        board::LogError::Sql(e) => Error::Sql(e),
+        board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
+    })
 }
 
 /// A run's archives as `(id, archived_at)`, oldest first.
@@ -914,6 +929,7 @@ pub fn export(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
     fn ev(lines: &[&str]) -> Vec<Event> {
         lines.iter().map(|b| Event::parsed(b)).collect()
@@ -938,14 +954,14 @@ mod tests {
 
     #[test]
     fn ut_metrics_count_stops_by_key_not_position() {
-        let mut s = crate::store::Store::memory().unwrap();
-        board::create(&mut s.conn, "r", board::State::Open, &[], "t").unwrap();
+        let mut s = Board::memory().unwrap();
+        board::create(&mut s, "r", board::State::Open, &[], "t").unwrap();
         let at = "2026-10-04T11:50";
-        board::insert_body(&s.conn, "r", at, "stop gate=gate4 kind=approval");
-        board::insert_body(&s.conn, "r", at, "stop kind=question gate=gate2");
-        board::insert_body(&s.conn, "r", at, "note stop kind=blocked");
-        board::log(&mut s.conn, "r", "ci=0", &[], at).unwrap();
-        let line = metrics(&Writer::new(&s.conn), "r", "2026-10-04T12:00").unwrap();
+        board::insert_body(&mut s, "r", at, "stop gate=gate4 kind=approval");
+        board::insert_body(&mut s, "r", at, "stop kind=question gate=gate2");
+        board::insert_body(&mut s, "r", at, "note stop kind=blocked");
+        board::log(&mut s, "r", "ci=0", &[], at).unwrap();
+        let line = s.write(|w| metrics(w, "r", "2026-10-04T12:00")).unwrap();
         assert!(
             line.contains(" stops=2 question=1 approval=1 stage=0 blocked=0 "),
             "{line}"
@@ -960,9 +976,9 @@ mod tests {
             (&[("kind", "")][..], " kind= reviews="),
             (&[], " kind=plain reviews="),
         ] {
-            let s = card(fields, &[]);
+            let mut s = card(fields, &[]);
             let now = "2026-10-04T12:00";
-            let line = record(&Writer::new(&s.conn), "r", now, CiCheck::Exempt).unwrap();
+            let line = s.write(|w| record(w, "r", now, CiCheck::Exempt)).unwrap();
             assert!(line.contains(kind), "{line}");
         }
     }
@@ -984,24 +1000,23 @@ mod tests {
     use crate::remote::ItemRef;
     use crate::remote::fake::FakeTracker;
 
-    fn card(fields: &[(&str, &str)], events: &[&str]) -> crate::store::Store {
-        let mut s = crate::store::Store::memory().unwrap();
+    fn card(fields: &[(&str, &str)], events: &[&str]) -> Board {
+        let mut s = Board::memory().unwrap();
         let f: Vec<(String, String)> = fields
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        board::create(&mut s.conn, "r", board::State::Open, &f, "t").unwrap();
+        board::create(&mut s, "r", board::State::Open, &f, "t").unwrap();
         for e in events {
-            board::insert_body(&s.conn, "r", "2026-10-04T11:50", e);
+            board::insert_body(&mut s, "r", "2026-10-04T11:50", e);
         }
         s
     }
 
-    fn decide(s: &crate::store::Store, t: &FakeTracker) -> Result<CiCheck, Error> {
-        let r = Reader::new(&s.conn);
-        let issue = issue_ref(&r, "r").unwrap();
+    fn decide(s: &Board, t: &FakeTracker) -> Result<CiCheck, Error> {
+        let issue = s.read(|r| issue_ref(r, "r")).unwrap();
         let layout = Layout::new(PathBuf::new());
-        ci_check(&r, &layout, "r", issue.as_ref(), t)
+        ci_check(s, &layout, "r", issue.as_ref(), t)
     }
 
     fn is_exempt(r: &Result<CiCheck, Error>) -> bool {
@@ -1067,25 +1082,16 @@ mod tests {
     /// CI result refuses.
     #[test]
     fn ut_record_exempt_writes_ci_dash() {
-        let s = card(&[], &[]);
-        let line = record(
-            &Writer::new(&s.conn),
-            "r",
-            "2026-10-04T12:00",
-            CiCheck::Exempt,
-        )
-        .unwrap();
+        let mut s = card(&[], &[]);
+        let line = s
+            .write(|w| record(w, "r", "2026-10-04T12:00", CiCheck::Exempt))
+            .unwrap();
         assert!(line.ends_with(" ci=-"), "{line}");
-        let got = record(
-            &Writer::new(&s.conn),
-            "r",
-            "2026-10-04T12:00",
-            CiCheck::Required,
-        );
+        let got = s.write(|w| record(w, "r", "2026-10-04T12:00", CiCheck::Required));
         assert!(matches!(got, Err(Error::Ci(CiRefusal::NoCi))), "{got:?}");
     }
 
-    fn sealed(abandoned: bool, fields: &[(&str, &str)]) -> (crate::store::Store, Option<i64>) {
+    fn sealed(abandoned: bool, fields: &[(&str, &str)]) -> (Board, Option<i64>) {
         let mut s = card(fields, &[]);
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path().to_path_buf());
@@ -1096,7 +1102,7 @@ mod tests {
             abandoned,
             checks: vec![],
         };
-        let id = super::seal(&mut s.conn, &layout, "r", "2026-10-04T12:00", spec).unwrap();
+        let id = super::seal(&mut s, &layout, "r", "2026-10-04T12:00", spec).unwrap();
         (s, id)
     }
 
@@ -1104,10 +1110,10 @@ mod tests {
     /// its stage cards in numeric stage order; a slug filter narrows them.
     #[test]
     fn ut_archived_runs_oldest_first_with_cards_in_stage_order() {
-        let mut s = crate::store::Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path().to_path_buf());
-        let seal_at = |s: &mut crate::store::Store, slug: &str, at: &str, abandoned: bool| {
+        let seal_at = |s: &mut Board, slug: &str, at: &str, abandoned: bool| {
             let spec = Seal {
                 worktree: None,
                 branch: None,
@@ -1115,18 +1121,18 @@ mod tests {
                 abandoned,
                 checks: vec![],
             };
-            super::seal(&mut s.conn, &layout, slug, at, spec).unwrap();
+            super::seal(s, &layout, slug, at, spec).unwrap();
         };
         for id in ["r.s10", "r.s2", "r"] {
-            board::create(&mut s.conn, id, board::State::Open, &[], "t").unwrap();
+            board::create(&mut s, id, board::State::Open, &[], "t").unwrap();
         }
         seal_at(&mut s, "r", "2026-10-04T12:00", true);
-        board::create(&mut s.conn, "q", board::State::Done, &[], "t").unwrap();
+        board::create(&mut s, "q", board::State::Done, &[], "t").unwrap();
         seal_at(&mut s, "q", "2026-10-04T12:05", false);
-        board::create(&mut s.conn, "r", board::State::InReview, &[], "t").unwrap();
+        board::create(&mut s, "r", board::State::InReview, &[], "t").unwrap();
         seal_at(&mut s, "r", "2026-10-04T12:10", false);
 
-        let all = archived_runs(&s.conn, None).unwrap();
+        let all = s.read(|r| archived_runs(r, None)).unwrap();
         let heads: Vec<_> = all
             .iter()
             .map(|a| (a.run.as_str(), a.at.as_str(), a.abandoned))
@@ -1143,14 +1149,18 @@ mod tests {
         assert_eq!(ids, ["r", "r.s2", "r.s10"]);
         let ids: Vec<_> = all[2].cards.iter().map(|(id, _)| id.as_str()).collect();
         assert_eq!(ids, ["r"]);
-        let only = archived_runs(&s.conn, Some("r")).unwrap();
+        let only = s.read(|r| archived_runs(r, Some("r"))).unwrap();
         assert_eq!(only.len(), 2);
-        assert!(archived_runs(&s.conn, Some("none")).unwrap().is_empty());
+        assert!(
+            s.read(|r| archived_runs(r, Some("none")))
+                .unwrap()
+                .is_empty()
+        );
     }
 
-    fn archived_card(s: &crate::store::Store, id: i64) -> String {
+    fn archived_card(s: &mut Board, id: i64) -> String {
         let data: Vec<u8> = s
-            .conn
+            .raw()
             .query_row(
                 "SELECT data FROM archive_files WHERE archive = ?1 AND path = 'cards/r.md'",
                 [id],
@@ -1164,43 +1174,43 @@ mod tests {
     /// marks the archive and records `ci=-`.
     #[test]
     fn ut_seal_abandoned_logs_and_marks_the_archive() {
-        let (s, id) = sealed(true, &[]);
+        let (mut s, id) = sealed(true, &[]);
         let id = id.unwrap();
         let flag: i64 = s
-            .conn
+            .raw()
             .query_row("SELECT abandoned FROM archives WHERE id = ?1", [id], |r| {
                 r.get(0)
             })
             .unwrap();
         assert_eq!(flag, 1);
-        assert!(archived_card(&s, id).contains("abandoned"));
-        let lines = metrics_log(&Reader::new(&s.conn)).unwrap();
+        assert!(archived_card(&mut s, id).contains("abandoned"));
+        let lines = s.read(metrics_log).unwrap();
         assert!(lines[0].ends_with(" ci=-"), "{lines:?}");
-        assert!(board::state(&s.conn, "r").unwrap().is_none());
-        assert_eq!(last_abandoned(&s.conn, "r").unwrap(), Some(id));
+        assert!(board::state(&s, "r").unwrap().is_none());
+        assert_eq!(s.read(|r| last_abandoned(r, "r")).unwrap(), Some(id));
     }
 
     /// Fixture for cleanup: a plain seal is not abandoned.
     #[test]
     fn ut_seal_for_cleanup_is_not_abandoned() {
-        let (s, id) = sealed(false, &[]);
+        let (mut s, id) = sealed(false, &[]);
         let id = id.unwrap();
         let flag: i64 = s
-            .conn
+            .raw()
             .query_row("SELECT abandoned FROM archives WHERE id = ?1", [id], |r| {
                 r.get(0)
             })
             .unwrap();
         assert_eq!(flag, 0);
-        assert!(!archived_card(&s, id).contains("abandoned"));
-        assert_eq!(last_abandoned(&s.conn, "r").unwrap(), None);
+        assert!(!archived_card(&mut s, id).contains("abandoned"));
+        assert_eq!(s.read(|r| last_abandoned(r, "r")).unwrap(), None);
     }
 
     /// Fixture for the abandon rerun: the issue is read off the archived card.
     #[test]
     fn ut_archived_issue_reads_the_archived_card() {
         let (s, id) = sealed(true, &[("issue", "12")]);
-        let got = archived_issue(&s.conn, id.unwrap(), "r").unwrap();
+        let got = s.read(|r| archived_issue(r, id.unwrap(), "r")).unwrap();
         assert_eq!(got, Some(ItemRef::from(12)));
     }
 }

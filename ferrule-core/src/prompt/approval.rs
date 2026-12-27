@@ -99,27 +99,28 @@ mod tests {
 
     #[test]
     fn ut_marker_lists_shown_at_and_path_in_order() {
-        let s = crate::store::Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         for (run, pos, path, at) in [
             ("r", 1, "/b", "2026-10-04T11:50"),
             ("r", 0, "/a", "2026-10-04T11:50"),
             ("x", 0, "/c", "2026-10-04T11:51"),
         ] {
-            s.conn
+            s.raw()
                 .execute(
-                    "INSERT INTO approvals (run, pos, path, rev, shown_at) VALUES (?1, ?2, ?3, NULL, ?4)",
+                    "INSERT INTO approvals (run, pos, path, rev, shown_at) \
+                     VALUES (?1, ?2, ?3, NULL, ?4)",
                     params![run, pos, path, at],
                 )
                 .unwrap();
         }
         assert_eq!(
-            marker(&Reader::new(&s.conn), "r").unwrap(),
+            s.read(|r| marker(r, "r")).unwrap(),
             vec![
                 ("2026-10-04T11:50".to_owned(), PathBuf::from("/a")),
                 ("2026-10-04T11:50".to_owned(), PathBuf::from("/b")),
             ]
         );
-        assert!(marker(&Reader::new(&s.conn), "none").unwrap().is_empty());
+        assert!(s.read(|r| marker(r, "none")).unwrap().is_empty());
     }
 
     #[test]

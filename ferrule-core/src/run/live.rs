@@ -130,14 +130,12 @@ mod tests {
             db.write(|w| w.create(&format!("demo.s{n}"), State::Open, &[], NOW))
                 .unwrap();
         }
-        db.write(|w| w.log("demo.s1", "commit=abc1234", &[], NOW))
-            .unwrap();
+        crate::card::board::testing::log(&mut db, "demo.s1", "commit=abc1234", &[], NOW).unwrap();
         assert_eq!(
             start(&mut db, "demo", NOW).unwrap(),
             Err(LiveRefused::OpenStage { stage: 2 })
         );
-        db.write(|w| w.log("demo.s2", "commit=abc1235", &[], NOW))
-            .unwrap();
+        crate::card::board::testing::log(&mut db, "demo.s2", "commit=abc1235", &[], NOW).unwrap();
         assert_eq!(start(&mut db, "demo", NOW).unwrap(), Ok("o/r".to_owned()));
 
         let mut db = board(None);

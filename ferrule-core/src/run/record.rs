@@ -124,6 +124,7 @@ impl RunRecord<'_> {
 mod tests {
     use super::*;
     use crate::artifacts::Artifact;
+    use crate::card::board::testing as board;
     use crate::store::Board;
 
     fn board_with(fields: &[(&str, &str)]) -> (Board, Layout) {
@@ -132,7 +133,7 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        board::create(db.conn_mut(), "r", State::InProgress, &fields, "t").unwrap();
+        board::create(&mut db, "r", State::InProgress, &fields, "t").unwrap();
         (db, Layout::new(PathBuf::from("/root")))
     }
 
@@ -207,8 +208,8 @@ mod tests {
         ]
         .map(|(k, v)| (k.to_owned(), v.to_owned()));
         db.write(|w| w.set_all("r", &set)).unwrap();
-        board::create(db.conn_mut(), "r.s1", State::Done, &[], "t").unwrap();
-        board::create(db.conn_mut(), "r.s2", State::InReview, &[], "t").unwrap();
+        board::create(&mut db, "r.s1", State::Done, &[], "t").unwrap();
+        board::create(&mut db, "r.s2", State::InReview, &[], "t").unwrap();
         ask(&db, &layout, |r| {
             assert_eq!(r.kind().unwrap(), RunKind::Slice);
             assert_eq!(r.branch().unwrap().as_deref(), Some("feat/r"));

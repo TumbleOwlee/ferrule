@@ -29,7 +29,7 @@ use crate::card::board::LogError;
 use crate::card::entry::Entry;
 use crate::card::vocab::Reject;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::card::board::State;
 use crate::card::typed::Name;
@@ -81,15 +81,6 @@ impl From<LogError> for Error {
             LogError::Reject(r) => Error::Rejected(r),
             LogError::Sql(e) => Error::Sql(e),
         }
-    }
-}
-
-pub use crate::card::board::worktree;
-
-impl Reader<'_> {
-    /// [`worktree`] over this snapshot.
-    pub fn worktree(&self, layout: &Layout, slug: &str, card: &str) -> rusqlite::Result<PathBuf> {
-        worktree(self.conn(), layout, slug, card)
     }
 }
 

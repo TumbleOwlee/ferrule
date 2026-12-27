@@ -79,7 +79,10 @@ pub fn seed_log(root: &Path, at: &str, card: &str, words: &[&str]) {
         .expect("a board");
     let args: Vec<String> = words[1..].iter().map(|w| (*w).to_owned()).collect();
     board
-        .write(|w| w.log(card, words[0], &args, at))
+        .write(|w| {
+            let budget = ferrule_core::card::vocab::READ_BUDGET;
+            w.log_with_budget(card, words[0], &args, at, budget, false)
+        })
         .unwrap_or_else(|e| panic!("{words:?}: {e:?}"));
 }
 
