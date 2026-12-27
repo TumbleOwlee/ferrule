@@ -946,6 +946,21 @@ mod tests {
         );
     }
 
+    /// Pins that the metrics line prints an empty `kind` field as stored,
+    /// and `plain` only when there is no field.
+    #[test]
+    fn ut_metrics_keep_an_empty_kind() {
+        for (fields, kind) in [
+            (&[("kind", "")][..], " kind= reviews="),
+            (&[], " kind=plain reviews="),
+        ] {
+            let s = card(fields, &[]);
+            let now = "2026-10-04T12:00";
+            let line = record(&Writer::new(&s.conn), "r", now, CiCheck::Exempt).unwrap();
+            assert!(line.contains(kind), "{line}");
+        }
+    }
+
     #[test]
     fn ut_stamps() {
         assert!(board::valid_stamp("2026-10-04T11:50"));

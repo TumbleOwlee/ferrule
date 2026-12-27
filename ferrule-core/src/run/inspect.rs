@@ -597,6 +597,26 @@ mod tests {
         assert!(matches!(&e, Error::Refused(r) if r.reason() == "no-worktree"));
     }
 
+    /// Pins that `run status` lists a gate whose field is empty and reports
+    /// an empty field as an empty value.
+    #[test]
+    fn ut_status_keeps_empty_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut s = Store::memory().unwrap();
+        let fields: Vec<(String, String)> =
+            ["gate1", "arch", "no-arch", "gate2", "branch", "issue", "pr"]
+                .iter()
+                .map(|k| ((*k).to_owned(), String::new()))
+                .collect();
+        board::create(&mut s.conn, "r", State::Open, &fields, "t").unwrap();
+        let got = status(Some(&Reader::new(&s.conn)), &layout, "main", "r").unwrap();
+        assert_eq!(got.parent.gates, ["gate1", "arch", "no-arch", "gate2"]);
+        assert_eq!(got.parent.branch.as_deref(), Some(""));
+        assert_eq!(got.parent.issue.as_deref(), Some(""));
+        assert_eq!(got.parent.pr.as_deref(), Some(""));
+    }
+
     #[test]
     fn ut_plan_diff_is_empty_when_unchanged() {
         let dir = tempfile::tempdir().unwrap();

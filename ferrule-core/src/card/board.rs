@@ -1613,6 +1613,18 @@ impl Reader<'_> {
         run_events(self.conn(), run, names)
     }
 
+    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+        stages(self.conn(), run)
+    }
+
+    pub fn last_event(&self, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
+        last_event(self.conn(), id, names)
+    }
+
+    pub fn last_value(&self, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+        last_value(self.conn(), id, name)
+    }
+
     pub fn last_logged(&self, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
         last_logged(self.conn(), id, key)
     }

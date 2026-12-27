@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::params;
 
 use crate::artifacts;
 use crate::config::Thresholds;
 use crate::project::Layout;
-use crate::store::Board;
+use crate::store::{Board, Reader};
 
 /// The run whose artifact `path` is: a direct child of
 /// `.ferrule/runs/<slug>/`.
@@ -42,51 +42,48 @@ pub fn record(
     files: &[PathBuf],
     now: &str,
 ) -> rusqlite::Result<Vec<Option<String>>> {
-    record_in(db.conn_mut(), layout, files, now)
-}
-
-/// [`record`] over a connection core code already holds.
-pub(crate) fn record_in(
-    conn: &mut Connection,
-    layout: &Layout,
-    files: &[PathBuf],
-    now: &str,
-) -> rusqlite::Result<Vec<Option<String>>> {
     let runs: Vec<Option<String>> = files.iter().map(|f| run_of(layout, f)).collect();
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut cleared: Vec<&str> = Vec::new();
-    for (file, run) in files.iter().zip(&runs) {
-        let Some(run) = run else { continue };
-        if !cleared.contains(&run.as_str()) {
-            tx.execute("DELETE FROM approvals WHERE run = ?1", [run])?;
-            cleared.push(run);
+    db.write(|w| {
+        let tx = w.conn();
+        let mut cleared: Vec<&str> = Vec::new();
+        for (file, run) in files.iter().zip(&runs) {
+            let Some(run) = run else { continue };
+            if !cleared.contains(&run.as_str()) {
+                tx.execute("DELETE FROM approvals WHERE run = ?1", [run])?;
+                cleared.push(run);
+            }
+            let rev = std::fs::read_to_string(file)
+                .ok()
+                .and_then(|t| artifacts::rev(&t));
+            let abs = file.canonicalize().unwrap_or_else(|_| file.clone());
+            tx.execute(
+                "INSERT INTO approvals (run, pos, path, rev, shown_at)
+             VALUES (?1, \
+             (SELECT coalesce(max(pos), -1) + 1 FROM approvals WHERE run = ?1), \
+             ?2, ?3, ?4)",
+                params![run, abs.to_string_lossy(), rev, now],
+            )?;
         }
-        let rev = std::fs::read_to_string(file)
-            .ok()
-            .and_then(|t| artifacts::rev(&t));
-        let abs = file.canonicalize().unwrap_or_else(|_| file.clone());
-        tx.execute(
-            "INSERT INTO approvals (run, pos, path, rev, shown_at)
-             VALUES (?1, (SELECT coalesce(max(pos), -1) + 1 FROM approvals WHERE run = ?1), ?2, ?3, ?4)",
-            params![run, abs.to_string_lossy(), rev, now],
-        )?;
-    }
-    tx.commit()?;
+        Ok::<_, rusqlite::Error>(())
+    })?;
     Ok(runs)
 }
 
 /// The files the run's last stop showed, in order.
-pub fn shown(conn: &Connection, run: &str) -> rusqlite::Result<Vec<PathBuf>> {
-    let mut st = conn.prepare("SELECT path FROM approvals WHERE run = ?1 ORDER BY pos")?;
+pub fn shown(r: &Reader<'_>, run: &str) -> rusqlite::Result<Vec<PathBuf>> {
+    let mut st = r
+        .conn()
+        .prepare("SELECT path FROM approvals WHERE run = ?1 ORDER BY pos")?;
     st.query_map([run], |r| r.get::<_, String>(0).map(PathBuf::from))?
         .collect()
 }
 
 /// The approval marker of run `run`: `(shown_at, path)` per file, in the
 /// order shown.
-pub fn marker(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(String, PathBuf)>> {
-    let mut st =
-        conn.prepare("SELECT shown_at, path FROM approvals WHERE run = ?1 ORDER BY pos")?;
+pub fn marker(r: &Reader<'_>, run: &str) -> rusqlite::Result<Vec<(String, PathBuf)>> {
+    let mut st = r
+        .conn()
+        .prepare("SELECT shown_at, path FROM approvals WHERE run = ?1 ORDER BY pos")?;
     st.query_map([run], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -116,13 +113,13 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(
-            marker(&s.conn, "r").unwrap(),
+            marker(&Reader::new(&s.conn), "r").unwrap(),
             vec![
                 ("2026-10-04T11:50".to_owned(), PathBuf::from("/a")),
                 ("2026-10-04T11:50".to_owned(), PathBuf::from("/b")),
             ]
         );
-        assert!(marker(&s.conn, "none").unwrap().is_empty());
+        assert!(marker(&Reader::new(&s.conn), "none").unwrap().is_empty());
     }
 
     #[test]

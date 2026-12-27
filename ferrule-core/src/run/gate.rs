@@ -950,7 +950,8 @@ pub fn approve(
         }
         fields.push(("kind".to_owned(), "epic".to_owned()));
     }
-    let seen = prompt::render::seen(conn, layout, slug)?;
+    let seen = db.read(|r| prompt::render::seen(r, layout, slug))?;
+    let conn = db.conn_mut();
     if let Approval::Gate2(gate2) = approval {
         // Its issue, worktree and cards come first, each idempotent, and
         // write in their own transaction; what was shown follows.

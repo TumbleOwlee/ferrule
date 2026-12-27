@@ -9,19 +9,18 @@ use crate::card::vocab::Reject;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
-
 use crate::artifacts;
 use crate::body::Metadata;
-use crate::card::board::{self, State};
+use crate::card::board::{self, Event, State};
 use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
 use crate::prompt::{approval, lines};
 use crate::run::check::{self, Check};
 use crate::run::gate::Gate;
+use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
-use crate::store::Board;
+use crate::store::{Board, Reader};
 
 /// The stop, notice or record to render, with what it is rendered from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,7 +254,7 @@ fn confirm_only(lines: &[String]) -> Vec<String> {
 }
 
 struct Run<'a> {
-    conn: &'a mut Connection,
+    db: &'a mut Board,
     layout: &'a Layout,
     slug: &'a str,
     now: &'a str,
@@ -272,17 +271,28 @@ impl Run<'_> {
         self.run_files().path(a)
     }
 
+    /// One read of the board.
+    fn read<T>(&self, f: impl FnOnce(&Reader<'_>) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        self.db.read(f)
+    }
+
+    /// The stored field, an empty value included.
     fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        board::field(self.conn, self.slug, key)
+        self.read(|r| r.run(self.layout, self.slug).field(key))
     }
 
     /// The value of the parent's newest `name` line.
     fn value(&self, name: Name) -> rusqlite::Result<Option<String>> {
-        board::last_value(self.conn, self.slug, name)
+        self.read(|r| r.last_value(self.slug, name))
+    }
+
+    /// The run card's lines that are one of `names`, oldest first.
+    fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
+        self.read(|r| r.events(self.slug, names))
     }
 
     fn log(&mut self, entry: &Entry) -> Result<(), Error> {
-        board::record(self.conn, self.slug, entry, self.now)?;
+        self.db.write(|w| w.record(self.slug, entry, self.now))?;
         Ok(())
     }
 
@@ -292,7 +302,7 @@ impl Run<'_> {
 
     /// A `replan=pre-authorized` line newer than the last gate 4 stop.
     fn replan_unseen(&self) -> rusqlite::Result<bool> {
-        let events = board::events(self.conn, self.slug, &[Name::ReplanApproved, Name::Stop])?;
+        let events = self.events(&[Name::ReplanApproved, Name::Stop])?;
         let replan = events
             .iter()
             .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::PreAuthorized));
@@ -313,7 +323,7 @@ impl Run<'_> {
     /// The minors the newest review of kind `review` left, when no stop was
     /// logged since.
     fn minors_fixed(&self, review: Name) -> rusqlite::Result<Option<u64>> {
-        let events = board::events(self.conn, self.slug, &[review, Name::Stop])?;
+        let events = self.events(&[review, Name::Stop])?;
         let Some(at) = events
             .iter()
             .rposition(|e| !matches!(e.typed(), Typed::Stop { .. }))
@@ -333,13 +343,13 @@ impl Run<'_> {
     }
 
     fn stages(&self) -> rusqlite::Result<Vec<(u32, String, State)>> {
-        board::stages(self.conn, self.slug)
+        self.read(|r| r.stages(self.slug))
     }
 
     /// Whether a stage card of the run has no `commit=` logged yet.
     fn stage_left(&self) -> rusqlite::Result<bool> {
         for (_, id, _) in self.stages()? {
-            if board::last_value(self.conn, &id, Name::Commit)?.is_none() {
+            if self.read(|r| r.last_value(&id, Name::Commit))?.is_none() {
                 return Ok(true);
             }
         }
@@ -383,7 +393,10 @@ fn issue_word(issue: Option<&str>) -> String {
 impl Run<'_> {
     fn facts(&self) -> rusqlite::Result<Facts> {
         let spec = self.art(Artifact::SpecDiff);
-        let brief_pending = !board::is_date(self.field("gate1")?.as_deref()) && spec.is_file();
+        let brief_pending = self
+            .read(|r| r.run(self.layout, self.slug).gate(Gate::Gate1))?
+            .is_none()
+            && spec.is_file();
         let since: u32 = if brief_pending {
             0
         } else {
@@ -514,7 +527,7 @@ fn viewer_note(
     }
     let viewed = view(show);
     if viewed.is_some() {
-        approval::record_in(run.conn, run.layout, show, run.now)?;
+        approval::record(run.db, run.layout, show, run.now)?;
     }
     match viewed {
         Some(Viewed::Opened) => Ok(None),
@@ -584,24 +597,11 @@ pub fn render(
     now: &str,
     view: &mut dyn FnMut(&[PathBuf]) -> Option<Viewed>,
 ) -> Result<Vec<String>, Error> {
-    render_in(db.conn_mut(), layout, metadata, slug, request, now, view)
-}
-
-/// [`render`] over a connection core code already holds.
-pub(crate) fn render_in(
-    conn: &mut Connection,
-    layout: &Layout,
-    metadata: Metadata,
-    slug: &str,
-    request: &Request,
-    now: &str,
-    view: &mut dyn FnMut(&[PathBuf]) -> Option<Viewed>,
-) -> Result<Vec<String>, Error> {
-    if board::state(conn, slug)?.is_none() {
+    if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
     let mut run = Run {
-        conn,
+        db,
         layout,
         slug,
         now,
@@ -884,8 +884,11 @@ fn stage(run: &Run, me: Option<u32>) -> Result<Approval, Error> {
         Some(me) => {
             let main = Config::load(&run.layout.root)
                 .map_or_else(|_| "main".to_owned(), |c| c.main_branch);
-            let wt = board::worktree(run.conn, run.layout, run.slug, run.slug)?;
-            match crate::run::tier::review_point(run.conn, &wt, run.slug, me, &main)? {
+            let point = run.read(|r| {
+                let wt = r.run(run.layout, run.slug).worktree()?;
+                crate::run::tier::review_point(r.conn(), &wt, run.slug, me, &main)
+            })?;
+            match point {
                 crate::run::tier::ReviewPoint::Batch(v) => Some(v),
                 _ => None,
             }
@@ -1040,7 +1043,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
     if k > 0 {
         w.push(format!("- file the {k} follow-up issues"));
         if run.metadata == Metadata::Native {
-            let slice_run = run.field("kind")?.as_deref() == Some("slice");
+            let slice_run = run.read(|r| r.run(run.layout, run.slug).kind())? == RunKind::Slice;
             for (n, path) in run.run_files().follow_ups() {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
                 w.push(follow_up_line(n, &text, slice_run));
@@ -1069,7 +1072,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
 /// files in its approval marker, and decisions.md's line count.
 fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
     let mut out = String::from("approved");
-    for e in seen(run.conn, run.layout, run.slug)? {
+    for e in run.read(|r| seen(r, run.layout, run.slug))? {
         run.log(&e)?;
         let _ = write!(out, " {e}");
     }
@@ -1079,9 +1082,9 @@ fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
 /// The events an approval records: `spec-rev=` and `arch-rev=` of the
 /// files its marker shows, and decisions.md's line count. Read only, so a
 /// gate can log them in the transaction that records it.
-pub(crate) fn seen(conn: &Connection, layout: &Layout, slug: &str) -> rusqlite::Result<Vec<Entry>> {
+pub(crate) fn seen(r: &Reader<'_>, layout: &Layout, slug: &str) -> rusqlite::Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for path in approval::shown(conn, slug)? {
+    for path in approval::shown(r, slug)? {
         let entry: fn(u32) -> Entry = match path.file_name().and_then(|n| n.to_str()) {
             Some("spec-diff.md") => Entry::SpecRev,
             Some("architecture.summary.md") => Entry::ArchRev,
@@ -1111,11 +1114,7 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
     let me = stage.ok_or(Error::Usage)?;
     let sid = sid(stage);
     let next = next_stage(run, me)?.map_or_else(|| "gate 4".to_owned(), |n| format!("s{n}"));
-    let events = board::events(
-        run.conn,
-        run.slug,
-        &[Name::Gauntlet, Name::Pushed, Name::Rebase],
-    )?;
+    let events = run.events(&[Name::Gauntlet, Name::Pushed, Name::Rebase])?;
     let after: Vec<_> = events
         .iter()
         .rev()
@@ -1240,22 +1239,86 @@ mod tests {
 
     #[test]
     fn ut_replan_unseen_reads_the_stop_by_key() {
-        let mut s = crate::store::Store::memory().unwrap();
-        board::create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        board::insert_body(&s.conn, "r", "t", "replan=pre-authorized");
-        board::insert_body(&s.conn, "r", "t", "stop gate=gate4 kind=approval");
-        board::insert_body(&s.conn, "r", "t", "note replan=pre-authorized");
+        let mut db = Board::memory().unwrap();
+        board::create(db.conn_mut(), "r", State::Open, &[], "t").unwrap();
+        board::insert_body(db.conn_mut(), "r", "t", "replan=pre-authorized");
+        board::insert_body(db.conn_mut(), "r", "t", "stop gate=gate4 kind=approval");
+        board::insert_body(db.conn_mut(), "r", "t", "note replan=pre-authorized");
         let layout = Layout::new(PathBuf::from("."));
         let run = Run {
-            conn: &mut s.conn,
+            db: &mut db,
             layout: &layout,
             slug: "r",
             now: "t",
             metadata: Metadata::Prose,
         };
         assert!(!run.replan_unseen().unwrap());
-        board::insert_body(run.conn, "r", "t", "replan=pre-authorized");
+        board::insert_body(run.db.conn_mut(), "r", "t", "replan=pre-authorized");
         assert!(run.replan_unseen().unwrap());
+    }
+
+    /// The stop `request` of a run whose card has `fields` and no files.
+    fn stop_of(fields: &[(&str, &str)], request: &Request) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut db = Board::memory().unwrap();
+        let fields: Vec<(String, String)> = fields
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        board::create(db.conn_mut(), "r", State::Open, &fields, "t").unwrap();
+        render(
+            &mut db,
+            &layout,
+            Metadata::Prose,
+            "r",
+            request,
+            "t",
+            &mut |_| None,
+        )
+        .unwrap()
+    }
+
+    /// Pins that the gate 2 text prints an empty `branch` field as empty,
+    /// and names a branch only when there is no field.
+    #[test]
+    fn ut_gate2_text_keeps_an_empty_branch() {
+        let request = Request::Gate2 { issue: None };
+        let line = |fields: &[(&str, &str)]| {
+            stop_of(fields, &request)
+                .into_iter()
+                .find(|l| l.starts_with("- create worktree"))
+                .unwrap()
+        };
+        assert_eq!(
+            line(&[("branch", "")]),
+            "- create worktree .ferrule/worktrees/r on branch "
+        );
+        assert_eq!(
+            line(&[]),
+            "- create worktree .ferrule/worktrees/r on branch <type>/r"
+        );
+    }
+
+    /// Pins that the gate 4 text prints an empty `pr` field as empty, and
+    /// `<pr>` only when there is no field.
+    #[test]
+    fn ut_gate4_text_keeps_an_empty_pr() {
+        let request = Request::Gate4 { pr: None };
+        let line = |fields: &[(&str, &str)]| {
+            stop_of(fields, &request)
+                .into_iter()
+                .find(|l| l.starts_with("- push"))
+                .unwrap()
+        };
+        assert_eq!(
+            line(&[("pr", "")]),
+            "- push, replace the draft's title and body, mark # ready"
+        );
+        assert_eq!(
+            line(&[]),
+            "- push, replace the draft's title and body, mark #<pr> ready"
+        );
     }
 
     #[test]

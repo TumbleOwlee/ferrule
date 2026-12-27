@@ -175,7 +175,7 @@ fn live(
                     }
                     _ => (None, None),
                 };
-                let files = approval::marker(r.conn(), slug)?
+                let files = approval::marker(r, slug)?
                     .into_iter()
                     .filter(|(at, _)| *at == stop.at)
                     .map(|(_, p)| p.to_string_lossy().into_owned())

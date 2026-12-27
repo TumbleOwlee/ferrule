@@ -3,10 +3,8 @@
 //! outcome implies and names the one next action.
 
 use crate::artifacts::Artifact;
+use crate::card::board::{self, Event};
 use crate::card::entry::Entry;
-use rusqlite::Connection;
-
-use crate::card::board::{self, Event, State};
 use crate::card::typed::{Grant, Name, Review, Typed};
 use crate::card::vocab;
 use crate::config::Config;
@@ -14,6 +12,7 @@ use crate::guide::Topic;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
 use crate::run::check::{self, Check};
+use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
 use crate::run::tier::ReviewPoint;
 use crate::store::Board;
@@ -201,7 +200,7 @@ impl From<rusqlite::Error> for Error {
 }
 
 struct Ctx<'a> {
-    conn: &'a mut Connection,
+    db: &'a mut Board,
     layout: &'a Layout,
     slug: &'a str,
     at: At,
@@ -215,9 +214,7 @@ impl Ctx<'_> {
     fn log(&mut self, entry: &Entry) -> Result<(), Error> {
         let line = entry.to_string();
         let (name, parts) = vocab::parse(&line);
-        if let Some(last) = board::events(self.conn, self.slug, &[])?
-            .into_iter()
-            .rfind(marks)
+        if let Some(last) = self.events()?.into_iter().rfind(marks)
             && last.name == name
             && last.value == parts.value
             && last.args.len() == parts.args.len()
@@ -229,7 +226,7 @@ impl Ctx<'_> {
         {
             return Ok(());
         }
-        match board::record(self.conn, self.slug, entry, self.now) {
+        match self.db.write(|w| w.record(self.slug, entry, self.now)) {
             Ok(()) => self.out.push(format!("logged: {entry}")),
             Err(board::LogError::Sql(e)) => return Err(e.into()),
             Err(board::LogError::Card) => return Err(Error::Card),
@@ -261,12 +258,9 @@ impl Ctx<'_> {
         ));
     }
 
-    fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        board::field(self.conn, self.slug, key)
-    }
-
-    fn needs_user(&self) -> bool {
-        self.layout.run(self.slug).needs_user()
+    /// The run card's log lines, oldest first.
+    fn events(&self) -> rusqlite::Result<Vec<Event>> {
+        self.db.read(|r| r.events(self.slug, &[]))
     }
 
     fn gate_guide(&mut self) {
@@ -275,14 +269,6 @@ impl Ctx<'_> {
         } else {
             self.guide(Topic::Gate2);
         }
-    }
-
-    /// The lowest stage still open, in progress or in review.
-    fn open_stage(&self) -> rusqlite::Result<Option<u32>> {
-        Ok(board::stages(self.conn, self.slug)?
-            .into_iter()
-            .find(|(_, _, st)| *st != State::Done)
-            .map(|(n, _, _)| n))
     }
 }
 
@@ -347,12 +333,11 @@ pub fn next(
     status: &Status,
     now: &str,
 ) -> Result<Vec<String>, Error> {
-    let conn = db.conn_mut();
     let word = status.word(at)?;
-    if board::state(conn, slug)?.is_none() {
+    if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
-    let events = board::events(conn, slug, &[])?;
+    let events = db.read(|r| r.events(slug, &[]))?;
     let window: &[Event] = if at == At::Gate2 {
         &events
     } else {
@@ -379,7 +364,7 @@ pub fn next(
         round = r;
     }
     let mut c = Ctx {
-        conn,
+        db,
         layout,
         slug,
         at,
@@ -444,7 +429,7 @@ pub fn next(
 fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
     let outcomes = Check::ALL.map(|ch| check::outcome(c.layout, c.slug, ch));
     let mut lp = check::Loop::load(c.layout, c.slug);
-    let (gate, topic) = if c.field("kind")?.as_deref() == Some("epic") {
+    let (gate, topic) = if c.db.read(|r| r.run(c.layout, c.slug).kind())? == RunKind::Epic {
         ("epic", Topic::Epic)
     } else {
         ("arch", Topic::Architecture)
@@ -565,17 +550,18 @@ fn plan_review(
 /// Whether the open stage's review point is a batch: the scope a stage
 /// review's events carry, `stage` when no stage is open.
 fn review_scope(c: &Ctx) -> rusqlite::Result<&'static str> {
-    let Some(n) = c.open_stage()? else {
+    let Some(n) = c.db.read(|r| r.run(c.layout, c.slug).open_stage())? else {
         return Ok("stage");
     };
     let main = Config::load(&c.layout.root).map_or_else(|_| "main".to_owned(), |c| c.main_branch);
-    let wt = board::worktree(c.conn, c.layout, c.slug, c.slug)?;
-    Ok(
-        match crate::run::tier::review_point(c.conn, &wt, c.slug, n, &main)? {
-            ReviewPoint::Batch(_) => "batch",
-            _ => "stage",
-        },
-    )
+    let point = c.db.read(|r| {
+        let wt = r.run(c.layout, c.slug).worktree()?;
+        crate::run::tier::review_point(r.conn(), &wt, c.slug, n, &main)
+    })?;
+    Ok(match point {
+        ReviewPoint::Batch(_) => "batch",
+        _ => "stage",
+    })
 }
 
 /// Whether `e` is a stage or batch review line.
@@ -594,7 +580,7 @@ fn is_stage_review(e: &Event) -> bool {
 /// round and logs nothing again.
 fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
     let scope = review_scope(c)?;
-    let events = board::events(c.conn, c.slug, &[])?;
+    let events = c.events()?;
     let retried = events
         .iter()
         .rfind(|e| marks(e))
@@ -651,7 +637,7 @@ fn stage_clean(c: &mut Ctx, minors: u64) -> Result<(), Error> {
         minors,
     })?;
     announce(c, "stage-stop", None, minors);
-    let n = c.open_stage()?;
+    let n = c.db.read(|r| r.run(c.layout, c.slug).open_stage())?;
     stage_stop_lines(c, n);
     Ok(())
 }
@@ -699,7 +685,10 @@ fn branch_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
         minors: 0,
     })?;
     c.next("fix", None);
-    if c.open_stage()?.is_some() {
+    if c.db
+        .read(|r| r.run(c.layout, c.slug).open_stage())?
+        .is_some()
+    {
         c.act("resume the implementer on the findings, then the gauntlet and the same reviewer's follow-up");
         c.guide(Topic::StageReview);
     } else {
@@ -721,7 +710,9 @@ fn ci_result(c: &mut Ctx, ci: &str) -> Result<(), Error> {
         c.guide(Topic::Cleanup);
     } else {
         c.next("fix", None);
-        let branch = c.field("branch")?.unwrap_or_default();
+        let branch =
+            c.db.read(|r| r.run(c.layout, c.slug).branch())?
+                .unwrap_or_default();
         c.run(&format!("ferrule ci failed {branch}"));
         c.act("read the failed workflow and fix it");
         c.guide(Topic::Gate4);
@@ -780,11 +771,19 @@ fn gate2_decision(c: &mut Ctx, word: &str, status: &Status) -> rusqlite::Result<
     let issue = status.issue.as_deref().unwrap_or("new");
     let reason = if stops::early_stops(c.layout, c.slug) == EarlyStops::Separate {
         Some("size")
-    } else if !board::is_date(c.field("arch")?.as_deref()) {
+    } else if !board::is_date(
+        c.db.read(|r| r.run(c.layout, c.slug).field("arch"))?
+            .as_deref(),
+    ) {
         Some("no-arch-stop")
-    } else if c.field("plan-stop")?.as_deref() == Some("yes") {
+    } else if c
+        .db
+        .read(|r| r.run(c.layout, c.slug).field("plan-stop"))?
+        .as_deref()
+        == Some("yes")
+    {
         Some("plan-stop")
-    } else if c.needs_user() {
+    } else if c.layout.run(c.slug).needs_user() {
         Some("needs-user")
     } else if word == "reuse" {
         Some("reuse")
@@ -826,13 +825,14 @@ fn replan_decision(c: &mut Ctx, events: &[Event]) -> Result<(), Error> {
         }
     }
     let ar = c.layout.run(c.slug).rev(Artifact::ArchitectureSummary);
-    let arch_rev: u32 = board::last_value(c.conn, c.slug, Name::ArchRev)?
-        .and_then(|r| r.parse().ok())
-        .unwrap_or(0);
+    let arch_rev: u32 =
+        c.db.read(|r| r.last_value(c.slug, Name::ArchRev))?
+            .and_then(|r| r.parse().ok())
+            .unwrap_or(0);
     let arch_moved = ar.is_some_and(|ar| ar > arch_rev);
     let reason = if gate_before_replan.flatten() != Some("gate4") {
         Some("not-gate4")
-    } else if c.needs_user() {
+    } else if c.layout.run(c.slug).needs_user() {
         Some("needs-user")
     } else if arch_moved {
         Some("arch-moved")
@@ -882,11 +882,11 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
         round: None,
         minors,
     })?;
-    if let Some(n) = c.open_stage()? {
+    if let Some(n) = c.db.read(|r| r.run(c.layout, c.slug).open_stage())? {
         announce(c, "stage-stop", None, minors);
         stage_stop_lines(c, Some(n));
     } else {
-        let reason = c.needs_user().then_some("needs-user");
+        let reason = c.layout.run(c.slug).needs_user().then_some("needs-user");
         announce(c, "pr", reason, minors);
         c.act("spawn the spec author for the PR body");
         c.guide(Topic::Gate4);
@@ -897,6 +897,7 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::State;
 
     #[test]
     fn ut_status_tokens_from_one_or_many_words() {
@@ -949,25 +950,25 @@ mod tests {
     #[test]
     fn ut_old_review_values_count_as_before() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = crate::store::Store::memory().unwrap();
-        board::create(&mut store.conn, "ns", State::InProgress, &[], "t").unwrap();
-        board::insert_body(&store.conn, "ns", "t", "review=03-open scope=branch");
+        let mut db = Board::memory().unwrap();
+        board::create(db.conn_mut(), "ns", State::InProgress, &[], "t").unwrap();
+        board::insert_body(db.conn_mut(), "ns", "t", "review=03-open scope=branch");
         let layout = Layout {
             root: dir.path().to_owned(),
         };
         let mut c = Ctx {
-            conn: &mut store.conn,
+            db: &mut db,
             layout: &layout,
             slug: "ns",
             at: At::Gate3,
             now: "2026-10-05T09:00",
             out: Vec::new(),
         };
-        let window = board::events(c.conn, "ns", &[]).unwrap();
+        let window = board::events(c.db.conn_mut(), "ns", &[]).unwrap();
         branch_resolved(&mut c, &window, 0).unwrap();
         assert!(c.out.contains(&"logged: review=03-resolved".to_owned()));
-        board::insert_body(c.conn, "ns", "t", "review=03-resolved");
-        let window = board::events(c.conn, "ns", &[]).unwrap();
+        board::insert_body(c.db.conn_mut(), "ns", "t", "review=03-resolved");
+        let window = board::events(c.db.conn_mut(), "ns", &[]).unwrap();
         c.out.clear();
         branch_resolved(&mut c, &window, 0).unwrap();
         assert!(c.out.contains(&"logged: review=clean".to_owned()));
@@ -983,14 +984,14 @@ mod tests {
             ("review=2-open scope=stage round=x", Some(2)),
         ] {
             let dir = tempfile::tempdir().unwrap();
-            let mut store = crate::store::Store::memory().unwrap();
-            board::create(&mut store.conn, "ns", State::InProgress, &[], "t").unwrap();
-            board::insert_body(&store.conn, "ns", "t", stored);
+            let mut db = Board::memory().unwrap();
+            board::create(db.conn_mut(), "ns", State::InProgress, &[], "t").unwrap();
+            board::insert_body(db.conn_mut(), "ns", "t", stored);
             let layout = Layout {
                 root: dir.path().to_owned(),
             };
             let mut c = Ctx {
-                conn: &mut store.conn,
+                db: &mut db,
                 layout: &layout,
                 slug: "ns",
                 at: At::Stage,
@@ -1007,18 +1008,41 @@ mod tests {
         }
     }
 
+    /// Pins what the next step makes of an empty field: a CI failure names
+    /// an empty branch, and the design checks of an empty `kind` lead to the
+    /// architecture stop.
+    #[test]
+    fn ut_next_reads_empty_branch_and_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut db = Board::memory().unwrap();
+        let fields = [
+            ("branch".to_owned(), String::new()),
+            ("kind".to_owned(), String::new()),
+        ];
+        let now = "2026-10-05T09:00";
+        board::create(db.conn_mut(), "ns", State::InProgress, &fields, now).unwrap();
+        let mut go = |at, line: &str| {
+            let status = Status::parse(&[line.to_owned()]);
+            next(&mut db, &layout, "ns", at, &status, now).unwrap()
+        };
+        let ci = go(At::Ci, "ci=1");
+        assert!(ci.contains(&"run: ferrule ci failed ".to_owned()), "{ci:?}");
+        let checks = go(At::Checks, "status=done");
+        assert!(
+            checks.contains(&"run: ferrule prompt render ns arch".to_owned()),
+            "{checks:?}"
+        );
+    }
+
     /// A log line the board rejects is an error and is not reported as
     /// logged. A line logged twice in a row is stored once.
     #[test]
     fn ut_a_log_line_the_vocabulary_rejects_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = crate::store::Store::open(
-            &dir.path().join(crate::store::DIR).join(crate::store::FILE),
-            true,
-        )
-        .unwrap();
+        let mut db = Board::memory().unwrap();
         board::create(
-            &mut store.conn,
+            db.conn_mut(),
             "ns",
             State::InProgress,
             &[],
@@ -1029,7 +1053,7 @@ mod tests {
             root: dir.path().to_owned(),
         };
         let mut c = Ctx {
-            conn: &mut store.conn,
+            db: &mut db,
             layout: &layout,
             slug: "ns",
             at: At::Gate2,
