@@ -23,6 +23,7 @@ pub mod stops;
 pub mod testproof;
 pub mod tier;
 
+use crate::card::entry::Entry;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -406,11 +407,11 @@ pub fn stage_stop(
         return Err(Error::Card);
     }
     let stop = decide(conn, layout, slug, me, threads)?;
-    let event = match &stop {
-        Some(s) => format!("stop={}", s.rule()),
-        None => "auto=yes".to_owned(),
+    let entry = match &stop {
+        Some(s) => Entry::StageStop { rule: s.rule() },
+        None => Entry::Auto,
     };
-    match board::log(conn, &card, &event, &[], now) {
+    match board::record(conn, &card, &entry, now) {
         Ok(()) => Ok(stop),
         Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
         Err(board::LogError::Card | board::LogError::Reject(_)) => Err(Error::Card),

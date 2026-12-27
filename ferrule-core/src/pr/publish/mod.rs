@@ -8,6 +8,7 @@
 //! comment target and follow-up done is logged (`posted=`), so a rerun
 //! after a partial failure does only what is missing.
 
+use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -292,8 +293,8 @@ impl Run<'_> {
         })
     }
 
-    pub(crate) fn log(&mut self, event: &str, args: &[String]) -> Result<(), Error> {
-        match board::log(self.conn, self.slug, event, args, self.now) {
+    pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
+        match board::record(self.conn, self.slug, entry, self.now) {
             Ok(()) => Ok(()),
             Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
             Err(_) => Err(Error::Card),
@@ -704,7 +705,13 @@ mod tests {
         let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(!host.0.borrow().body.contains("review clean"));
-        run.log("review=clean", &[]).unwrap();
+        run.log(&Entry::Review {
+            result: crate::card::typed::Review::Clean,
+            scope: None,
+            round: None,
+            minors: 0,
+        })
+        .unwrap();
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.contains("review clean"));
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Unchanged));

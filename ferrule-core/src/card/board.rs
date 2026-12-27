@@ -8,6 +8,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
+use crate::card::entry::Entry;
 use crate::card::typed::{Change, Name, Typed, Verdict};
 use crate::card::vocab::{self, Context, Reject};
 use crate::store::{Board, Reader, Writer};
@@ -819,8 +820,8 @@ pub struct NewCard {
     pub id: String,
     pub state: State,
     pub fields: Vec<(String, String)>,
-    /// `(event, args)`, each checked against the vocabulary.
-    pub log: Vec<(String, Vec<String>)>,
+    /// Each checked against the vocabulary.
+    pub log: Vec<Entry>,
 }
 
 #[derive(Debug)]
@@ -890,21 +891,22 @@ pub(crate) fn insert_all(
     for c in cards {
         insert(conn, &c.id, c.state, &c.fields, now)
             .map_err(|e| BatchError::Card(c.id.clone(), e))?;
-        for (event, args) in &c.log {
-            append(conn, &c.id, event, args, now, vocab::READ_BUDGET, false)
+        for entry in &c.log {
+            Writer::new(conn)
+                .record(&c.id, entry, now)
                 .map_err(|e| BatchError::Log(c.id.clone(), e))?;
         }
     }
     Ok(())
 }
 
-/// Deletes `delete`, logs `parent_log` on `parent` and creates `create`,
+/// Deletes `delete`, logs `relog` on `parent` and creates `create`,
 /// all or nothing.
 pub fn replace_cards(
     conn: &mut Connection,
     parent: &str,
     delete: &[String],
-    parent_log: &[(String, Vec<String>)],
+    relog: &[Entry],
     create: &[NewCard],
     now: &str,
 ) -> Result<(), BatchError> {
@@ -912,8 +914,9 @@ pub fn replace_cards(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(sql)?;
-    for (event, args) in parent_log {
-        append(&tx, parent, event, args, now, vocab::READ_BUDGET, false)
+    for entry in relog {
+        Writer::new(&tx)
+            .record(parent, entry, now)
             .map_err(|e| BatchError::Log(parent.to_owned(), e))?;
     }
     for id in delete {
@@ -1032,9 +1035,15 @@ impl From<rusqlite::Error> for LogError {
     }
 }
 
-/// Appends one event inside the caller's transaction; [`log`] opens its own.
-pub(crate) fn log_in(conn: &Connection, id: &str, event: &str, now: &str) -> Result<(), LogError> {
-    append(conn, id, event, &[], now, vocab::READ_BUDGET, false)
+/// [`log`] of `entry`'s line.
+pub(crate) fn record(
+    conn: &mut Connection,
+    id: &str,
+    entry: &Entry,
+    now: &str,
+) -> Result<(), LogError> {
+    let (event, args) = entry.words();
+    log(conn, id, &event, &args, now)
 }
 
 /// Validates one event against the vocabulary and the card, and appends it.
@@ -1343,15 +1352,7 @@ fn move_in(
         "UPDATE cards SET state = ?1 WHERE id = ?2",
         [to.as_str(), id],
     )?;
-    match append(
-        tx,
-        id,
-        &format!("moved={to}"),
-        &[],
-        now,
-        vocab::READ_BUDGET,
-        false,
-    ) {
+    match Writer::new(tx).record(id, &Entry::Moved(to), now) {
         Ok(()) => {}
         Err(LogError::Sql(e)) => return Err(MoveError::Sql(e)),
         Err(LogError::Card) => return Err(MoveError::Card),
@@ -1661,6 +1662,12 @@ impl Writer<'_> {
 
     pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), CardError> {
         set_in(self.conn(), id, fields)
+    }
+
+    /// Appends `entry`'s line.
+    pub fn record(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+        let (event, args) = entry.words();
+        self.log(id, &event, &args, now)
     }
 
     pub fn log(&self, id: &str, event: &str, args: &[String], now: &str) -> Result<(), LogError> {

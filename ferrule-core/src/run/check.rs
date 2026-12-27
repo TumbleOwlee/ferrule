@@ -157,9 +157,6 @@ pub fn lines(outcomes: &[Outcome], lp: &Loop, root: &Path) -> Vec<String> {
     out
 }
 
-/// The event a check's result is logged as on the run card.
-pub const EVENT: &str = "design-check";
-
 /// The answer a stop's design-check lines are logged for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer<'a> {
@@ -178,26 +175,6 @@ pub struct Logged {
     pub fixed: u64,
     /// The check run a round event reports; `None` for a stop event.
     pub round: Option<u32>,
-}
-
-impl Logged {
-    /// `["scope=<scope>", "findings=<n>", "changed=<n>"]`, or for a round
-    /// event `["scope=<scope>", "findings=<n>", "fixed=<n>", "round=<k>"]`.
-    #[must_use]
-    pub fn args(&self) -> Vec<String> {
-        let mut args = vec![
-            format!("scope={}", self.check.scope()),
-            format!("findings={}", self.findings),
-        ];
-        match self.round {
-            Some(k) => {
-                args.push(format!("fixed={}", self.fixed));
-                args.push(format!("round={k}"));
-            }
-            None => args.push(format!("changed={}", self.changed)),
-        }
-        args
-    }
 }
 
 /// The distinct finding IDs of `answer` for `check`: words (split on every

@@ -2,6 +2,7 @@
 //! stage, gate 2 settles them, and a skipped tier is refused on a stage
 //! that carries a risk.
 
+use crate::card::entry::Entry;
 use std::path::Path;
 
 use rusqlite::Connection;
@@ -251,19 +252,17 @@ pub fn decide(
             if t == tier && promoted == promotion.map(Promotion::as_str))
     });
     if !same {
-        let args: Vec<String> = promotion
-            .map(|p| format!("promoted={}", p.as_str()))
-            .into_iter()
-            .collect();
-        board::log(conn, &card, &format!("tier={}", tier.as_str()), &args, now).map_err(
-            |e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                // The card exists and the line is built here: neither can fail.
-                other @ (board::LogError::Card | board::LogError::Reject(_)) => Error::Sql(
-                    rusqlite::Error::ToSqlConversionFailure(other.to_string().into()),
-                ),
-            },
-        )?;
+        let entry = Entry::Tier {
+            tier,
+            promoted: promotion,
+        };
+        board::record(conn, &card, &entry, now).map_err(|e| match e {
+            board::LogError::Sql(e) => Error::Sql(e),
+            // The card exists and the line is built here: neither can fail.
+            other @ (board::LogError::Card | board::LogError::Reject(_)) => Error::Sql(
+                rusqlite::Error::ToSqlConversionFailure(other.to_string().into()),
+            ),
+        })?;
     }
     let mut line = format!("tier={} review=", tier.as_str());
     match review_point(conn, &wt, slug, stage, &config.main_branch)? {

@@ -5,6 +5,7 @@ use super::{
     Error, Form, ItemRef, Name, PrState, Run, Sync, Typed, board, body, numbers, snapshot,
     split_title,
 };
+use crate::card::entry::Entry;
 
 impl Run<'_> {
     /// Opens the draft PR from the rendered draft body unless the card has
@@ -43,7 +44,7 @@ impl Run<'_> {
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Draft))
         {
-            self.log("pr=draft", &[])?;
+            self.log(&Entry::Pr(PrState::Draft))?;
         }
         if adopted.is_some() {
             self.sync_body()?;

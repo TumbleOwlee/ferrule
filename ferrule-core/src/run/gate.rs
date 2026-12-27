@@ -11,6 +11,7 @@
 //! | s1 | Add backoff | ferrowl-modbus/src/client_core.rs, ferrowl-modbus/src/lib.rs | s0 |
 //! ```
 
+use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -321,7 +322,7 @@ struct InMilestone {
     rank: u32,
     description: String,
     /// The `blocked-start` line of an approved start with open blockers.
-    log: Vec<(String, Vec<String>)>,
+    log: Vec<Entry>,
 }
 
 /// The milestone `n` is in, `None` when it is in none. Open blockers refuse
@@ -352,10 +353,9 @@ fn milestone_slice(
                 unreadable: links.unreadable,
             }));
         }
-        log.push((
-            "blocked-start".to_owned(),
-            vec!["--".to_owned(), blocker_text(&open, links.unreadable)],
-        ));
+        log.push(Entry::BlockedStart {
+            blockers: blocker_text(&open, links.unreadable),
+        });
     }
     Ok(Some(InMilestone {
         number: m.number,
@@ -981,31 +981,37 @@ pub fn approve(
             })?;
         }
         for e in &seen {
-            w.log(slug, e, &[], now).map_err(|e| match e {
+            w.record(slug, e, now).map_err(|e| match e {
                 board::LogError::Sql(e) => Error::Sql(e),
                 e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
             })?;
         }
         for l in &checks {
-            w.log(slug, check::EVENT, &l.args(), now)
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)
                 .map_err(|e| match e {
                     board::LogError::Sql(e) => Error::Sql(e),
                     e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
                 })?;
         }
-        let approved = format!("approved={}", gate.as_str());
-        w.log(slug, &approved, &[], now).map_err(|e| match e {
-            board::LogError::Sql(e) => Error::Sql(e),
-            e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-        })?;
+        w.record(slug, &Entry::Approved(gate), now)
+            .map_err(|e| match e {
+                board::LogError::Sql(e) => Error::Sql(e),
+                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
+            })?;
         Ok::<_, Error>(())
     })?;
     if stop {
         check::clear(layout, slug)?;
         check::Loop::remove(layout, slug)?;
     }
-    out.record = seen.join(" ");
+    out.record = bodies(&seen);
     Ok(out)
+}
+
+/// The bodies of `entries`, space-separated.
+fn bodies(entries: &[Entry]) -> String {
+    let bodies: Vec<String> = entries.iter().map(ToString::to_string).collect();
+    bodies.join(" ")
 }
 
 /// What a `change` answer did.
@@ -1061,7 +1067,7 @@ pub fn change(
     let logged = check::pending(layout, slug, check::Answer::Change(answer));
     db.write(|w| {
         for l in &logged {
-            w.log(slug, check::EVENT, &l.args(), now)
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)
                 .map_err(|e| match e {
                     board::LogError::Sql(e) => Error::Sql(e),
                     e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
@@ -1140,7 +1146,7 @@ pub fn ready(
         }
         db.write(|w| {
             for l in &logged {
-                w.log(slug, check::EVENT, &l.args(), now)
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)
                     .map_err(|e| match e {
                         board::LogError::Sql(e) => Error::Sql(e),
                         e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
@@ -1204,7 +1210,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
                     _ => Error::Refused(GateRefusal::Move),
                 })?;
         }
-        w.log(slug, "replan", &[format!("from=s{from}")], now)
+        w.record(slug, &Entry::Replan { from }, now)
             .map_err(|e| match e {
                 board::LogError::Sql(e) => Error::Sql(e),
                 _ => Error::Refused(GateRefusal::Card),
@@ -1285,16 +1291,10 @@ pub fn replan_approve(
             } = e.typed()
             {
                 let origin = origin.unwrap_or("impl");
-                relog.push((
-                    "spec-delta".to_owned(),
-                    vec![
-                        eid.to_owned(),
-                        "added".to_owned(),
-                        format!("origin={origin}"),
-                        "--".to_owned(),
-                        "retired".to_owned(),
-                    ],
-                ));
+                relog.push(Entry::SpecRetired {
+                    id: eid.to_owned(),
+                    origin: origin.to_owned(),
+                });
             }
         }
         delete.push(id);
@@ -1305,7 +1305,7 @@ pub fn replan_approve(
     if table.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
-    relog.push(("replan=approved".to_owned(), Vec::new()));
+    relog.push(Entry::ReplanApproved(Grant::Approved));
     let branch = board::field(conn, slug, "branch")?.unwrap_or_default();
     let cards = stage_cards(slug, &fresh, &all_stops, &tiers, &branch);
     board::replace_cards(conn, slug, &delete, &relog, &cards, now).map_err(Error::Board)?;

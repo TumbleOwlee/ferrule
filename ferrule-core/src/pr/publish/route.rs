@@ -2,6 +2,7 @@
 //! files.
 
 use super::{Error, ItemRef, Run, Sync, board, numbers, remote};
+use crate::card::entry::Entry;
 
 impl Run<'_> {
     /// Fetches the PR's open threads into the run's pr-feedback.md and, with
@@ -66,7 +67,7 @@ impl Run<'_> {
                 Err(e) => return Err(Error::Moved(*n, e.to_string())),
             }
         }
-        match w.log(self.slug, &format!("feedback={count}"), &[], self.now) {
+        match w.record(self.slug, &Entry::Feedback { count }, self.now) {
             Ok(()) => {}
             Err(board::LogError::Sql(e)) => return Err(Error::Sql(e)),
             Err(_) => return Err(Error::Card),

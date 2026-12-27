@@ -1,6 +1,7 @@
 //! The issues a run files and the comments it posts: the tracking issue,
 //! slice, split-off and follow-up issues, and issue comments.
 
+use crate::card::entry::Entry;
 use std::fmt::Write as _;
 
 use crate::artifacts;
@@ -54,10 +55,7 @@ impl Run<'_> {
             self.adopt_or_create(&title, &body)?
         };
         if self.hosts.tracker.milestones().is_none() {
-            self.log(
-                "posted=follow-up",
-                &[format!("issue={n}"), format!("k={k}")],
-            )?;
+            self.log(&filed_follow_up(&n, k))?;
         }
         Ok((n, action))
     }
@@ -97,10 +95,7 @@ impl Run<'_> {
         };
         let labels = self.draft_labels(d.areas.as_deref());
         let (n, action) = self.file_linked(&d.title, &d.body, &labels, milestone.as_ref())?;
-        self.log(
-            "posted=follow-up",
-            &[format!("issue={n}"), format!("k={k}")],
-        )?;
+        self.log(&filed_follow_up(&n, k))?;
         self.relate(&n, issue)?;
         Ok((n, action))
     }
@@ -205,10 +200,12 @@ impl Run<'_> {
             if !on_issue {
                 self.hosts.tracker.comment(&t, &body)?;
             }
-            self.log(
-                "posted=comment",
-                &[format!("issue={t}"), format!("sum={sum}")],
-            )?;
+            self.log(&Entry::Posted {
+                what: "comment",
+                issue: t.clone(),
+                sum: Some(sum.clone()),
+                k: None,
+            })?;
             action = Action::Commented;
         }
         if native {
@@ -624,10 +621,12 @@ impl Run<'_> {
             split.push(n.clone());
             self.set("split", &remote::ref_list(&split))?;
         }
-        self.log(
-            "posted=split",
-            &[format!("issue={n}"), format!("sum={sum}")],
-        )?;
+        self.log(&Entry::Posted {
+            what: "split",
+            issue: n.clone(),
+            sum: Some(sum),
+            k: None,
+        })?;
         if native {
             self.complete_split(&n)?;
         }
@@ -718,4 +717,14 @@ impl Run<'_> {
 fn milestone_url(issue_url: &str, m: u64) -> Option<String> {
     let at = issue_url.rfind("/issues/")?;
     Some(format!("{}/milestone/{m}", &issue_url[..at]))
+}
+
+/// Follow-up draft `k` filed as `issue`.
+fn filed_follow_up(issue: &ItemRef, k: u32) -> Entry {
+    Entry::Posted {
+        what: "follow-up",
+        issue: issue.clone(),
+        sum: None,
+        k: Some(k),
+    }
 }

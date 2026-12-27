@@ -2,6 +2,7 @@
 //! `gh api` write through to the repository the run named at gate 2.
 
 use crate::card::board::{self, LogError};
+use crate::card::entry::Entry;
 use crate::card::typed::{Name, Typed};
 use crate::store::{Board, Reader};
 
@@ -19,10 +20,10 @@ pub enum LiveRefused {
 fn log(
     db: &mut Board,
     slug: &str,
-    line: &str,
+    open: bool,
     now: &str,
 ) -> rusqlite::Result<Result<(), LiveRefused>> {
-    match db.write(|w| w.log(slug, line, &[], now)) {
+    match db.write(|w| w.record(slug, &Entry::LiveCheck { open }, now)) {
         Ok(()) => Ok(Ok(())),
         Err(LogError::Sql(e)) => Err(e),
         Err(_) => Ok(Err(LiveRefused::Card)),
@@ -55,7 +56,7 @@ pub fn start(
     let Ok(repo) = repo else {
         return Ok(repo);
     };
-    Ok(log(db, slug, "live-check=open", now)?.map(|()| repo))
+    Ok(log(db, slug, true, now)?.map(|()| repo))
 }
 
 /// Logs `live-check=closed`.
@@ -66,7 +67,7 @@ pub fn end(db: &mut Board, slug: &str, now: &str) -> rusqlite::Result<Result<(),
     if db.read(|r| r.state(slug))?.is_none() {
         return Ok(Err(LiveRefused::Card));
     }
-    log(db, slug, "live-check=closed", now)
+    log(db, slug, false, now)
 }
 
 /// `live-repo` of every run whose last `live-check=` is `open`; none when

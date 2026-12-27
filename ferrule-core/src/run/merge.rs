@@ -2,6 +2,7 @@
 //! a resolved merge concluded, a merge made by hand recorded, and the merge
 //! recorded on the run card.
 
+use crate::card::entry::Entry;
 use std::path::Path;
 
 use crate::card::board::{self, LogError};
@@ -174,18 +175,16 @@ fn log(
     from: &str,
     now: &str,
 ) -> Result<(), Error> {
-    db.write(|w| {
-        w.log(
-            slug,
-            &format!("merge={head}"),
-            &[format!("base={base}"), format!("from={from}")],
-            now,
-        )
-    })
-    .map_err(|e: LogError| match e {
-        LogError::Sql(e) => Error::Sql(e),
-        _ => Error::Card,
-    })
+    let entry = Entry::Merge {
+        head: head.to_owned(),
+        base: base.to_owned(),
+        from: from.to_owned(),
+    };
+    db.write(|w| w.record(slug, &entry, now))
+        .map_err(|e: LogError| match e {
+            LogError::Sql(e) => Error::Sql(e),
+            _ => Error::Card,
+        })
 }
 
 #[cfg(test)]

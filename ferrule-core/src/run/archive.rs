@@ -2,6 +2,7 @@
 //! worktree and moves its cards and artifacts into a compressed archive,
 //! and the export that writes an archive back out as files.
 
+use crate::card::entry::Entry;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -308,7 +309,7 @@ fn reviews(parent: &[Event]) -> String {
     for e in parent {
         match e.typed() {
             Typed::PlanReview(_) => plan += 1,
-            Typed::Review(_) => match e.arg("scope") {
+            Typed::Review { scope, .. } => match scope {
                 Some("stage") => stage += 1,
                 Some("batch") => batch += 1,
                 _ => branch += 1,
@@ -351,10 +352,7 @@ fn phase_times(parent: &[Event], stage_events: &[Event], start: &str) -> String 
             .iter()
             .filter(|e| {
                 !matches!(e.arg("scope"), Some("stage" | "batch"))
-                    && matches!(e.typed(), Typed::Review(v)
-                    if v == "clean" || v.strip_suffix("-resolved").is_some_and(|n| {
-                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
-                    }))
+                    && matches!(e.typed(), Typed::Review { result, .. } if result.settles())
             })
             .collect(),
     );
@@ -794,7 +792,7 @@ pub(crate) fn seal(
     if has_parent {
         for l in &s.checks {
             Writer::new(&tx)
-                .log(slug, check::EVENT, &l.args(), now)
+                .record(slug, &Entry::DesignCheck(l.clone()), now)
                 .map_err(|e| match e {
                     board::LogError::Card => Error::Card,
                     board::LogError::Sql(e) => Error::Sql(e),
@@ -802,11 +800,13 @@ pub(crate) fn seal(
                 })?;
         }
         if s.abandoned {
-            board::log_in(&tx, slug, "abandoned", now).map_err(|e| match e {
-                board::LogError::Card => Error::Card,
-                board::LogError::Sql(e) => Error::Sql(e),
-                board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
-            })?;
+            Writer::new(&tx)
+                .record(slug, &Entry::Abandoned, now)
+                .map_err(|e| match e {
+                    board::LogError::Card => Error::Card,
+                    board::LogError::Sql(e) => Error::Sql(e),
+                    board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
+                })?;
         }
         record(&Writer::new(&tx), slug, now, s.check)?;
     }

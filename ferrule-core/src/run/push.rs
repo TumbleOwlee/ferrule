@@ -2,6 +2,7 @@
 //! pass on it, the push logged and the draft PR opened or updated.
 
 use crate::card::board;
+use crate::card::entry::Entry;
 use crate::card::typed::Name;
 use crate::config::Level;
 use std::path::Path;
@@ -279,7 +280,7 @@ impl Run<'_> {
         if let Err(e) = pushed {
             return Ok(Err(PushRefused::Push(e)));
         }
-        self.log(&format!("pushed={sha}"), &[])?;
+        self.log(&Entry::Pushed { sha: sha.clone() })?;
         let body = match self.sync_body()? {
             Some(sync) => Body::Synced(sync),
             None => Body::Opened(self.open_pr()?.0),

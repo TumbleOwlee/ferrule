@@ -5,6 +5,7 @@
 //! tree passes again without running anything. A worktree with changes
 //! beyond `HEAD` is dirty: its pass is never cached.
 
+use crate::card::entry::Entry;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -650,22 +651,22 @@ pub fn run(
                 sha,
                 dirty: false,
                 ..
-            } => db.write(|w| {
-                w.log(
-                    slug,
-                    "gauntlet=pass",
-                    &[format!("cov={cov}"), format!("sha={sha}")],
-                    now,
-                )
-            })?,
+            } => {
+                let entry = Entry::GauntletPass {
+                    cov: cov.clone(),
+                    sha: sha.clone(),
+                };
+                db.write(|w| w.record(slug, &entry, now))?;
+            }
             Outcome::Fail {
                 step, sha, timeout, ..
             } if !dirty(&wt) => {
-                let mut args = vec![format!("step={step}"), format!("sha={sha}")];
-                if *timeout {
-                    args.push("reason=timeout".to_owned());
-                }
-                db.write(|w| w.log(slug, "gauntlet=fail", &args, now))?;
+                let entry = Entry::GauntletFail {
+                    step: step.clone(),
+                    sha: sha.clone(),
+                    timeout: *timeout,
+                };
+                db.write(|w| w.record(slug, &entry, now))?;
             }
             _ => {}
         }

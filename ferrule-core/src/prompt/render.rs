@@ -3,6 +3,7 @@
 //! orchestrator relays it verbatim and composes nothing itself. Approval
 //! and question stops are logged on the parent card.
 
+use crate::card::entry::{Entry, StopKind};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -260,9 +261,8 @@ impl Run<'_> {
         board::last_value(self.conn, self.slug, name)
     }
 
-    fn log(&mut self, event: &str, args: &[&str]) -> rusqlite::Result<()> {
-        let args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
-        match board::log(self.conn, self.slug, event, &args, self.now) {
+    fn log(&mut self, entry: &Entry) -> rusqlite::Result<()> {
+        match board::record(self.conn, self.slug, entry, self.now) {
             Err(board::LogError::Sql(e)) => Err(e),
             _ => Ok(()),
         }
@@ -656,10 +656,9 @@ pub(crate) fn render_in(
         _ => None,
     };
     if matches!(request, Request::Stage { .. }) {
-        run.log("stop", &["kind=stage"])?;
+        run.log(&Entry::Stop(StopKind::Approval(Gate::Stage)))?;
     } else {
-        let gate = format!("gate={}", request.gate().as_str());
-        run.log("stop", &["kind=approval", &gate])?;
+        run.log(&Entry::Stop(StopKind::Approval(request.gate())))?;
     }
     let mut out = vec![header(&approval.title, slug, &show, request)];
     out.extend(note);
@@ -713,7 +712,7 @@ fn header(title: &str, slug: &str, show: &[PathBuf], request: &Request) -> Strin
 fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<String>, Error> {
     let q = std::fs::read_to_string(run.art("question.md")).unwrap_or_default();
     let n = artifacts::questions(&q);
-    run.log("stop", &["kind=question"])?;
+    run.log(&Entry::Stop(StopKind::Question))?;
     let mut out = vec![format!(
         "Question · {} · {} · {} · {n} decision{}",
         run.slug,
@@ -731,7 +730,7 @@ fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<
 }
 
 fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
-    run.log("stop", &["kind=blocked"])?;
+    run.log(&Entry::Stop(StopKind::Blocked))?;
     let mut out = vec![
         format!("Question · {} · 1 decision", run.slug),
         format!("## 1. the push is refused: mismatch={mismatch}"),
@@ -760,7 +759,7 @@ fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
 }
 
 fn diverged(run: &mut Run, local: &str, remote: &str) -> Result<Vec<String>, Error> {
-    run.log("stop", &["kind=blocked"])?;
+    run.log(&Entry::Stop(StopKind::Blocked))?;
     Ok(vec![
         format!("Question · {} · 1 decision", run.slug),
         format!("## 1. the branch has diverged: local={local} remote={remote}"),
@@ -778,7 +777,7 @@ fn diverged(run: &mut Run, local: &str, remote: &str) -> Result<Vec<String>, Err
 fn blocked(run: &mut Run, stage: Option<u32>, reason: Option<&str>) -> Result<Vec<String>, Error> {
     let sid = sid(stage);
     let reason = reason.unwrap_or("");
-    run.log("stop", &["kind=blocked"])?;
+    run.log(&Entry::Stop(StopKind::Blocked))?;
     Ok(vec![
         format!(
             "Question · {} · {sid} · fe-implementer · 1 decision",
@@ -1058,7 +1057,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
 fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
     let mut out = String::from("approved");
     for e in seen(run.conn, run.layout, run.slug)? {
-        run.log(&e, &[])?;
+        run.log(&e)?;
         let _ = write!(out, " {e}");
     }
     Ok(vec![out])
@@ -1067,24 +1066,18 @@ fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
 /// The events an approval records: `spec-rev=` and `arch-rev=` of the
 /// files its marker shows, and decisions.md's line count. Read only, so a
 /// gate can log them in the transaction that records it.
-pub(crate) fn seen(
-    conn: &Connection,
-    layout: &Layout,
-    slug: &str,
-) -> rusqlite::Result<Vec<String>> {
+pub(crate) fn seen(conn: &Connection, layout: &Layout, slug: &str) -> rusqlite::Result<Vec<Entry>> {
     let mut out = Vec::new();
     for path in approval::shown(conn, slug)? {
-        let event = match path.file_name().and_then(|n| n.to_str()) {
-            Some("spec-diff.md") => "spec-rev",
-            Some("architecture.summary.md") => "arch-rev",
+        let entry: fn(u32) -> Entry = match path.file_name().and_then(|n| n.to_str()) {
+            Some("spec-diff.md") => Entry::SpecRev,
+            Some("architecture.summary.md") => Entry::ArchRev,
             _ => continue,
         };
-        if let Some(r) = rev_of(&path) {
-            out.push(format!("{event}={r}"));
-        }
+        out.extend(rev_of(&path).map(entry));
     }
     if let Ok(d) = std::fs::read_to_string(layout.run_dir(slug).join("decisions.md")) {
-        out.push(format!("decisions-seen={}", artifacts::line_count(&d)));
+        out.push(Entry::DecisionsSeen(artifacts::line_count(&d)));
     }
     Ok(out)
 }

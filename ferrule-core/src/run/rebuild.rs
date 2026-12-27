@@ -3,6 +3,8 @@
 //!
 //! The stages come from the draft PR's `## Stages` lines ([`stage_list`]).
 
+use crate::card::entry::Entry;
+use crate::card::typed::PrState;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -358,13 +360,7 @@ pub fn rebuild(
         id: slug.clone(),
         state: State::InProgress,
         fields,
-        log: vec![
-            (
-                "rebuild".to_owned(),
-                vec!["reason=board-missing".to_owned()],
-            ),
-            ("pr=draft".to_owned(), Vec::new()),
-        ],
+        log: vec![Entry::Rebuild, Entry::Pr(PrState::Draft)],
     }];
     let (stage_cards, next) = stage_cards(&slug, &branch, &st);
     cards.extend(stage_cards);
@@ -418,7 +414,9 @@ fn stage_cards(slug: &str, branch: &str, st: &[StageLine]) -> (Vec<NewCard>, Opt
                 ("tier".to_owned(), tier.as_str().to_owned()),
             ],
             log: if done {
-                vec![(format!("commit={}", commit.unwrap_or("")), Vec::new())]
+                vec![Entry::Commit {
+                    sha: commit.unwrap_or("").to_owned(),
+                }]
             } else {
                 Vec::new()
             },

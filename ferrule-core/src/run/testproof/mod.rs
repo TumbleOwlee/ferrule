@@ -5,6 +5,7 @@ mod detect;
 mod syntax;
 mod template;
 
+use crate::card::entry::Entry;
 use detect::Detector;
 
 use std::path::Path;
@@ -149,11 +150,11 @@ pub fn red(
         return Ok(Err(ProofRefused::NoFailure));
     }
     db.write(|w| {
-        let mut args = vec![format!("test={test}")];
-        if let Some(m) = mutation {
-            args.push(format!("mutation={m}"));
-        }
-        w.log(card, "test-red", &args, now).map_err(log_failed)
+        let entry = Entry::TestRed {
+            test: test.to_owned(),
+            mutation: mutation.map(str::to_owned),
+        };
+        w.record(card, &entry, now).map_err(log_failed)
     })?;
     Ok(Ok(vec![test.to_owned()]))
 }
@@ -226,8 +227,11 @@ pub fn pins(
         Pick::NoCommand => return Ok(Err(ProofRefused::NoCommand)),
         Pick::Prefix(p) => return Ok(Err(ProofRefused::Prefix(p))),
     }
-    let args = vec![format!("test={test}"), "--".to_owned(), why.to_owned()];
-    db.write(|w| w.log(card, "test-pins", &args, now).map_err(log_failed))?;
+    let entry = Entry::TestPins {
+        test: test.to_owned(),
+        why: why.to_owned(),
+    };
+    db.write(|w| w.record(card, &entry, now).map_err(log_failed))?;
     Ok(Ok(()))
 }
 

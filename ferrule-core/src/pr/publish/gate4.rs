@@ -5,6 +5,8 @@ use super::{
     Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, board, body, follow_up_numbers, git,
     numbers, remote, snapshot, spec, split_title,
 };
+use crate::card::entry::Entry;
+use crate::card::typed::PrState;
 
 /// Why `pr publish` did not mark the PR ready.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +111,7 @@ impl Run<'_> {
             self.hosts.code.ready(&pr_ref)?;
         }
         if !logged {
-            self.log("pr=ready", &[])?;
+            self.log(&Entry::Pr(PrState::Ready))?;
         }
         let mut filed = Vec::new();
         let mut new = false;
@@ -122,8 +124,7 @@ impl Run<'_> {
             filed.push(n);
         }
         if new {
-            let list: Vec<String> = filed.iter().map(ToString::to_string).collect();
-            self.log(&format!("follow-ups=[{}]", list.join(",")), &[])?;
+            self.log(&Entry::FollowUps(filed.clone()))?;
         }
         Ok(Ok((pr, filed)))
     }

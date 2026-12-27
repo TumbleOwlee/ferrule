@@ -1,6 +1,7 @@
 //! `stage commit`: a commit on the run's branch, never on the main branch,
 //! of a stage card in review, with `commit=<sha>` logged on the card.
 
+use crate::card::entry::Entry;
 use std::path::Path;
 
 use crate::card::board::{self, CardId, State};
@@ -320,47 +321,35 @@ fn log_commit(
     notes: &Notes,
     now: &str,
 ) -> Result<String, String> {
-    db.write(|w| w.log(id, &format!("commit={sha}"), &[], now))
-        .map_err(|e: board::LogError| e.to_string())?;
-    log_notes(db, id, replaced, notes, now)
-        .map(|()| id.to_owned())
-        .map_err(|e: board::LogError| e.to_string())
+    let entries = entries(sha, replaced, notes);
+    let (first, rest) = entries.split_at(1);
+    // Two writes: a refused note keeps the commit logged.
+    for batch in [first, rest] {
+        db.write(|w| batch.iter().try_for_each(|e| w.record(id, e, now)))
+            .map_err(|e: board::LogError| e.to_string())?;
+    }
+    Ok(id.to_owned())
 }
 
-/// Logs one `test-replaced` per pair, one `files-outside=` per outside path
-/// and `test-checks=skipped` when the test checks were skipped.
-fn log_notes(
-    db: &mut Board,
-    id: &str,
-    replaced: &[(String, String)],
-    notes: &Notes,
-    now: &str,
-) -> Result<(), board::LogError> {
-    db.write(|w| {
-        for (old, new) in replaced {
-            w.log(
-                id,
-                "test-replaced",
-                &[format!("old={old}"), format!("new={new}")],
-                now,
-            )?;
-        }
-        for path in &notes.outside {
-            w.log(id, &format!("files-outside={path}"), &[], now)?;
-        }
-        if let Some(skipped) = &notes.skipped {
-            let args = match skipped {
-                Skipped::NoCommand => vec!["reason=no-command".to_owned()],
-                Skipped::NoDetection(p) if p.is_empty() => vec!["reason=no-detection".to_owned()],
-                Skipped::NoDetection(p) => vec![
-                    "reason=no-detection".to_owned(),
-                    format!("prefixes={}", p.join(",")),
-                ],
-            };
-            w.log(id, "test-checks=skipped", &args, now)?;
-        }
-        Ok(())
-    })
+/// The commit's line, then one `test-replaced` per pair, one
+/// `files-outside=` per outside path and `test-checks=skipped` when the test
+/// checks were skipped.
+fn entries(sha: &str, replaced: &[(String, String)], notes: &Notes) -> Vec<Entry> {
+    let mut out = vec![Entry::Commit {
+        sha: sha.to_owned(),
+    }];
+    out.extend(replaced.iter().map(|(old, new)| Entry::TestReplaced {
+        old: old.clone(),
+        new: new.clone(),
+    }));
+    out.extend(
+        notes
+            .outside
+            .iter()
+            .map(|path| Entry::FilesOutside { path: path.clone() }),
+    );
+    out.extend(notes.skipped.clone().map(Entry::TestChecksSkipped));
+    out
 }
 
 /// The card and its state and, when asked or when the run names one, its branch.

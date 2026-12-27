@@ -2,5 +2,6 @@
 
 pub mod board;
 pub mod dump;
+pub mod entry;
 pub mod typed;
 pub mod vocab;

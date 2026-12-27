@@ -2,6 +2,7 @@
 //! the cards logged mapped onto the rebased ones, and the rebase recorded
 //! on the run card.
 
+use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
 use crate::card::board::{self, LogError, State};
@@ -321,14 +322,14 @@ pub fn rebase(
     let from = git::short(&wt, &old_head).unwrap_or_default();
     db.write(|w| {
         for (card, sha) in &pairs {
-            w.log(card, &format!("commit={sha}"), &[], now)?;
+            w.record(card, &Entry::Commit { sha: sha.clone() }, now)?;
         }
-        w.log(
-            slug,
-            &format!("rebase={head}"),
-            &[format!("base={base}"), format!("from={from}")],
-            now,
-        )
+        let entry = Entry::Rebase {
+            head: head.clone(),
+            base: base.clone(),
+            from: from.clone(),
+        };
+        w.record(slug, &entry, now)
     })
     .map_err(|e: LogError| match e {
         LogError::Sql(e) => Error::Sql(e),
