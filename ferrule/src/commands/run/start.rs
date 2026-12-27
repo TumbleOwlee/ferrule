@@ -45,7 +45,8 @@ pub(super) fn init(slug: &str, spec: gate::Init<'_>, out: &mut impl Write) -> io
     let layout = layout();
     let config = crate::commands::config()?;
     let mut s = create_store()?;
-    match gate::init(&mut s, &layout, &config, slug, spec, &board::now()) {
+    let tracker = remote::issue_tracker(&config, &layout.root);
+    match gate::init(&mut s, &layout, &*tracker, slug, spec, &board::now()) {
         Ok(slice) => {
             write!(out, "init=done slug={slug}")?;
             match slice {

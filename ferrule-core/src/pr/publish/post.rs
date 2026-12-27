@@ -40,20 +40,20 @@ impl Run<'_> {
             .into_iter()
             .find_map(|(n, _, kk)| if kk == Some(k) { n } else { None })
         {
-            if self.tracker.milestones().is_some() {
+            if self.hosts.tracker.milestones().is_some() {
                 self.relate(&n, &issue)?;
             }
             return Ok((n, Action::Recorded));
         }
         let text = self.artifact(&format!("follow-up-{k}.md"))?;
-        let (n, action) = if self.tracker.milestones().is_some() {
+        let (n, action) = if self.hosts.tracker.milestones().is_some() {
             self.file_native_follow_up(&text, &issue, k)?
         } else {
             let (title, body) = split_title(&text);
             let body = format!("{}\n\nFound in {}\n", body.trim_end(), issue.cite());
             self.adopt_or_create(&title, &body)?
         };
-        if self.tracker.milestones().is_none() {
+        if self.hosts.tracker.milestones().is_none() {
             self.log(
                 "posted=follow-up",
                 &[format!("issue={n}"), format!("k={k}")],
@@ -109,7 +109,7 @@ impl Run<'_> {
     fn draft_labels(&self, areas: Option<&[String]>) -> Vec<String> {
         match areas {
             Some(a) if !a.is_empty() => {
-                artifacts::area_labels(&self.root.join("docs").join("specs"), a)
+                artifacts::area_labels(&self.layout.root.join("docs").join("specs"), a)
             }
             _ => self.run_labels(),
         }
@@ -128,7 +128,7 @@ impl Run<'_> {
         let ms = self.milestones()?;
         let found = match milestone {
             Some((m, _)) => ms.find_open_in(*m, title)?,
-            None => self.tracker.find_open(title)?,
+            None => self.hosts.tracker.find_open(title)?,
         };
         if let Some(n) = found {
             self.edit_if_changed(&n, title, body)?;
@@ -167,7 +167,7 @@ impl Run<'_> {
         let text = self.artifact("issue-comment.md")?;
         let text = attribution::strip(&text).unwrap_or(text);
         let sum = crate::install::hash(&text);
-        let native = self.tracker.milestones().is_some();
+        let native = self.hosts.tracker.milestones().is_some();
         let milestone = if native {
             self.write_kept_change()?
         } else {
@@ -196,13 +196,14 @@ impl Run<'_> {
                 continue;
             }
             let on_issue = self
+                .hosts
                 .tracker
                 .view(&t)?
                 .comments
                 .iter()
                 .any(|c| c.body.contains(&marker));
             if !on_issue {
-                self.tracker.comment(&t, &body)?;
+                self.hosts.tracker.comment(&t, &body)?;
             }
             self.log(
                 "posted=comment",
@@ -267,13 +268,14 @@ impl Run<'_> {
     /// # Errors
     /// The state database.
     pub fn files_milestone(&self) -> Result<bool, Error> {
-        Ok(self.field("kind")?.as_deref() == Some("epic") && self.tracker.milestones().is_some())
+        Ok(self.field("kind")?.as_deref() == Some("epic")
+            && self.hosts.tracker.milestones().is_some())
     }
 
     fn milestones(&self) -> Result<&dyn Milestones, Error> {
-        self.tracker.milestones().ok_or_else(|| {
+        self.hosts.tracker.milestones().ok_or_else(|| {
             Error::Remote(remote::Error::Unsupported {
-                host: self.tracker.name(),
+                host: self.hosts.tracker.name(),
                 op: "milestones",
             })
         })
@@ -298,6 +300,7 @@ impl Run<'_> {
             let ms = self.milestones()?;
             if ms.links(&i)?.open {
                 let to = self
+                    .hosts
                     .tracker
                     .view(&i)?
                     .url
@@ -346,7 +349,7 @@ impl Run<'_> {
     }
 
     fn file_run(&mut self, reuse: Option<ItemRef>) -> Result<(ItemRef, Action), Error> {
-        let native = self.tracker.milestones().is_some();
+        let native = self.hosts.tracker.milestones().is_some();
         let metadata = if native {
             body::Metadata::Native
         } else {
@@ -386,20 +389,20 @@ impl Run<'_> {
             self.edit_if_changed(n, title, body)?;
             self.label_missing(n, &self.run_labels())?;
         } else {
-            self.tracker.edit(n, title, body)?;
+            self.hosts.tracker.edit(n, title, body)?;
         }
         Ok(n.clone())
     }
 
     fn adopt_or_create_native(&self, title: &str, body: &str) -> Result<(ItemRef, Action), Error> {
         let labels = self.run_labels();
-        if let Some(n) = self.tracker.find_open(title)? {
+        if let Some(n) = self.hosts.tracker.find_open(title)? {
             self.edit_if_changed(&n, title, body)?;
             self.label_missing(&n, &labels)?;
             return Ok((n, Action::Adopted));
         }
         let n = if labels.is_empty() {
-            self.tracker.create(title, body)?
+            self.hosts.tracker.create(title, body)?
         } else {
             let ms = self.milestones()?;
             ms.ensure_labels(&labels)?;
@@ -418,16 +421,16 @@ impl Run<'_> {
         let brief = std::fs::read_to_string(self.layout.run_dir(self.slug).join("spec-diff.md"))
             .unwrap_or_default();
         artifacts::area_labels(
-            &self.root.join("docs").join("specs"),
+            &self.layout.root.join("docs").join("specs"),
             &artifacts::brief_areas(&brief),
         )
     }
 
     /// Edits `n` only when its body or its title differs from the text.
     fn edit_if_changed(&self, n: &ItemRef, title: &str, body: &str) -> Result<(), Error> {
-        let item = self.tracker.view(n)?;
+        let item = self.hosts.tracker.view(n)?;
         if item.body.trim_end() != body.trim_end() || !item.head.contains(&format!(" {title} [")) {
-            self.tracker.edit(n, title, body)?;
+            self.hosts.tracker.edit(n, title, body)?;
         }
         Ok(())
     }
@@ -457,7 +460,7 @@ impl Run<'_> {
             return Err(Error::Body(body::Error::NoSlice(slice)));
         };
         let mut slots = remote::slots(self.field("slices")?.as_deref());
-        let native = self.tracker.milestones().is_some();
+        let native = self.hosts.tracker.milestones().is_some();
         if let Some(Some(n)) = slots.get(at) {
             if native {
                 self.complete_blockers(slice, &slots, n)?;
@@ -546,7 +549,7 @@ impl Run<'_> {
                         .unwrap_or_default();
                 artifacts::brief_areas(&brief)
             });
-        let labels = artifacts::area_labels(&self.root.join("docs").join("specs"), &areas);
+        let labels = artifacts::area_labels(&self.layout.root.join("docs").join("specs"), &areas);
         let ms = self.milestones()?;
         let (n, action) = if let Some(n) = ms.find_open_in(m, title)? {
             self.edit_if_changed(&n, title, body)?;
@@ -596,7 +599,7 @@ impl Run<'_> {
     /// names the issue the text became.
     fn file_split(&mut self) -> Result<(ItemRef, Action), Error> {
         self.issue()?;
-        let native = self.tracker.milestones().is_some();
+        let native = self.hosts.tracker.milestones().is_some();
         let sum = crate::install::hash(&self.artifact("split-issue.md")?);
         let filed = self.posted("split")?.into_iter().find_map(|(n, s, _)| {
             if s.as_deref() == Some(sum.as_str()) {
@@ -705,7 +708,7 @@ impl Run<'_> {
         let (n, action) = self.adopt_or_create(&title, &text)?;
         if let (Some(e), Action::Created) = (&epic, action) {
             let note = format!("Split off {} from {issue}.\n", n.cite());
-            self.tracker.comment(e, &note)?;
+            self.hosts.tracker.comment(e, &note)?;
         }
         Ok((n, action))
     }

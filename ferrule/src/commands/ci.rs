@@ -1,6 +1,7 @@
 //! `ferrule ci`: checks of the code, local and remote.
 
 use ferrule_core::card::board::Slug;
+use ferrule_core::remote::Hosts;
 use std::io::{self, Write};
 
 use clap::Subcommand;
@@ -252,7 +253,14 @@ fn wait(slug: &str, out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("ci"));
     };
-    let w = match ci::wait(&mut s, &layout, &config, slug, board::now) {
+    let w = match ci::wait(
+        &mut s,
+        &layout,
+        &config,
+        &Hosts::from_config(&config, &layout.root),
+        slug,
+        board::now,
+    ) {
         Ok(w) => w,
         Err(e) => {
             if let Some(r) = e.refusal(slug) {

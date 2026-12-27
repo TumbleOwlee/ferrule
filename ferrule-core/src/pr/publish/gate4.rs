@@ -75,7 +75,7 @@ impl Run<'_> {
             None => self.open_pr()?.0,
         };
         let pr_ref = ItemRef::Number(pr);
-        let threads = self.host.threads(&pr_ref)?.threads.len();
+        let threads = self.hosts.code.threads(&pr_ref)?.threads.len();
         if threads > 0 {
             return Ok(Err(PublishRefused::Threads(threads)));
         }
@@ -101,12 +101,12 @@ impl Run<'_> {
         // Logged and ready, or merged or closed since: nothing to mark, the
         // follow-ups still to file.
         let ready = logged && {
-            let s = self.host.status(&pr_ref)?;
+            let s = self.hosts.code.status(&pr_ref)?;
             s.state != remote::PrState::Open || !s.draft
         };
         if !ready {
-            self.host.edit(&pr_ref, Some(&title), &body)?;
-            self.host.ready(&pr_ref)?;
+            self.hosts.code.edit(&pr_ref, Some(&title), &body)?;
+            self.hosts.code.ready(&pr_ref)?;
         }
         if !logged {
             self.log("pr=ready", &[])?;
@@ -138,7 +138,7 @@ impl Run<'_> {
             .first()
             .copied()
             .ok_or(Error::NoPr)?;
-        let checks = self.host.checks_watch(&ItemRef::Number(pr))?;
+        let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
         std::fs::write(self.layout.run_dir(self.slug).join("ci.log"), &checks.raw)
             .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
         Ok(checks)

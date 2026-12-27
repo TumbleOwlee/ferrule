@@ -5,7 +5,7 @@ use crate::config::Config;
 use crate::pr::publish::{self, Run};
 use crate::project::Layout;
 use crate::refusal::Refusal;
-use crate::remote;
+use crate::remote::{self, Hosts};
 use crate::run::next::{self, At, Status};
 use crate::store::Board;
 
@@ -60,11 +60,12 @@ pub fn wait(
     db: &mut Board,
     layout: &Layout,
     config: &Config,
+    hosts: &Hosts,
     slug: &str,
     now: impl Fn() -> String,
 ) -> Result<Waited, Error> {
     let began = now();
-    let waited = Run::new(db, layout, config, &layout.root, slug, &began).wait_ci();
+    let waited = Run::new(db, layout, config, slug, &began, hosts).wait_ci();
     let checks = match waited {
         Ok(c) => c,
         Err(publish::Error::NoPr) => return Err(Error::NoPr),
@@ -78,9 +79,7 @@ pub fn wait(
             .read(|r| r.field(slug, "branch"))
             .map_err(|e| Error::Publish(publish::Error::Sql(e)))?
             .unwrap_or_default();
-        if let Ok(found) =
-            remote::code_host(config, &layout.root).failed(&branch, remote::Query::default())
-        {
+        if let Ok(found) = hosts.code.failed(&branch, remote::Query::default()) {
             lines = found;
         }
     }

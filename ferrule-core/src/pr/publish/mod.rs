@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::hook::attribution;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
-use crate::remote::{CodeHost, IssueTracker, ItemRef, PrStatus};
+use crate::remote::{Hosts, ItemRef, PrStatus};
 use crate::store::{Board, snapshot};
 use crate::{git, remote, spec};
 
@@ -248,36 +248,29 @@ pub struct Run<'a> {
     pub(crate) conn: &'a mut Connection,
     pub layout: &'a Layout,
     pub config: &'a Config,
-    /// Where `gh` runs: the repository's checkout.
-    pub root: &'a Path,
     pub slug: &'a str,
     pub now: &'a str,
-    /// The configured code host, the PR's.
-    pub host: Box<dyn CodeHost>,
-    /// The configured issue tracker, the issues'.
-    pub tracker: Box<dyn IssueTracker>,
+    /// The configured code host and issue tracker.
+    pub hosts: &'a Hosts,
 }
 
 impl<'a> Run<'a> {
-    /// The publish run for `slug` over the board `db`, on the configured
-    /// code host and issue tracker.
+    /// The publish run for `slug` over the board `db`, on `hosts`.
     pub fn new(
         db: &'a mut Board,
         layout: &'a Layout,
         config: &'a Config,
-        root: &'a Path,
         slug: &'a str,
         now: &'a str,
+        hosts: &'a Hosts,
     ) -> Self {
         Run {
             conn: db.conn_mut(),
             layout,
             config,
-            root,
             slug,
             now,
-            host: crate::remote::code_host(config, root),
-            tracker: crate::remote::issue_tracker(config, root),
+            hosts,
         }
     }
 }
@@ -342,11 +335,11 @@ impl Run<'_> {
     /// Adopts the user's open issue titled `title`, giving it `body`, else
     /// files a new one.
     fn adopt_or_create(&self, title: &str, body: &str) -> Result<(ItemRef, Action), Error> {
-        if let Some(n) = self.tracker.find_open(title)? {
-            self.tracker.edit(&n, title, body)?;
+        if let Some(n) = self.hosts.tracker.find_open(title)? {
+            self.hosts.tracker.edit(&n, title, body)?;
             return Ok((n, Action::Adopted));
         }
-        Ok((self.tracker.create(title, body)?, Action::Created))
+        Ok((self.hosts.tracker.create(title, body)?, Action::Created))
     }
 }
 
@@ -367,7 +360,7 @@ impl Run<'_> {
         let mut differ = Vec::new();
         if let Some(issue) = remote::refs(self.field("issue")?.as_deref()).first() {
             let n = issue.cite();
-            match self.tracker.view(issue) {
+            match self.hosts.tracker.view(issue) {
                 Ok(item) => {
                     if !item.open {
                         differ.push(format!("issue {n} is not open"));
@@ -386,7 +379,7 @@ impl Run<'_> {
         }
         if let Some(&n) = numbers(self.field("pr")?.as_deref()).first() {
             let ready = self.published()?;
-            match self.host.status(&ItemRef::Number(n)) {
+            match self.hosts.code.status(&ItemRef::Number(n)) {
                 Ok(PrStatus {
                     state,
                     draft,
@@ -493,16 +486,20 @@ mod tests {
         (dir, db, layout, FakeHost::default())
     }
 
+    fn hosts(host: &FakeHost, tracker: &FakeTracker) -> Hosts {
+        Hosts {
+            code: Box::new(host.clone()),
+            tracker: Box::new(tracker.clone()),
+        }
+    }
+
     fn run_on<'a>(
         db: &'a mut Board,
         layout: &'a Layout,
         config: &'a Config,
-        host: &FakeHost,
+        hosts: &'a Hosts,
     ) -> Run<'a> {
-        let mut run = Run::new(db, layout, config, &layout.root, "r", "2026-01-02T03:04");
-        run.host = Box::new(host.clone());
-        run.tracker = Box::new(FakeTracker::default());
-        run
+        Run::new(db, layout, config, "r", "2026-01-02T03:04", hosts)
     }
 
     #[test]
@@ -513,8 +510,8 @@ mod tests {
         tracker.0.borrow_mut().open =
             vec![(30, "Retry client".into()), (31, "Retry clients".into())];
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
             run.file(Target::Run, None).unwrap(),
             (ItemRef::Number(31), Action::Adopted)
@@ -543,8 +540,8 @@ mod tests {
         tracker.0.borrow_mut().next = 8;
         tracker.0.borrow_mut().no_milestones = true;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
             run.file(Target::Run, None).unwrap(),
             (ItemRef::Number(8), Action::Created)
@@ -566,8 +563,8 @@ mod tests {
         std::fs::write(layout.run_dir("r").join("issue-comment.md"), "Kept R3.\n").unwrap();
         let tracker = tracker_with(|s| s.no_milestones = true);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
             run.file(Target::Comment, None).unwrap(),
             (ItemRef::Number(12), Action::Commented)
@@ -588,8 +585,8 @@ mod tests {
         std::fs::write(layout.run_dir("r").join("issue-comment.md"), "Kept R3.\n").unwrap();
         let tracker = FakeTracker::default();
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         run.file(Target::Comment, None).unwrap();
         let posted = tracker.0.borrow().comments.clone();
         assert!(
@@ -602,8 +599,8 @@ mod tests {
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         assert_eq!(deleted, 1);
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         run.file(Target::Comment, None).unwrap();
         assert_eq!(tracker.0.borrow().comments.len(), 1);
     }
@@ -614,8 +611,8 @@ mod tests {
         let tracker = FakeTracker::default();
         tracker.0.borrow_mut().read_only = true;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         let e = run.file(Target::Run, None).unwrap_err();
         assert_eq!(
             e.refusal("post").unwrap().to_string(),
@@ -635,7 +632,8 @@ mod tests {
             comments: vec![("al".into(), "t".into(), "fix".into())],
         }];
         let config = Config::default();
-        let got = run_on(&mut db, &layout, &config, &host)
+        let fakes = hosts(&host, &FakeTracker::default());
+        let got = run_on(&mut db, &layout, &config, &fakes)
             .publish(None)
             .unwrap();
         assert_eq!(got, Err(PublishRefused::Threads(1)));
@@ -673,7 +671,8 @@ mod tests {
     fn ut_sync_body_before_publish_writes_the_draft_body() {
         let (_dir, mut db, layout, host) = synced(false, true, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.starts_with("Draft"));
         assert!(host.calls().contains(&"edit 41".to_owned()));
@@ -686,7 +685,8 @@ mod tests {
         let (_dir, mut db, layout, host) = synced(true, false, "Retries with backoff.");
         "Kept title".clone_into(&mut host.0.borrow_mut().title);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         let s = host.0.borrow();
         assert!(!s.body.starts_with("Draft"));
@@ -700,7 +700,8 @@ mod tests {
     fn ut_sync_body_after_publish_follows_the_run_state() {
         let (_dir, mut db, layout, host) = synced(true, false, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(!host.0.borrow().body.contains("review clean"));
         run.log("review=clean", &[]).unwrap();
@@ -715,7 +716,8 @@ mod tests {
     fn ut_sync_body_keeps_the_draft_body_on_a_host_ready_pr() {
         let (_dir, mut db, layout, host) = synced(false, false, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.starts_with("Draft"));
     }
@@ -726,7 +728,8 @@ mod tests {
     fn ut_sync_body_keeps_the_full_body_on_a_host_draft_pr() {
         let (_dir, mut db, layout, host) = synced(true, true, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         let s = host.0.borrow();
         assert!(!s.body.starts_with("Draft"));
@@ -739,7 +742,8 @@ mod tests {
     fn ut_sync_body_refuses_a_full_body_naming_a_stage() {
         let (_dir, mut db, layout, host) = synced(true, false, "Fixed in s2.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert!(matches!(run.sync_body().unwrap(), Some(Sync::Refused(_))));
         assert_eq!(host.0.borrow().body, "stale");
         assert!(!host.calls().iter().any(|c| c.starts_with("edit")));
@@ -755,7 +759,8 @@ mod tests {
             s.draft = true;
         }
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.open_pr().unwrap(), (41, true));
         assert_eq!(run.open_pr().unwrap(), (41, false));
         assert_eq!(
@@ -775,7 +780,8 @@ mod tests {
         let (_dir, mut db, layout, host) = setup(&[("branch", "feat/r")]);
         host.0.borrow_mut().next = 7;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.open_pr().unwrap(), (7, true));
         assert_eq!(
             host.calls(),
@@ -866,8 +872,8 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = tracker_with(|s| s.next = 3);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert!(run.files_milestone().unwrap());
         assert_eq!(run.file_epic(None).unwrap(), (3, Action::Created));
         assert_eq!(
@@ -883,11 +889,12 @@ mod tests {
     fn ut_only_an_epic_on_a_milestone_tracker_files_a_milestone() {
         let (_dir, mut db, layout, host) = setup(&[]);
         let config = Config::default();
-        let run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let run = run_on(&mut db, &layout, &config, &fakes);
         assert!(!run.files_milestone().unwrap());
         let (_dir, mut db, layout, host) = epic_setup(&[]);
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker_with(|s| s.no_milestones = true));
+        let fakes = hosts(&host, &tracker_with(|s| s.no_milestones = true));
+        let run = run_on(&mut db, &layout, &config, &fakes);
         assert!(!run.files_milestone().unwrap());
     }
 
@@ -897,8 +904,8 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = FakeTracker::default();
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         run.file_epic(None).unwrap();
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("## Goal\nReconnect."), "{d}");
@@ -923,8 +930,8 @@ mod tests {
             );
         });
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.file_epic(None).unwrap(), (3, Action::Created));
         let calls = tracker.calls();
         assert!(calls.contains(&"close 12".to_owned()), "{calls:?}");
@@ -932,8 +939,8 @@ mod tests {
         assert_eq!(field(&mut db, "issue").as_deref(), Some("12"));
         // The issue is closed now: a rerun closes nothing again.
         tracker.0.borrow_mut().links.get_mut(&12).unwrap().open = false;
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         run.file_epic(None).unwrap();
         assert_eq!(
             tracker.calls().iter().filter(|c| *c == "close 12").count(),
@@ -947,8 +954,8 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "stale", true)]);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.file_epic(None).unwrap(), (4, Action::Adopted));
         assert_eq!(field(&mut db, "milestone").as_deref(), Some("4"));
         assert!(tracker.calls().contains(&"set_description 4".to_owned()));
@@ -958,8 +965,8 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("create_milestone"))
         );
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.file_epic(None).unwrap(), (4, Action::Recorded));
         assert_eq!(
             tracker
@@ -971,8 +978,8 @@ mod tests {
             "an unchanged description is not written again"
         );
         tracker.0.borrow_mut().milestones[0].description = "edited by hand".into();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.file_epic(None).unwrap(), (4, Action::Edited));
     }
 
@@ -990,8 +997,8 @@ mod tests {
         let old = crate::issue::changelog::append("old brief\n", &entry);
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, &old, true)]);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.file_epic(None).unwrap(), (4, Action::Edited));
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("ferrule:change sum=abc"), "{d}");
@@ -1006,8 +1013,8 @@ mod tests {
         for fields in [&[][..], &[("milestone", "4")]] {
             let (_dir, mut db, layout, host) = epic_setup(fields);
             let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "x", false)]);
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             assert!(matches!(
                 run.file_epic(None),
                 Err(Error::MilestoneClosed(4))
@@ -1029,8 +1036,8 @@ mod tests {
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "x", true)]);
         let config = Config::default();
         for _ in 0..2 {
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             run.file_epic(None).unwrap();
         }
         assert!(
@@ -1059,8 +1066,8 @@ mod tests {
         n: u32,
     ) -> Result<(ItemRef, Action), Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
         run.file(Target::Slice(n), None)
     }
 
@@ -1288,8 +1295,8 @@ mod tests {
         let tracker = tracker_with(|s| s.open = vec![(31, "Retry clients".into())]);
         let config = Config::default();
         for _ in 0..2 {
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             assert_eq!(
                 run.file(Target::Run, None).unwrap(),
                 (ItemRef::Number(31), Action::Adopted)
@@ -1323,8 +1330,8 @@ mod tests {
                 s.next = 8;
                 s.open = open;
             });
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             run.file(Target::Run, reuse).unwrap();
             let calls = tracker.calls();
             assert!(
@@ -1382,8 +1389,8 @@ mod tests {
         target: Target,
     ) -> Result<(ItemRef, Action), Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
         run.file(target, None)
     }
 
@@ -1394,8 +1401,8 @@ mod tests {
         tracker: &FakeTracker,
     ) -> Result<Commented, Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
         run.comment()
     }
 
@@ -1506,8 +1513,8 @@ mod tests {
         std::fs::create_dir_all(layout.root.join("docs/specs/runs")).unwrap();
         let tracker = tracker_with(|s| s.next = 8);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         run.file(Target::Run, None).unwrap();
         let calls = tracker.calls();
         assert!(

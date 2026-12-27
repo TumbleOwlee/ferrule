@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::config::{Coverage, Level, Step, Test};
+use crate::config::{Coverage, Level, Step};
 use crate::git;
 use crate::refusal::Refusal;
 use crate::run::testproof::{TestCommand, TestCommands};
@@ -267,7 +267,7 @@ pub struct Steps<'a> {
     /// touches no crate or the stack is not Rust.
     pub unreviewed: bool,
     /// The `[test]` table the stage's new tests run with.
-    pub test: &'a Test,
+    pub test: &'a TestCommands,
 }
 
 /// Package names of the crates whose files differ between `base` and the
@@ -452,15 +452,11 @@ impl TestCall {
 /// per test; commands without test detection add none. A call's step has
 /// `coverage: None`, `at: []` and its command's timeout.
 fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
-    let (Some(_), Some(base), Ok(commands)) = (
-        steps.stage,
-        steps.base,
-        TestCommands::from_config(steps.test),
-    ) else {
+    let (Some(_), Some(base)) = (steps.stage, steps.base) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for command in commands.iter() {
+    for command in steps.test.iter() {
         let Some(detect) = &command.detect else {
             continue;
         };
@@ -767,7 +763,7 @@ mod tests {
             files: Vec::new(),
             declare: None,
         };
-        let test = Test {
+        let test = crate::config::RawTest {
             command: vec![config],
             timeout: Duration::from_secs(5),
         };
@@ -844,10 +840,8 @@ mod tests {
         base: Option<&'a str>,
         stack: Option<&'a str>,
     ) -> Steps<'a> {
-        static NO_TEST: Test = Test {
-            command: Vec::new(),
-            timeout: Duration::from_secs(5),
-        };
+        static NO_TEST: std::sync::LazyLock<TestCommands> =
+            std::sync::LazyLock::new(TestCommands::default);
         Steps {
             all: steps,
             level,

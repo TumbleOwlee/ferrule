@@ -29,12 +29,14 @@ impl Run<'_> {
             )
         })?;
         let (title, body) = split_title(&rendered);
-        let adopted = self.host.find_open(&branch)?;
+        let adopted = self.hosts.code.find_open(&branch)?;
         let n = match adopted {
             Some(n) => n,
-            None => self
-                .host
-                .create_draft(&branch, &self.config.main_branch, &title, &body)?,
+            None => {
+                self.hosts
+                    .code
+                    .create_draft(&branch, &self.config.main_branch, &title, &body)?
+            }
         };
         self.set("pr", &n.to_string())?;
         if !board::events(self.conn, self.slug, &[Name::Pr])?
@@ -70,11 +72,11 @@ impl Run<'_> {
         };
         let (_, body) = split_title(&rendered);
         let pr = ItemRef::Number(n);
-        let current = self.host.status(&pr)?.body;
+        let current = self.hosts.code.status(&pr)?.body;
         if current.trim_end() == body.trim_end() {
             return Ok(Some(Sync::Unchanged));
         }
-        self.host.edit(&pr, None, &body)?;
+        self.hosts.code.edit(&pr, None, &body)?;
         Ok(Some(Sync::Pushed))
     }
 }

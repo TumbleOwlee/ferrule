@@ -4,11 +4,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use clap::{Args, Subcommand, ValueEnum};
+use ferrule_core::body::Metadata;
 use ferrule_core::card::board;
+use ferrule_core::config::Config;
 use ferrule_core::project::{self, Layout};
-use ferrule_core::prompt::render::{Kind, Viewed};
+use ferrule_core::prompt::render::{Request, Viewed};
 use ferrule_core::prompt::{self, approval};
 use ferrule_core::refusal::Refusal;
+use ferrule_core::remote;
 
 use super::board::store;
 use super::exit;
@@ -389,59 +392,69 @@ fn show(files: &[PathBuf], with_lines: bool, out: &mut impl Write) -> io::Result
     Ok(code)
 }
 
-fn kind(k: PromptKind) -> Kind {
-    match k {
-        PromptKind::Gate1 => Kind::Gate1,
-        PromptKind::Arch => Kind::Arch,
-        PromptKind::Epic => Kind::Epic,
-        PromptKind::Gate2 => Kind::Gate2,
-        PromptKind::Stage => Kind::Stage,
-        PromptKind::Replan => Kind::Replan,
-        PromptKind::Gate4 => Kind::Gate4,
-        PromptKind::Question => Kind::Question,
-        PromptKind::Blocked => Kind::Blocked,
-        PromptKind::Auto => Kind::Auto,
-        PromptKind::Gate2Notice => Kind::Gate2Notice,
-        PromptKind::ReplanNotice => Kind::ReplanNotice,
-        PromptKind::Approved => Kind::Approved,
+/// The flags the kind reads.
+fn request(args: &PromptRenderArgs) -> Request {
+    let issue = args.issue.clone();
+    match args.kind {
+        PromptKind::Gate1 => Request::Gate1 {
+            epic: args.epic,
+            reason: args.reason.clone(),
+        },
+        PromptKind::Arch => Request::Arch,
+        PromptKind::Epic => Request::Epic { issue },
+        PromptKind::Gate2 => Request::Gate2 { issue },
+        PromptKind::Stage => Request::Stage {
+            stage: args.stage,
+            reason: args.reason.clone(),
+            detail: args.detail.clone(),
+        },
+        PromptKind::Replan => Request::Replan { from: args.from },
+        PromptKind::Gate4 => Request::Gate4 {
+            pr: args.pr.clone(),
+        },
+        PromptKind::Question => Request::Question {
+            at: args.at.clone(),
+            agent: args.agent.clone(),
+        },
+        // clap refuses a mix of the three flags.
+        PromptKind::Blocked => match (&args.local, &args.remote, &args.mismatch) {
+            (Some(local), Some(remote), _) => Request::Diverged {
+                local: local.clone(),
+                remote: remote.clone(),
+            },
+            (.., Some(mismatch)) => Request::PushRefused {
+                mismatch: mismatch.clone(),
+            },
+            _ => Request::Blocked {
+                stage: args.stage,
+                reason: args.reason.clone(),
+            },
+        },
+        PromptKind::Auto => Request::Auto { stage: args.stage },
+        PromptKind::Gate2Notice => Request::Gate2Notice { issue },
+        PromptKind::ReplanNotice => Request::ReplanNotice { from: args.from },
+        PromptKind::Approved => Request::Approved,
     }
 }
 
-/// The flags as the `(key, value)` pairs `prompt::render` reads.
-fn pairs(args: &PromptRenderArgs) -> Vec<(String, String)> {
-    let mut pairs = Vec::new();
-    let stages = [("stage", args.stage), ("from", args.from)];
-    for (k, n) in stages {
-        if let Some(n) = n {
-            pairs.push((k.to_owned(), format!("s{n}")));
-        }
+/// Who holds an epic and its links on the configured tracker; the issue text
+/// when the configuration does not load.
+fn metadata(layout: &Layout) -> Metadata {
+    let native = Config::load(&layout.root).is_ok_and(|c| {
+        remote::issue_tracker(&c, &layout.root)
+            .milestones()
+            .is_some()
+    });
+    if native {
+        Metadata::Native
+    } else {
+        Metadata::Prose
     }
-    let texts = [
-        ("reason", &args.reason),
-        ("detail", &args.detail),
-        ("issue", &args.issue),
-        ("pr", &args.pr),
-        ("where", &args.at),
-        ("agent", &args.agent),
-        ("local", &args.local),
-        ("remote", &args.remote),
-        ("mismatch", &args.mismatch),
-    ];
-    for (k, v) in texts {
-        if let Some(v) = v {
-            pairs.push((k.to_owned(), v.clone()));
-        }
-    }
-    if args.epic {
-        pairs.push(("size".to_owned(), "epic".to_owned()));
-    }
-    pairs
 }
 
 fn render(args: &PromptRenderArgs, out: &mut impl Write) -> io::Result<u8> {
     let slug = args.slug.as_str();
-    let kind = kind(args.kind);
-    let pairs = pairs(args);
+    let request = request(args);
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("render"));
     };
@@ -482,9 +495,9 @@ fn render(args: &PromptRenderArgs, out: &mut impl Write) -> io::Result<u8> {
     let rendered = prompt::render::render(
         &mut s,
         &layout,
-        kind,
+        metadata(&layout),
         slug,
-        &pairs,
+        &request,
         &board::now(),
         &mut view,
     );

@@ -17,7 +17,7 @@ impl Run<'_> {
             .first()
             .copied()
             .ok_or(Error::NoPr)?;
-        let fetched = self.host.threads(&ItemRef::Number(pr))?;
+        let fetched = self.hosts.code.threads(&ItemRef::Number(pr))?;
         let file = self.layout.run_dir(self.slug).join("pr-feedback.md");
         let mut text = fetched.file(self.now);
         if let Ok(old) = std::fs::read_to_string(&file) {
