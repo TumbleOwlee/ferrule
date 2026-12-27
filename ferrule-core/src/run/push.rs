@@ -1,11 +1,9 @@
 //! `pr push`: a stage's verified commit pushed once the push-level steps
 //! pass on it, the push logged and the draft PR opened or updated.
 
-use crate::artifacts::Artifact;
 use crate::card::board;
 use crate::card::entry::Entry;
 use crate::card::typed::Name;
-use crate::config::Level;
 use std::path::Path;
 
 use crate::git;
@@ -13,8 +11,7 @@ use crate::pr::publish::{Error, Run, Sync};
 use crate::refusal::Refusal;
 use crate::remote;
 use crate::run::diverged::{Remote, remote_head};
-use crate::run::gauntlet::{self, Outcome};
-use crate::store::Reader;
+use crate::run::gauntlet::{self, Outcome, Scope};
 
 /// Why `pr push` pushed nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +157,10 @@ impl Run<'_> {
         {
             return Ok(Ok(None));
         }
-        let pushed = board::last_pushed(self.conn, self.slug)?.and_then(|s| git::commit(wt, &s));
+        let pushed = self
+            .db
+            .read(|r| r.last_pushed(self.slug))?
+            .and_then(|s| git::commit(wt, &s));
         let short = |sha: &str| git::short(wt, sha).unwrap_or_default();
         let moved = match remote {
             Some(Remote::At(r)) if Some(&r) != pushed.as_ref() => Some(short(&r)),
@@ -179,42 +179,45 @@ impl Run<'_> {
     /// `head` is a stage's last verified commit or the run's recorded merge
     /// head.
     fn verified(&self, head: &str) -> Result<Result<(), PushRefused>, Error> {
-        let mut stage = None;
-        for (n, id, _) in board::stages(self.conn, self.slug)? {
-            if let Some(c) = board::last_value(self.conn, &id, Name::Commit)?
-                && board::same_commit(head, &c)
-            {
-                stage = Some(n);
-            }
-        }
-        let merged = board::last_value(self.conn, self.slug, Name::Merge)?
-            .is_some_and(|m| board::same_commit(head, &m));
-        match stage {
-            Some(stage) => {
-                if let Err(m) = crate::run::sha_check(
-                    &Reader::new(self.conn),
-                    self.layout,
-                    self.slug,
-                    &format!("s{stage}"),
-                    head,
-                )? {
-                    return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+        self.db.read(|r| {
+            let mut stage = None;
+            for (n, id, _) in r.stages(self.slug)? {
+                if let Some(c) = r.last_value(&id, Name::Commit)?
+                    && board::same_commit(head, &c)
+                {
+                    stage = Some(n);
                 }
             }
-            None if merged => {}
-            None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
-        }
-        Ok(Ok(()))
+            let merged = r
+                .last_value(self.slug, Name::Merge)?
+                .is_some_and(|m| board::same_commit(head, &m));
+            match stage {
+                Some(stage) => {
+                    if let Err(m) = crate::run::sha_check(
+                        r,
+                        self.layout,
+                        self.slug,
+                        &format!("s{stage}"),
+                        head,
+                    )? {
+                        return Ok(Err(PushRefused::Sha(m.as_str().to_owned())));
+                    }
+                }
+                None if merged => {}
+                None => return Ok(Err(PushRefused::Sha("card-commit".to_owned()))),
+            }
+            Ok(Ok(()))
+        })
     }
 
     /// Pushes the worktree's head once it is a stage's verified commit or the
     /// run's recorded merge head and the push-level steps pass on it, logs the
     /// push, and updates the draft PR (the first push opens it).
     pub fn push(&mut self) -> Result<Result<Pushed, PushRefused>, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
-        let Some(branch) = self.field("branch")? else {
+        let Some(branch) = self.branch()? else {
             return Ok(Err(PushRefused::NoBranch));
         };
         if branch == self.config.main_branch {
@@ -233,7 +236,7 @@ impl Run<'_> {
         if let Err(refused) = self.verified(&head)? {
             return Ok(Err(refused));
         }
-        let lease = if board::rebased_since_push(self.conn, self.slug)? {
+        let lease = if self.db.read(|r| r.rebased_since_push(self.slug))? {
             match self.lease(&wt, &branch)? {
                 Ok(lease) => lease,
                 Err(refused) => return Ok(Err(refused)),
@@ -244,21 +247,12 @@ impl Run<'_> {
             None
         };
         let forced = lease.is_some();
-        let log = self.layout.run(self.slug).path(Artifact::GauntletLog);
-        let outcome = gauntlet::run_in(
-            self.conn,
+        let outcome = gauntlet::run(
+            self.db,
+            self.layout,
+            self.config,
             self.slug,
-            &wt,
-            &log,
-            gauntlet::Steps {
-                all: &self.config.gauntlet.step,
-                level: Level::Push,
-                test: &self.config.test,
-                stage_tests: false,
-                base: None,
-                stack: self.config.stack.as_deref(),
-                unreviewed: false,
-            },
+            Scope::Push { stage: None },
             false,
             self.now,
         )

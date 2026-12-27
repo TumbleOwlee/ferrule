@@ -76,7 +76,7 @@ pub fn wait(
     let mut lines = Vec::new();
     if checks.code != 0 {
         let branch = db
-            .read(|r| r.field(slug, "branch"))
+            .read(|r| r.run(layout, slug).branch())
             .map_err(|e| Error::Publish(publish::Error::Sql(e)))?
             .unwrap_or_default();
         if let Ok(found) = hosts.code.failed(&branch, remote::Query::default()) {

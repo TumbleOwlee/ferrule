@@ -852,6 +852,12 @@ impl std::error::Error for BatchError {
     }
 }
 
+impl From<rusqlite::Error> for BatchError {
+    fn from(e: rusqlite::Error) -> Self {
+        BatchError::Card(String::new(), CardError::Sql(e))
+    }
+}
+
 /// Creates every card and logs its lines, all or nothing.
 pub fn create_all(conn: &mut Connection, cards: &[NewCard], now: &str) -> Result<(), BatchError> {
     let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
@@ -862,69 +868,12 @@ pub fn create_all(conn: &mut Connection, cards: &[NewCard], now: &str) -> Result
     tx.commit().map_err(sql)
 }
 
-/// Sets `fields` on `id`, moves it to `to` (refused as `move_card` refuses)
-/// and creates `create`, all or nothing: a refused move writes no field
-/// and no card.
-pub fn set_move_create(
-    conn: &mut Connection,
-    id: &str,
-    fields: &[(String, String)],
-    to: State,
-    create: &[NewCard],
-    now: &str,
-) -> Result<(), BatchError> {
-    let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    set_in(&tx, id, fields).map_err(|e| BatchError::Card(id.to_owned(), e))?;
-    move_in(&tx, id, to, now, &|_, _| false).map_err(|e| BatchError::Move(id.to_owned(), e))?;
-    insert_all(&tx, create, now)?;
-    tx.commit().map_err(sql)
-}
-
 pub(crate) fn insert_all(
     conn: &Connection,
     cards: &[NewCard],
     now: &str,
 ) -> Result<(), BatchError> {
-    for c in cards {
-        insert(conn, &c.id, c.state, &c.fields, now)
-            .map_err(|e| BatchError::Card(c.id.clone(), e))?;
-        for entry in &c.log {
-            Writer::new(conn)
-                .record(&c.id, entry, now)
-                .map_err(|e| BatchError::Log(c.id.clone(), e))?;
-        }
-    }
-    Ok(())
-}
-
-/// Deletes `delete`, logs `relog` on `parent` and creates `create`,
-/// all or nothing.
-pub fn replace_cards(
-    conn: &mut Connection,
-    parent: &str,
-    delete: &[String],
-    relog: &[Entry],
-    create: &[NewCard],
-    now: &str,
-) -> Result<(), BatchError> {
-    let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    for entry in relog {
-        Writer::new(&tx)
-            .record(parent, entry, now)
-            .map_err(|e| BatchError::Log(parent.to_owned(), e))?;
-    }
-    for id in delete {
-        tx.execute("DELETE FROM cards WHERE id = ?1", [id])
-            .map_err(sql)?;
-    }
-    insert_all(&tx, create, now)?;
-    tx.commit().map_err(sql)
+    Writer::new(conn).create_all(cards, now)
 }
 
 fn insert(
@@ -1036,6 +985,7 @@ impl From<rusqlite::Error> for LogError {
 }
 
 /// [`log`] of `entry`'s line.
+#[cfg(test)]
 pub(crate) fn record(
     conn: &mut Connection,
     id: &str,
@@ -1701,6 +1651,26 @@ impl Writer<'_> {
         insert(self.conn(), id, state, fields, now)
     }
 
+    /// Creates every card and logs its lines.
+    pub fn create_all(&self, cards: &[NewCard], now: &str) -> Result<(), BatchError> {
+        for c in cards {
+            insert(self.conn(), &c.id, c.state, &c.fields, now)
+                .map_err(|e| BatchError::Card(c.id.clone(), e))?;
+            for entry in &c.log {
+                self.record(&c.id, entry, now)
+                    .map_err(|e| BatchError::Log(c.id.clone(), e))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes card `id`; an absent card is no error.
+    pub fn remove(&self, id: &str) -> Result<(), crate::store::Error> {
+        self.conn()
+            .execute("DELETE FROM cards WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), CardError> {
         set_in(self.conn(), id, fields)
     }
@@ -1944,6 +1914,26 @@ mod tests {
         assert_eq!(events(&s.conn, "r.s1", &[]).unwrap().len(), 1);
     }
 
+    /// The writes gate 2 makes, in one transaction.
+    fn set_move_create(
+        conn: &mut Connection,
+        id: &str,
+        fields: &[(String, String)],
+        to: State,
+        create: &[NewCard],
+        now: &str,
+    ) -> Result<(), BatchError> {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let w = Writer::new(&tx);
+        w.set_all(id, fields)
+            .map_err(|e| BatchError::Card(id.to_owned(), e))?;
+        w.move_card(id, to, now, &|_, _| false)
+            .map_err(|e| BatchError::Move(id.to_owned(), e))?;
+        w.create_all(create, now)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     #[test]
     fn ut_a_refused_move_writes_no_field_and_no_card() {
         let mut s = store();
@@ -1992,6 +1982,34 @@ mod tests {
             Some("2026-10-03")
         );
         assert_eq!(stages(&s.conn, "q").unwrap().len(), 1);
+    }
+
+    /// Pins that a refused card of `create_all` leaves none of the batch,
+    /// and that `remove` deletes one card.
+    #[test]
+    fn ut_create_all_is_one_write() {
+        let mut db = crate::store::Board::memory().unwrap();
+        let card = |id: &str| NewCard {
+            id: id.to_owned(),
+            state: State::Open,
+            fields: Vec::new(),
+            log: Vec::new(),
+        };
+        db.write(|w| w.create("r.s1", State::Open, &[], "t"))
+            .unwrap();
+        let err = db
+            .write(|w| w.create_all(&[card("r.s0"), card("r.s1")], "t"))
+            .unwrap_err();
+        assert!(matches!(err, BatchError::Card(id, CardError::Exists) if id == "r.s1"));
+        assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), None);
+        db.write(|w| {
+            w.create_all(&[card("r.s0")], "t")?;
+            w.remove("r.s1")?;
+            Ok::<_, BatchError>(())
+        })
+        .unwrap();
+        assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), Some(State::Open));
+        assert_eq!(db.read(|r| r.state("r.s1")).unwrap(), None);
     }
 
     /// BO-R-010 — a long `test-replaced` line is appended in full; any other long line is refused for its length.

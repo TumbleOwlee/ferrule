@@ -15,8 +15,6 @@ use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
-
 use crate::card::board::{self, NewCard, State};
 use crate::card::typed::{Change, Grant, Name, Typed};
 use crate::config::Config;
@@ -29,7 +27,7 @@ use crate::refusal::Refusal;
 use crate::remote::{self, Hosts, IssueTracker, Item, ItemRef, Milestones};
 use crate::run::check;
 use crate::run::tier::{self, Risk, Tier, TierRefused};
-use crate::store::Board;
+use crate::store::{Board, Reader};
 
 /// Why `run init`, `gate approve` or `stage replan` refused.
 #[derive(Debug)]
@@ -547,11 +545,11 @@ fn has(v: Option<&str>) -> bool {
 /// `arch` (a date, `no-arch` or `skipped`), every later gate `gate2`.
 /// gate1 and arch have none: a non-behavior run starts at arch.
 fn missing(
-    conn: &Connection,
+    r: &Reader<'_>,
     slug: &str,
     gate: Gate,
 ) -> rusqlite::Result<Option<(&'static str, &'static str)>> {
-    let field = |k: &str| board::field(conn, slug, k);
+    let field = |k: &str| r.field(slug, k);
     Ok(match gate {
         Gate::Gate1 | Gate::Arch => None,
         Gate::Epic => (field("kind")?.as_deref() != Some("epic")).then_some(("gate1", " --epic")),
@@ -811,7 +809,7 @@ pub struct Approved {
 /// move leaves no gate 2 field and no stage card.
 #[allow(clippy::too_many_arguments)]
 fn approve_gate2(
-    conn: &mut Connection,
+    db: &mut Board,
     layout: &Layout,
     config: &Config,
     hosts: &Hosts,
@@ -839,7 +837,9 @@ fn approve_gate2(
         None | Some("" | "new") => None,
         Some(n) => Some(n.parse().map_err(|_| Error::Refused(GateRefusal::Usage))?),
     };
-    let recorded = board::field(conn, slug, "branch")?.filter(|b| !b.is_empty());
+    let recorded = db
+        .read(|r| r.field(slug, "branch"))?
+        .filter(|b| !b.is_empty());
     if let (Some(card), Some(asked)) = (&recorded, &gate2.branch)
         && card != asked
     {
@@ -849,7 +849,7 @@ fn approve_gate2(
         .or_else(|| gate2.branch.clone())
         .unwrap_or_else(|| format!("feat/{slug}"));
     let mut run = publish::Run {
-        conn,
+        db,
         layout,
         config,
         slug,
@@ -857,7 +857,7 @@ fn approve_gate2(
         hosts,
     };
     out.issue = Some(run.file(Target::Run, reuse)?.0);
-    let wt = super::worktree(conn, layout, slug, slug)?;
+    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)
         .map_err(|e| Error::Refused(GateRefusal::Worktree(e)))?;
     out.worktree = Some(
@@ -876,13 +876,20 @@ fn approve_gate2(
     if let Some(repo) = &gate2.live_repo {
         fields.push(("live-repo".to_owned(), repo.clone()));
     }
-    let existing = board::stages(conn, slug)?;
+    let existing = db.read(|r| r.stages(slug))?;
     let fresh: Vec<PlanStage> = stages
         .into_iter()
         .filter(|s| !existing.iter().any(|(n, _, _)| *n == s.n))
         .collect();
     let cards = stage_cards(slug, &fresh, &stops, &tiers, &branch);
-    match board::set_move_create(conn, slug, &fields, State::InProgress, &cards, now) {
+    let moved = db.write(|w| {
+        w.set_all(slug, &fields)
+            .map_err(|e| board::BatchError::Card(slug.to_owned(), e))?;
+        w.move_card(slug, State::InProgress, now, &|_, _| false)
+            .map_err(|e| board::BatchError::Move(slug.to_owned(), e))?;
+        w.create_all(&cards, now)
+    });
+    match moved {
         Ok(()) => {}
         Err(board::BatchError::Move(_, board::MoveError::Sql(e))) => return Err(Error::Sql(e)),
         Err(e @ board::BatchError::Move(_, board::MoveError::Log(_))) => {
@@ -891,7 +898,7 @@ fn approve_gate2(
         Err(board::BatchError::Move(..)) => return Err(Error::Refused(GateRefusal::Move)),
         Err(e) => return Err(Error::Board(e)),
     }
-    out.stages = Some(board::stages(conn, slug)?.len());
+    out.stages = Some(db.read(|r| r.stages(slug))?.len());
     Ok(())
 }
 
@@ -910,53 +917,54 @@ pub fn approve(
     now: &str,
 ) -> Result<Approved, Error> {
     let gate = approval.gate();
-    let conn = db.conn_mut();
-    let Some(state) = board::state(conn, slug)? else {
-        return Err(Error::Refused(GateRefusal::Card));
-    };
-    if let Some((missing, flags)) = missing(conn, slug, gate)? {
-        return Err(Error::Refused(GateRefusal::Order { missing, flags }));
-    }
-    if !gate.states().contains(&state) {
-        return Err(Error::Refused(GateRefusal::State { gate, state }));
-    }
     let today = now.get(..10).unwrap_or(now);
-    let gate1_pending = !board::is_date(board::field(conn, slug, "gate1")?.as_deref());
-    let mut out = Approved {
-        recorded: match gate.field() {
-            Some(f) => board::is_date(board::field(conn, slug, f)?.as_deref()),
-            None => false,
-        },
-        ..Approved::default()
-    };
-    let mut fields = Vec::new();
-    if gate1_pending && matches!(gate, Gate::Arch | Gate::Epic) {
-        fields.push(("gate1".to_owned(), today.to_owned()));
-    }
-    if let Some(f) = gate.field()
-        && !out.recorded
-        && gate != Gate::Gate2
-    {
-        fields.push((f.to_owned(), today.to_owned()));
-    }
-    if matches!(approval, Approval::Gate1 { epic: true })
-        && board::field(conn, slug, "kind")?.as_deref() != Some("epic")
-    {
-        let past = has(board::field(conn, slug, "arch")?.as_deref())
-            || has(board::field(conn, slug, "gate2")?.as_deref())
-            || !board::stages(conn, slug)?.is_empty();
-        if past {
-            return Err(Error::Refused(GateRefusal::Epic));
+    let (gate1_pending, mut out, mut fields, seen) = db.read(|r| {
+        let Some(state) = r.state(slug)? else {
+            return Err(Error::Refused(GateRefusal::Card));
+        };
+        if let Some((missing, flags)) = missing(r, slug, gate)? {
+            return Err(Error::Refused(GateRefusal::Order { missing, flags }));
         }
-        fields.push(("kind".to_owned(), "epic".to_owned()));
-    }
-    let seen = db.read(|r| prompt::render::seen(r, layout, slug))?;
-    let conn = db.conn_mut();
+        if !gate.states().contains(&state) {
+            return Err(Error::Refused(GateRefusal::State { gate, state }));
+        }
+        let gate1_pending = !board::is_date(r.field(slug, "gate1")?.as_deref());
+        let out = Approved {
+            recorded: match gate.field() {
+                Some(f) => board::is_date(r.field(slug, f)?.as_deref()),
+                None => false,
+            },
+            ..Approved::default()
+        };
+        let mut fields = Vec::new();
+        if gate1_pending && matches!(gate, Gate::Arch | Gate::Epic) {
+            fields.push(("gate1".to_owned(), today.to_owned()));
+        }
+        if let Some(f) = gate.field()
+            && !out.recorded
+            && gate != Gate::Gate2
+        {
+            fields.push((f.to_owned(), today.to_owned()));
+        }
+        if matches!(approval, Approval::Gate1 { epic: true })
+            && r.field(slug, "kind")?.as_deref() != Some("epic")
+        {
+            let past = has(r.field(slug, "arch")?.as_deref())
+                || has(r.field(slug, "gate2")?.as_deref())
+                || !r.stages(slug)?.is_empty();
+            if past {
+                return Err(Error::Refused(GateRefusal::Epic));
+            }
+            fields.push(("kind".to_owned(), "epic".to_owned()));
+        }
+        let seen = prompt::render::seen(r, layout, slug)?;
+        Ok::<_, Error>((gate1_pending, out, fields, seen))
+    })?;
     if let Approval::Gate2(gate2) = approval {
         // Its issue, worktree and cards come first, each idempotent, and
         // write in their own transaction; what was shown follows.
         approve_gate2(
-            conn,
+            db,
             layout,
             config,
             hosts,
@@ -1033,17 +1041,17 @@ pub struct Changed {
 
 /// The refusals shared by `change` and `ready`: `Card`, `Order` (epic without
 /// `kind: epic`), `State` (not open), `Answered` (`arch` holds a value).
-fn stop_open(conn: &Connection, slug: &str, gate: Gate) -> Result<(), Error> {
-    let Some(state) = board::state(conn, slug)? else {
+fn stop_open(r: &Reader<'_>, slug: &str, gate: Gate) -> Result<(), Error> {
+    let Some(state) = r.state(slug)? else {
         return Err(Error::Refused(GateRefusal::Card));
     };
-    if let Some((missing, flags)) = missing(conn, slug, gate)? {
+    if let Some((missing, flags)) = missing(r, slug, gate)? {
         return Err(Error::Refused(GateRefusal::Order { missing, flags }));
     }
     if !gate.states().contains(&state) {
         return Err(Error::Refused(GateRefusal::State { gate, state }));
     }
-    if let Some(arch) = board::field(conn, slug, "arch")?.filter(|a| has(Some(a))) {
+    if let Some(arch) = r.field(slug, "arch")?.filter(|a| has(Some(a))) {
         return Err(Error::Refused(GateRefusal::Answered { gate, arch }));
     }
     Ok(())
@@ -1064,7 +1072,7 @@ pub fn change(
     answer: &str,
     now: &str,
 ) -> Result<Changed, Error> {
-    stop_open(db.conn_mut(), slug, gate)?;
+    db.read(|r| stop_open(r, slug, gate))?;
     let marked: Vec<check::Check> = check::Check::ALL
         .into_iter()
         .filter(|&c| check::is_marked(layout, slug, c))
@@ -1122,7 +1130,7 @@ pub fn ready(
     verdict: &check::Verdict,
     now: &str,
 ) -> Result<Ready, Error> {
-    stop_open(db.conn_mut(), slug, gate)?;
+    db.read(|r| stop_open(r, slug, gate))?;
     let mut lp = check::Loop::load(layout, slug);
     if lp.passed_back == Some(lp.run) {
         let mut logged = Vec::new();
@@ -1177,10 +1185,10 @@ pub fn ready(
 
 /// The stage a re-plan starts from: the lowest without a commit, or, when
 /// every stage has one (asked at gate 4), the next free number.
-fn replan_from(conn: &Connection, slug: &str) -> rusqlite::Result<u32> {
-    let stages = board::stages(conn, slug)?;
+fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
+    let stages = r.stages(slug)?;
     for (n, id, _) in &stages {
-        if board::last_value(conn, id, Name::Commit)?.is_none() {
+        if r.last_value(id, Name::Commit)?.is_none() {
             return Ok(*n);
         }
     }
@@ -1200,10 +1208,10 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
         std::fs::copy(plan, &snapshot)?;
     }
     let started = db.write(|w| {
-        let Some(st) = board::state(w.conn(), slug)? else {
+        let Some(st) = w.state(slug)? else {
             return Err(Error::Refused(GateRefusal::Card));
         };
-        let from = replan_from(w.conn(), slug)?;
+        let from = replan_from(w, slug)?;
         // The run rejoins at gate 4, which is approved anew.
         let gates = [("gate4".to_owned(), String::new())];
         w.set_all(slug, &gates).map_err(|e| match e {
@@ -1253,10 +1261,10 @@ pub fn replan_approve(
     stops: &[u32],
     now: &str,
 ) -> Result<(u32, usize), Error> {
-    let conn = db.conn_mut();
     // Only a start logged after the last approval is pending; approving
     // again would recreate stages that have since progressed.
-    let from: u32 = board::events(conn, slug, &[Name::Replan, Name::ReplanApproved])?
+    let from: u32 = db
+        .read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?
         .iter()
         .rev()
         .map(board::Event::typed)
@@ -1277,7 +1285,7 @@ pub fn replan_approve(
     let tiers = settle_tiers(&fresh, &over)?;
     let mut delete = Vec::new();
     let mut relog = Vec::new();
-    let on_board = board::stages(conn, slug)?;
+    let on_board = db.read(|r| r.stages(slug))?;
     let total = on_board.len();
     for (n, id, _) in on_board {
         if n < from {
@@ -1285,13 +1293,13 @@ pub fn replan_approve(
         }
         // A stage committed after the first uncommitted one is work on the
         // branch: its card stays, and the new plan may not reuse its number.
-        if board::last_value(conn, &id, Name::Commit)?.is_some() {
+        if db.read(|r| r.last_value(&id, Name::Commit))?.is_some() {
             if fresh.iter().any(|s| s.n == n) {
                 return Err(Error::Refused(GateRefusal::Committed(n)));
             }
             continue;
         }
-        for e in board::events(conn, &id, &[Name::SpecDelta])? {
+        for e in db.read(|r| r.events(&id, &[Name::SpecDelta]))? {
             if let Typed::SpecDelta {
                 id: eid,
                 change: Some(Change::Added),
@@ -1315,9 +1323,19 @@ pub fn replan_approve(
         return Err(Error::Refused(GateRefusal::NoStages));
     }
     relog.push(Entry::ReplanApproved(Grant::Approved));
-    let branch = board::field(conn, slug, "branch")?.unwrap_or_default();
+    let branch = db.read(|r| r.field(slug, "branch"))?.unwrap_or_default();
     let cards = stage_cards(slug, &fresh, &all_stops, &tiers, &branch);
-    board::replace_cards(conn, slug, &delete, &relog, &cards, now).map_err(Error::Board)?;
+    db.write(|w| {
+        for entry in &relog {
+            w.record(slug, entry, now)
+                .map_err(|e| board::BatchError::Log(slug.to_owned(), e))?;
+        }
+        for id in &delete {
+            w.remove(id)?;
+        }
+        w.create_all(&cards, now)
+    })
+    .map_err(Error::Board)?;
     Ok((from, cards.len()))
 }
 
@@ -1765,6 +1783,35 @@ mod tests {
             matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
             "{got:?}"
         );
+    }
+
+    /// Pins that a gate 2 approval whose card refuses the move writes no
+    /// gate field and no stage card.
+    #[test]
+    fn ut_gate2_refused_move_writes_nothing() {
+        let (_d, mut db, layout, _t, hosts) = gate2_setup(PLAN);
+        board::create(db.conn_mut(), "q", State::Done, &[], "t").unwrap();
+        std::fs::rename(layout.run_dir("r"), layout.run_dir("q")).unwrap();
+        let now = "2026-01-02T03:04";
+        let got = approve_gate2(
+            &mut db,
+            &layout,
+            &Config::default(),
+            &hosts,
+            "q",
+            &Gate2::default(),
+            now,
+            false,
+            &mut Approved::default(),
+        );
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::Move))),
+            "{got:?}"
+        );
+        for key in ["branch", "gate2"] {
+            assert_eq!(board::field(db.conn_mut(), "q", key).unwrap(), None);
+        }
+        assert!(board::stages(db.conn_mut(), "q").unwrap().is_empty());
     }
 
     #[test]

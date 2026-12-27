@@ -3,6 +3,7 @@
 
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
+use crate::run::record::RunKind;
 use std::fmt::Write as _;
 
 use crate::artifacts;
@@ -10,8 +11,7 @@ use crate::issue::changelog::keep_changelog;
 use crate::remote::{Milestones, NewIssue, SearchState};
 
 use super::{
-    Action, Commented, Error, ItemRef, Run, Target, attribution, board, body, remote, snapshot,
-    split_title,
+    Action, Commented, Error, ItemRef, Run, Target, attribution, body, remote, split_title,
 };
 
 impl Run<'_> {
@@ -21,7 +21,7 @@ impl Run<'_> {
         target: Target,
         reuse: Option<ItemRef>,
     ) -> Result<(ItemRef, Action), Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
         match target {
@@ -81,7 +81,7 @@ impl Run<'_> {
         let d = artifacts::draft(text);
         let ms = self.milestones()?;
         let milestone = match d.milestone.as_deref() {
-            Some(title) if self.field("kind")?.as_deref() == Some("slice") => {
+            Some(title) if self.kind()? == RunKind::Slice => {
                 let found = ms
                     .list(SearchState::All)?
                     .into_iter()
@@ -156,7 +156,7 @@ impl Run<'_> {
     /// a milestone), `MilestoneStale`, a host failure; each before any write
     /// when raised by the milestone step.
     pub fn comment(&mut self) -> Result<Commented, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
         let issue = self.issue()?;
@@ -171,7 +171,7 @@ impl Run<'_> {
         };
         let mut targets = vec![issue.clone()];
         if !native
-            && self.field("kind")?.as_deref() == Some("slice")
+            && self.kind()? == RunKind::Slice
             && let Some(epic) = remote::refs(self.field("epic")?.as_deref())
                 .into_iter()
                 .next()
@@ -221,7 +221,7 @@ impl Run<'_> {
 
     /// The milestone on the card of a slice run.
     fn slice_milestone(&self) -> Result<Option<u64>, Error> {
-        if self.field("kind")?.as_deref() != Some("slice") {
+        if self.kind()? != RunKind::Slice {
             return Ok(None);
         }
         Ok(self
@@ -266,8 +266,7 @@ impl Run<'_> {
     /// # Errors
     /// The state database.
     pub fn files_milestone(&self) -> Result<bool, Error> {
-        Ok(self.field("kind")?.as_deref() == Some("epic")
-            && self.hosts.tracker.milestones().is_some())
+        Ok(self.kind()? == RunKind::Epic && self.hosts.tracker.milestones().is_some())
     }
 
     fn milestones(&self) -> Result<&dyn Milestones, Error> {
@@ -284,9 +283,9 @@ impl Run<'_> {
     /// # Errors
     /// A closed milestone, a host failure, or a missing artifact.
     pub fn file_epic(&mut self, reuse: Option<ItemRef>) -> Result<(u64, Action), Error> {
-        let rendered = snapshot(self.conn, |r| {
-            body::issue(r, self.layout, self.slug, None, body::Metadata::Native)
-        })?;
+        let rendered = self
+            .db
+            .read(|r| body::issue(r, self.layout, self.slug, None, body::Metadata::Native))?;
         let (title, body) = split_title(&rendered);
         let (m, action) = self.settle_milestone(&title, &body)?;
         self.set("milestone", &m.to_string())?;
@@ -353,14 +352,12 @@ impl Run<'_> {
         } else {
             body::Metadata::Prose
         };
-        let rendered = snapshot(self.conn, |r| {
-            body::issue(r, self.layout, self.slug, None, metadata)
-        })?;
+        let rendered = self
+            .db
+            .read(|r| body::issue(r, self.layout, self.slug, None, metadata))?;
         let (title, body) = split_title(&rendered);
-        let current = remote::refs(self.field("issue")?.as_deref())
-            .into_iter()
-            .next();
-        let is_epic = self.field("kind")?.as_deref() == Some("epic");
+        let current = self.linked_issue()?;
+        let is_epic = self.kind()? == RunKind::Epic;
         let (n, action) = match (reuse, current) {
             (Some(n), _) => (self.rewrite(native, &n, &title, &body)?, Action::Edited),
             (None, Some(n)) if is_epic => {
@@ -468,9 +465,9 @@ impl Run<'_> {
         } else {
             body::Metadata::Prose
         };
-        let rendered = snapshot(self.conn, |r| {
-            body::issue(r, self.layout, self.slug, Some(slice), metadata)
-        })?;
+        let rendered = self
+            .db
+            .read(|r| body::issue(r, self.layout, self.slug, Some(slice), metadata))?;
         let (title, body) = split_title(&rendered);
         if native {
             self.slice_blockers(slice, &slots)?;
@@ -689,7 +686,7 @@ impl Run<'_> {
     fn file_prose_split(&self) -> Result<(ItemRef, Action), Error> {
         let issue = self.issue()?.cite();
         let (title, body) = split_title(&self.artifact(Artifact::SplitIssue)?);
-        let epic = if self.field("kind")?.as_deref() == Some("slice") {
+        let epic = if self.kind()? == RunKind::Slice {
             remote::refs(self.field("epic")?.as_deref())
                 .into_iter()
                 .next()

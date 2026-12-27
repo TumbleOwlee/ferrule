@@ -2,8 +2,7 @@
 //! waited for.
 
 use super::{
-    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, board, body, git, numbers, remote,
-    snapshot, spec, split_title,
+    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec, split_title,
 };
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
@@ -67,14 +66,14 @@ impl Run<'_> {
         &mut self,
         keep: Option<&[u32]>,
     ) -> Result<Result<(u64, Vec<ItemRef>), PublishRefused>, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
         if self.field("gate4")?.is_none() {
             return Ok(Err(PublishRefused::Gate4));
         }
-        let pr = match numbers(self.field("pr")?.as_deref()).first() {
-            Some(&n) => n,
+        let pr = match self.pr_number()? {
+            Some(n) => n,
             None => self.open_pr()?.0,
         };
         let pr_ref = ItemRef::Number(pr);
@@ -92,9 +91,10 @@ impl Run<'_> {
         if !hits.is_empty() {
             return Ok(Err(PublishRefused::Collide(hits)));
         }
-        let rendered = match snapshot(self.conn, |r| {
-            body::pr(r, self.layout, self.slug, Form::Full, &main)
-        }) {
+        let rendered = match self
+            .db
+            .read(|r| body::pr(r, self.layout, self.slug, Form::Full, &main))
+        {
             Ok(r) => r,
             Err(body::Error::StageRef(t)) => return Ok(Err(PublishRefused::StageRef(t))),
             Err(e) => return Err(e.into()),
@@ -133,13 +133,10 @@ impl Run<'_> {
     /// Waits for the PR's checks and what they came to; their output is
     /// written to the run's ci.log.
     pub fn wait_ci(&self) -> Result<remote::Checks, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
-        let pr = numbers(self.field("pr")?.as_deref())
-            .first()
-            .copied()
-            .ok_or(Error::NoPr)?;
+        let pr = self.pr_number()?.ok_or(Error::NoPr)?;
         let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
         self.layout
             .run(self.slug)

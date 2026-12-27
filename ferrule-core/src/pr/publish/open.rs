@@ -1,10 +1,7 @@
 //! The PR: opened as a draft or adopted once, its body kept in step with
 //! the board.
 
-use super::{
-    Error, Form, ItemRef, Name, PrState, Run, Sync, Typed, board, body, numbers, snapshot,
-    split_title,
-};
+use super::{Error, Form, ItemRef, Name, PrState, Run, Sync, Typed, body, split_title};
 use crate::card::entry::Entry;
 
 impl Run<'_> {
@@ -13,14 +10,14 @@ impl Run<'_> {
     /// PR of the branch, one a crash left unrecorded, is adopted and its
     /// body synced, never opened twice.
     pub fn open_pr(&mut self) -> Result<(u64, bool), Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
-        if let Some(&n) = numbers(self.field("pr")?.as_deref()).first() {
+        if let Some(n) = self.pr_number()? {
             return Ok((n, false));
         }
-        let branch = self.field("branch")?.ok_or(Error::NoBranch)?;
-        let rendered = snapshot(self.conn, |r| {
+        let branch = self.branch()?.ok_or(Error::NoBranch)?;
+        let rendered = self.db.read(|r| {
             body::pr(
                 r,
                 self.layout,
@@ -40,7 +37,8 @@ impl Run<'_> {
             }
         };
         self.set("pr", &n.to_string())?;
-        if !board::events(self.conn, self.slug, &[Name::Pr])?
+        if !self
+            .events(&[Name::Pr])?
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Draft))
         {
@@ -56,7 +54,7 @@ impl Run<'_> {
     /// form before, and pushes it when it differs from the PR's; `None`
     /// while the run has no PR.
     pub fn sync_body(&mut self) -> Result<Option<Sync>, Error> {
-        let Some(&n) = numbers(self.field("pr")?.as_deref()).first() else {
+        let Some(n) = self.pr_number()? else {
             return Ok(None);
         };
         let form = if self.published()? {
@@ -64,9 +62,10 @@ impl Run<'_> {
         } else {
             Form::Draft
         };
-        let rendered = match snapshot(self.conn, |r| {
-            body::pr(r, self.layout, self.slug, form, &self.config.main_branch)
-        }) {
+        let rendered = match self
+            .db
+            .read(|r| body::pr(r, self.layout, self.slug, form, &self.config.main_branch))
+        {
             Ok(r) => r,
             Err(body::Error::StageRef(t)) => return Ok(Some(Sync::Refused(t))),
             Err(e) => return Err(e.into()),

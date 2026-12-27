@@ -886,7 +886,7 @@ fn stage(run: &Run, me: Option<u32>) -> Result<Approval, Error> {
                 .map_or_else(|_| "main".to_owned(), |c| c.main_branch);
             let point = run.read(|r| {
                 let wt = r.run(run.layout, run.slug).worktree()?;
-                crate::run::tier::review_point(r.conn(), &wt, run.slug, me, &main)
+                crate::run::tier::review_point(r, &wt, run.slug, me, &main)
             })?;
             match point {
                 crate::run::tier::ReviewPoint::Batch(v) => Some(v),

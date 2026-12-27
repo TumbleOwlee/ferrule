@@ -3,11 +3,9 @@
 //! that carries a risk.
 
 use crate::card::entry::Entry;
+use crate::store::Reader;
 use std::path::Path;
 
-use rusqlite::Connection;
-
-use crate::card::board;
 use crate::card::typed::{Name, Typed};
 use crate::config::Config;
 use crate::git;
@@ -220,13 +218,12 @@ pub fn decide(
     after_blocker: bool,
     now: &str,
 ) -> Result<String, Error> {
-    let conn = db.conn_mut();
     let card = card_id(slug, stage);
-    if board::state(conn, &card)?.is_none() {
+    if db.read(|r| r.state(&card))?.is_none() {
         return Err(Error::Card);
     }
-    let wt = board::worktree(conn, layout, slug, &card)?;
-    let st = effective(conn, slug, stage)?;
+    let wt = db.read(|r| r.worktree(layout, slug, &card))?;
+    let st = db.read(|r| effective(r, slug, stage))?;
     let promotion = if after_blocker {
         Some(Promotion::BatchBlocker)
     } else if st.promoted.is_some() {
@@ -235,7 +232,8 @@ pub fn decide(
         && spec_changed(
             &wt,
             stage,
-            crate::run::stage_base(conn, &wt, slug, stage, &config.main_branch)?.as_deref(),
+            db.read(|r| crate::run::stage_base(r, &wt, slug, stage, &config.main_branch))?
+                .as_deref(),
         )
     {
         Some(Promotion::SpecChange)
@@ -247,19 +245,21 @@ pub fn decide(
     } else {
         st.planned
     };
-    let same = board::last_event(conn, &card, &[Name::Tier])?.is_some_and(|e| {
-        matches!(e.typed(), Typed::Tier { tier: t, promoted }
-            if t == tier && promoted == promotion.map(Promotion::as_str))
-    });
+    let same = db
+        .read(|r| r.last_event(&card, &[Name::Tier]))?
+        .is_some_and(|e| {
+            matches!(e.typed(), Typed::Tier { tier: t, promoted }
+                if t == tier && promoted == promotion.map(Promotion::as_str))
+        });
     if !same {
         let entry = Entry::Tier {
             tier,
             promoted: promotion,
         };
-        board::record(conn, &card, &entry, now)?;
+        db.write(|w| Ok::<_, Error>(w.record(&card, &entry, now)?))?;
     }
     let mut line = format!("tier={} review=", tier.as_str());
-    match review_point(conn, &wt, slug, stage, &config.main_branch)? {
+    match db.read(|r| review_point(r, &wt, slug, stage, &config.main_branch))? {
         ReviewPoint::Stage(_) => line.push_str("stage"),
         ReviewPoint::None => line.push_str("none"),
         ReviewPoint::Batch(v) => {
@@ -280,8 +280,8 @@ fn card_id(slug: &str, stage: u32) -> String {
 }
 
 /// The tier a stage card's `tier:` field plans, `own` when absent.
-fn planned(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
-    Ok(board::field(conn, &card_id(slug, stage), "tier")?
+fn planned(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
+    Ok(r.field(&card_id(slug, stage), "tier")?
         .as_deref()
         .and_then(Tier::parse)
         .unwrap_or(Tier::Own))
@@ -293,14 +293,14 @@ fn planned(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<Tier> 
 /// # Errors
 ///
 /// The state database failed.
-pub fn effective(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<StageTier> {
-    let planned = planned(conn, slug, stage)?;
-    let promoted = board::last_event(conn, &card_id(slug, stage), &[Name::Tier])?.and_then(|e| {
-        match e.typed() {
+pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<StageTier> {
+    let planned = planned(r, slug, stage)?;
+    let promoted = r
+        .last_event(&card_id(slug, stage), &[Name::Tier])?
+        .and_then(|e| match e.typed() {
             Typed::Tier { promoted, .. } => promoted.and_then(Promotion::parse),
             _ => None,
-        }
-    });
+        });
     Ok(StageTier {
         planned,
         effective: if promoted.is_some() {
@@ -362,13 +362,13 @@ fn committed_lines(wt: &Path, base: &str, to: &str) -> usize {
 ///
 /// The state database failed.
 pub fn review_point(
-    conn: &Connection,
+    r: &Reader<'_>,
     wt: &Path,
     slug: &str,
     stage: u32,
     main: &str,
 ) -> rusqlite::Result<ReviewPoint> {
-    let cards = board::stages(conn, slug)?;
+    let cards = r.stages(slug)?;
     let mut open: Vec<u32> = Vec::new();
     let mut open_base: Option<String> = None;
     for (i, (k, id, _)) in cards
@@ -377,7 +377,7 @@ pub fn review_point(
         .filter(|(_, (k, _, _))| *k <= stage)
     {
         let k = *k;
-        let t = effective(conn, slug, k)?;
+        let t = effective(r, slug, k)?;
         match t.effective {
             Tier::Skipped => {
                 if k == stage {
@@ -400,16 +400,17 @@ pub fn review_point(
             Tier::Batched => {
                 open.push(k);
                 if open.len() == 1 {
-                    open_base = crate::run::stage_base(conn, wt, slug, open[0], main)?;
+                    open_base = crate::run::stage_base(r, wt, slug, open[0], main)?;
                 }
                 let lines = match (&open_base, k == stage) {
                     (Some(b), true) => crate::run::diff_size(wt, b).map_or(0, |(l, _)| l),
-                    (Some(b), false) => board::last_value(conn, id, Name::Commit)?
+                    (Some(b), false) => r
+                        .last_value(id, Name::Commit)?
                         .map_or(0, |c| committed_lines(wt, b, &c)),
                     (None, _) => 0,
                 };
                 let next = match cards.get(i + 1) {
-                    Some((n, _, _)) => planned(conn, slug, *n)? != Tier::Batched,
+                    Some((n, _, _)) => planned(r, slug, *n)? != Tier::Batched,
                     None => true,
                 };
                 if open.len() >= BATCH_STAGES || lines >= BATCH_LINES || next {
@@ -427,6 +428,8 @@ pub fn review_point(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board;
+    use crate::store::Reader;
 
     fn stage(n: u32, tier: Option<Tier>, risk: &[Risk]) -> PlanStage {
         PlanStage {
@@ -558,7 +561,7 @@ mod tests {
             "t",
         )
         .unwrap();
-        let got = effective(&s.conn, "r", 1).unwrap();
+        let got = effective(&Reader::new(&s.conn), "r", 1).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Batched, None)
@@ -571,7 +574,7 @@ mod tests {
             "t",
         )
         .unwrap();
-        let got = effective(&s.conn, "r", 1).unwrap();
+        let got = effective(&Reader::new(&s.conn), "r", 1).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Own, Some(Promotion::SpecChange))

@@ -556,7 +556,7 @@ fn review_scope(c: &Ctx) -> rusqlite::Result<&'static str> {
     let main = Config::load(&c.layout.root).map_or_else(|_| "main".to_owned(), |c| c.main_branch);
     let point = c.db.read(|r| {
         let wt = r.run(c.layout, c.slug).worktree()?;
-        crate::run::tier::review_point(r.conn(), &wt, c.slug, n, &main)
+        crate::run::tier::review_point(r, &wt, c.slug, n, &main)
     })?;
     Ok(match point {
         ReviewPoint::Batch(_) => "batch",

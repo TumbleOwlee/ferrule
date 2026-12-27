@@ -5,12 +5,11 @@
 //! Neither body may name a stage (`s3`) or an agent in its visible text:
 //! that is workflow vocabulary a reader of the issue never sees.
 
-use crate::artifacts::{Artifact, RunDir};
+use crate::artifacts::Artifact;
+use crate::run::record::{RunKind, RunRecord};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-
-use rusqlite::Connection;
 
 use crate::card::board::{self, State};
 use crate::card::typed::{Change, Name, Typed};
@@ -225,26 +224,26 @@ fn finish(text: &str) -> Result<String, Error> {
 
 /// The run's artifacts and parent card.
 struct Ctx<'a> {
-    conn: &'a Connection,
-    dir: RunDir,
+    r: &'a Reader<'a>,
+    run: RunRecord<'a>,
     slug: &'a str,
 }
 
 impl Ctx<'_> {
     fn read(&self, a: Artifact) -> Option<String> {
-        self.dir.text(a)
+        self.run.artifacts().text(a)
     }
 
     fn need(&self, a: Artifact) -> Result<String, Error> {
-        self.dir.need(a).map_err(Error::Missing)
+        self.run.artifacts().need(a).map_err(Error::Missing)
     }
 
     fn field(&self, key: &str) -> Result<Option<String>, Error> {
-        Ok(board::field(self.conn, self.slug, key)?.filter(|v| !v.is_empty()))
+        Ok(self.run.field(key)?.filter(|v| !v.is_empty()))
     }
 
     fn spec(&self) -> Option<SpecDiff> {
-        self.dir.brief()
+        self.run.artifacts().brief()
     }
 }
 
@@ -333,10 +332,9 @@ pub fn issue(
     slice: Option<u32>,
     metadata: Metadata,
 ) -> Result<String, Error> {
-    let conn = r.conn();
     let c = Ctx {
-        conn,
-        dir: layout.run(slug),
+        r,
+        run: r.run(layout, slug),
         slug,
     };
     let issue = c.need(Artifact::Issue)?;
@@ -348,7 +346,7 @@ pub fn issue(
 }
 
 fn slice_issue(c: &Ctx, issue: &str, n: u32, metadata: Metadata) -> Result<String, Error> {
-    let all = c.dir.slices().map_err(Error::Missing)?;
+    let all = c.run.artifacts().slices().map_err(Error::Missing)?;
     let Some(s) = all.iter().find(|s| s.n == n) else {
         return Err(Error::NoSlice(n));
     };
@@ -395,10 +393,10 @@ fn slice_issue(c: &Ctx, issue: &str, n: u32, metadata: Metadata) -> Result<Strin
 }
 
 fn run_issue(c: &Ctx, issue: &str, metadata: Metadata) -> Result<String, Error> {
-    let kind = c.field("kind")?;
+    let kind = c.run.kind()?;
     let mut out = format!("{}\n\n", first_line(issue));
     if metadata == Metadata::Prose
-        && kind.as_deref() == Some("slice")
+        && kind == RunKind::Slice
         && let Some(line) = c.read(Artifact::SliceLine).filter(|t| !t.is_empty())
     {
         let _ = write!(out, "{}\n\n", first_line(&line));
@@ -409,7 +407,7 @@ fn run_issue(c: &Ctx, issue: &str, metadata: Metadata) -> Result<String, Error> 
         out.push_str(&render(&diff, Part::Scenarios, None));
     }
     out.push_str(&section(issue, "Out of scope"));
-    if kind.as_deref() == Some("epic") {
+    if kind == RunKind::Epic {
         epic_parts(c, &mut out, metadata)?;
     }
     if let Some(req) = c.read(Artifact::Request).filter(|t| !t.is_empty()) {
@@ -449,7 +447,7 @@ fn epic_parts(c: &Ctx, out: &mut String, metadata: Metadata) -> Result<(), Error
         }
     }
     if metadata == Metadata::Prose
-        && let Ok(all) = c.dir.slices()
+        && let Ok(all) = c.run.artifacts().slices()
     {
         let slices_field = c.field("slices")?;
         out.push_str("## Slices\n");
@@ -642,14 +640,14 @@ pub fn pr(
     form: Form,
     main_branch: &str,
 ) -> Result<String, Error> {
-    let conn = r.conn();
     let c = Ctx {
-        conn,
-        dir: layout.run(slug),
+        r,
+        run: r.run(layout, slug),
         slug,
     };
     let issue = c.need(Artifact::Issue)?;
-    let deltas: Vec<Delta> = board::run_events(conn, slug, &[Name::SpecDelta])?
+    let deltas: Vec<Delta> = r
+        .run_events(slug, &[Name::SpecDelta])?
         .iter()
         .filter_map(delta)
         .collect();
@@ -664,13 +662,13 @@ pub fn pr(
 }
 
 fn spec_rev(c: &Ctx) -> Option<u32> {
-    c.dir.rev(Artifact::SpecDiff)
+    c.run.artifacts().rev(Artifact::SpecDiff)
 }
 
 fn issue_ref(c: &Ctx) -> Result<String, Error> {
-    Ok(remote::refs(c.field("issue")?.as_deref())
-        .first()
-        .map_or_else(|| "the tracking issue".to_owned(), remote::ItemRef::cite))
+    Ok(c.run
+        .issue()?
+        .map_or_else(|| "the tracking issue".to_owned(), |i| i.cite()))
 }
 
 /// The requirements table with its Issue column.
@@ -684,7 +682,7 @@ fn requirements(c: &Ctx, diff: Option<&SpecDiff>) -> Result<String, Error> {
         &Render {
             only: None,
             first: false,
-            issue_ids: Some(board::reworded_ids(c.conn, c.slug)?),
+            issue_ids: Some(c.r.reworded_ids(c.slug)?),
         },
     );
     let req = trim_end(&req);
@@ -711,7 +709,7 @@ fn draft(
         }
         None => status.push_str(" · no spec change"),
     }
-    if let Some(sha) = board::pass_shas(c.conn, c.slug)?.pop() {
+    if let Some(sha) = c.r.pass_shas(c.slug)?.pop() {
         let _ = write!(status, " · gauntlet green at {sha}");
     }
     let goal = md_section(issue, "Goal")
@@ -755,7 +753,7 @@ fn plan_stages(summary: &str) -> Vec<(String, String)> {
 /// The summary rows the body shows: every row while the run has no stage card,
 /// else only the rows that have one, so the body follows the board.
 fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error> {
-    let cards = board::stages(c.conn, c.slug)?;
+    let cards = c.r.stages(c.slug)?;
     let mut rows = plan_stages(summary);
     if !cards.is_empty() {
         rows.retain(|(sid, _)| cards.iter().any(|(n, _, _)| format!("s{n}") == *sid));
@@ -764,15 +762,15 @@ fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error>
 }
 
 fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
-    let cards = board::stages(c.conn, c.slug)?;
+    let cards = c.r.stages(c.slug)?;
     let mut stages = Vec::new();
     for (sid, title) in listed_stages(c, summary)? {
         let card = cards.iter().find(|(n, _, _)| format!("s{n}") == sid);
         let (state, commit, blocked) = match card {
             Some((_, id, st)) => (
                 Some(*st),
-                board::last_value(c.conn, id, Name::Commit)?,
-                board::field(c.conn, id, "blocked-by")?.unwrap_or_default(),
+                c.r.last_value(id, Name::Commit)?,
+                c.r.field(id, "blocked-by")?.unwrap_or_default(),
             ),
             None => (None, None, String::new()),
         };
@@ -784,8 +782,9 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
             .collect();
         let (tier, stop) = match card {
             Some((_, id, _)) => (
-                board::field(c.conn, id, "tier")?.filter(|t| !t.is_empty() && t != "own"),
-                board::field(c.conn, id, "stop")?.as_deref() == Some("yes"),
+                c.r.field(id, "tier")?
+                    .filter(|t| !t.is_empty() && t != "own"),
+                c.r.field(id, "stop")?.as_deref() == Some("yes"),
             ),
             None => (None, false),
         };
@@ -796,7 +795,7 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
             Some(State::Open) => {
                 let mut open = false;
                 for b in &blockers {
-                    open |= board::state(c.conn, b)? != Some(State::Done);
+                    open |= c.r.state(b)? != Some(State::Done);
                 }
                 Status::Open(Some(if open { Word::Blocked } else { Word::Next }))
             }
@@ -834,15 +833,16 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
 fn review_here(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
     out.push_str("## Review here\n");
     let plan = plan_stages(summary);
-    let landed: Vec<&str> = board::stages(c.conn, c.slug)?
-        .iter()
-        .filter(|(_, _, st)| *st == State::Done)
-        .filter_map(|(n, _, _)| {
-            plan.iter()
-                .find(|(sid, _)| *sid == format!("s{n}"))
-                .map(|(_, w)| w.as_str())
-        })
-        .collect();
+    let landed: Vec<&str> =
+        c.r.stages(c.slug)?
+            .iter()
+            .filter(|(_, _, st)| *st == State::Done)
+            .filter_map(|(n, _, _)| {
+                plan.iter()
+                    .find(|(sid, _)| *sid == format!("s{n}"))
+                    .map(|(_, w)| w.as_str())
+            })
+            .collect();
     if landed.is_empty() {
         out.push_str(
             "- nothing on the branch yet — inline comments are answered once a stage lands\n",
@@ -867,7 +867,7 @@ fn live_changes(
     root: &Path,
     main_branch: &str,
 ) -> Result<Vec<String>, Error> {
-    let Some(branch) = c.field("branch")? else {
+    let Some(branch) = c.run.branch()? else {
         return Ok(Vec::new());
     };
     let range = format!("{main_branch}...{branch}");
@@ -937,7 +937,7 @@ fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
             );
         }
     }
-    let gauntlets = board::events(c.conn, c.slug, &[Name::Gauntlet, Name::Rebase])?;
+    let gauntlets = c.r.events(c.slug, &[Name::Gauntlet, Name::Rebase])?;
     if let Some(cov) = gauntlets
         .iter()
         .rev()
@@ -949,7 +949,7 @@ fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
     {
         let _ = write!(status, " · coverage {cov}");
     }
-    if let Some(review) = board::last_value(c.conn, c.slug, Name::Review)? {
+    if let Some(review) = c.r.last_value(c.slug, Name::Review)? {
         let _ = write!(status, " · review {review}");
     }
     if let Some(split) = c.field("split")? {
@@ -1108,9 +1108,11 @@ mod tests {
             log: Vec::new(),
         };
         board::insert_all(&store.conn, &[card], "2026-10-05T09:00").unwrap();
+        let r = Reader::new(&store.conn);
+        let layout = Layout::new(PathBuf::new());
         let c = Ctx {
-            conn: &store.conn,
-            dir: Layout::new(PathBuf::new()).run("demo"),
+            r: &r,
+            run: r.run(&layout, "demo"),
             slug: "demo",
         };
         let mut out = String::new();
@@ -1242,6 +1244,32 @@ mod tests {
         std::fs::write(run.join("issue.md"), ISSUE).unwrap();
         missing(issue_of(Some(1)), "slices.md");
         missing(full(), "pr.md");
+    }
+
+    /// Pins that an empty `issue` field prints `?` in a slice's epic line
+    /// and closes no issue.
+    #[test]
+    fn ut_an_empty_issue_field_is_no_issue() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let run = layout.run_dir("ns");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("issue.md"), ISSUE).unwrap();
+        std::fs::write(run.join("slices.md"), SLICES).unwrap();
+        std::fs::write(run.join("pr.md"), "# Title\n\nProse.\n").unwrap();
+        let mut board = crate::store::Board::memory().unwrap();
+        let fields = [("issue".to_owned(), String::new())];
+        board
+            .write(|w| w.create("ns", State::Open, &fields, "t"))
+            .unwrap();
+        let slice = board
+            .read(|r| issue(r, &layout, "ns", Some(2), Metadata::Prose))
+            .unwrap();
+        assert!(slice.contains("**Part of epic** #? "), "{slice}");
+        let body = board
+            .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
+            .unwrap();
+        assert!(!body.contains("Closes"), "{body}");
     }
 
     /// RU-R-022 — a native slice issue has no title prefix and no marker line.

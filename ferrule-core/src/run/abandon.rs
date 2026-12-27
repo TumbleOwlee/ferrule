@@ -8,11 +8,11 @@ use rusqlite::Connection;
 use super::archive::{self, CiCheck, CleanupRefusal, Seal};
 use super::check::{self, Answer};
 use super::diverged::{Remote, remote_head};
-use crate::card::board;
 use crate::git;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::remote::{self, CodeHost, ItemRef, PrState, refs};
+use crate::run::record::RunKind;
 use crate::store::{Board, Reader};
 
 const ORIGIN: &str = "origin";
@@ -165,7 +165,7 @@ pub fn plan(
 ) -> Result<Result<AbandonPlan, AbandonRefused>, archive::Error> {
     let conn = r.conn();
     let mut plan = AbandonPlan::empty();
-    if board::state(conn, slug)?.is_none() {
+    if r.state(slug)?.is_none() {
         let Some(id) = archive::last_abandoned(conn, slug)? else {
             return Ok(Err(AbandonRefused::Card));
         };
@@ -177,10 +177,10 @@ pub fn plan(
         }
         return Ok(Ok(plan));
     }
-    if board::field(conn, slug, "kind")?.as_deref() == Some("epic") {
+    if r.run(layout, slug).kind()? == RunKind::Epic {
         return Ok(Err(AbandonRefused::Epic));
     }
-    let pr_field = board::field(conn, slug, "pr")?;
+    let pr_field = r.field(slug, "pr")?;
     if let Some(pr) = refs(pr_field.as_deref()).into_iter().next() {
         match host.status(&pr) {
             Err(e) => return Ok(Err(AbandonRefused::PrUnreadable(e))),
@@ -191,7 +191,7 @@ pub fn plan(
             },
         }
     }
-    let branch = board::field(conn, slug, "branch")?.filter(|b| !b.is_empty());
+    let branch = r.run(layout, slug).branch()?;
     if let Some(b) = branch {
         match remote_head(&layout.root, &b) {
             None => return Ok(Err(AbandonRefused::RemoteUnreadable(b))),
@@ -210,7 +210,7 @@ pub fn plan(
             plan.local_branch = Some(b);
         }
     }
-    let wt = super::worktree(conn, layout, slug, slug)?;
+    let wt = r.run(layout, slug).worktree()?;
     if wt.is_dir() {
         plan.uncommitted = git::out(
             &wt,
@@ -278,8 +278,9 @@ pub fn abandon(
     {
         return Ok(Err(AbandonRefused::DeleteRemote(e)));
     }
-    let issue = archive::issue_ref(conn, slug)?;
-    let arch = board::field(conn, slug, "arch")?.filter(|a| !a.is_empty());
+    let r = Reader::new(conn);
+    let issue = archive::issue_ref(&r, slug)?;
+    let arch = r.field(slug, "arch")?.filter(|a| !a.is_empty());
     let checks = if arch.is_some() {
         vec![]
     } else {

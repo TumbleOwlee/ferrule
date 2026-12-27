@@ -19,6 +19,7 @@ use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::remote::{IssueTracker, ItemRef, refs};
 use crate::run::check::{self, Logged};
+use crate::run::record::RunKind;
 use crate::store::{Board, Reader, Writer};
 
 /// Why a run's metrics are refused: its CI is not known green.
@@ -466,9 +467,9 @@ pub struct Cleaned {
 
 /// The issue a run references: the one it filed, else the one it was
 /// started with.
-pub(crate) fn issue_ref(conn: &Connection, slug: &str) -> rusqlite::Result<Option<ItemRef>> {
+pub(crate) fn issue_ref(r: &Reader<'_>, slug: &str) -> rusqlite::Result<Option<ItemRef>> {
     for key in ["issue", "named-issue"] {
-        let field = board::field(conn, slug, key)?;
+        let field = r.field(slug, key)?;
         if let Some(i) = refs(field.as_deref()).into_iter().next() {
             return Ok(Some(i));
         }
@@ -480,22 +481,26 @@ pub(crate) fn issue_ref(conn: &Connection, slug: &str) -> rusqlite::Result<Optio
 /// run without a PR and without an open issue, or one whose issue the user
 /// waived. Refuses a run without a PR whose issue is open or unreadable.
 fn ci_check(
-    conn: &Connection,
+    r: &Reader<'_>,
+    layout: &Layout,
     slug: &str,
     issue: Option<&ItemRef>,
     tracker: &dyn IssueTracker,
 ) -> Result<CiCheck, Error> {
-    let kind = board::field(conn, slug, "kind")?;
-    if matches!(kind.as_deref(), Some("epic" | "request")) {
+    if matches!(
+        r.run(layout, slug).kind()?,
+        RunKind::Epic | RunKind::Request
+    ) {
         return Ok(CiCheck::Exempt);
     }
-    if board::field(conn, slug, "pr")?.is_some_and(|p| !p.is_empty()) {
+    if r.field(slug, "pr")?.is_some_and(|p| !p.is_empty()) {
         return Ok(CiCheck::Required);
     }
     let Some(issue) = issue else {
         return Ok(CiCheck::Exempt);
     };
-    let waived = board::events(conn, slug, &[])?
+    let waived = r
+        .events(slug, &[])?
         .iter()
         .any(|e| e.typed() == Typed::IssueWaived);
     if waived {
@@ -623,8 +628,9 @@ pub fn cleanup(
     } else {
         None
     };
-    let issue = issue_ref(conn, slug)?;
-    let check = ci_check(conn, slug, issue.as_ref(), tracker)?;
+    let r = Reader::new(conn);
+    let issue = issue_ref(&r, slug)?;
+    let check = ci_check(&r, layout, slug, issue.as_ref(), tracker)?;
     let worktree = branch.as_ref().map(|_| wt.to_string_lossy().into_owned());
     let archive = seal(
         conn,
@@ -992,8 +998,10 @@ mod tests {
     }
 
     fn decide(s: &crate::store::Store, t: &FakeTracker) -> Result<CiCheck, Error> {
-        let issue = issue_ref(&s.conn, "r").unwrap();
-        ci_check(&s.conn, "r", issue.as_ref(), t)
+        let r = Reader::new(&s.conn);
+        let issue = issue_ref(&r, "r").unwrap();
+        let layout = Layout::new(PathBuf::new());
+        ci_check(&r, &layout, "r", issue.as_ref(), t)
     }
 
     fn is_exempt(r: &Result<CiCheck, Error>) -> bool {
@@ -1018,6 +1026,13 @@ mod tests {
         assert!(is_exempt(&decide(&card(&[], &[]), &t)));
         let s = card(&[("pr", "34")], &[]);
         assert!(matches!(decide(&s, &t), Ok(CiCheck::Required)));
+    }
+
+    /// Pins that an empty `pr` field makes no CI result needed.
+    #[test]
+    fn ut_an_empty_pr_field_needs_no_ci() {
+        let t = FakeTracker::default();
+        assert!(is_exempt(&decide(&card(&[("pr", "")], &[]), &t)));
     }
 
     /// RU-R-002, RU-R-003 — a closed issue exempts, an open one refuses; the

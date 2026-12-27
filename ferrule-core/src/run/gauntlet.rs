@@ -270,7 +270,7 @@ pub enum Scope {
 
 /// What a gauntlet run covers.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Steps<'a> {
+struct Steps<'a> {
     pub all: &'a [Step],
     pub level: Level,
     /// Also run the tests the diff since `base` adds or rewrites.
@@ -537,30 +537,28 @@ fn base(
     main: &str,
 ) -> Result<Option<String>, crate::store::Error> {
     db.read(|r| {
-        let conn = r.conn();
         let me = match level {
             Level::Push => stage,
             Level::Review => {
-                let first = crate::card::board::stages(conn, run)?
+                let first = r
+                    .stages(run)?
                     .into_iter()
                     .filter(|(_, _, st)| *st != crate::card::board::State::Done)
                     .map(|(n, _, _)| n)
                     .min();
                 match first {
-                    Some(n) => Some(
-                        match crate::run::tier::review_point(conn, wt, run, n, main)? {
-                            crate::run::tier::ReviewPoint::Batch(v) => v[0],
-                            crate::run::tier::ReviewPoint::Stage(_)
-                            | crate::run::tier::ReviewPoint::None => n,
-                        },
-                    ),
+                    Some(n) => Some(match crate::run::tier::review_point(r, wt, run, n, main)? {
+                        crate::run::tier::ReviewPoint::Batch(v) => v[0],
+                        crate::run::tier::ReviewPoint::Stage(_)
+                        | crate::run::tier::ReviewPoint::None => n,
+                    }),
                     None => None,
                 }
             }
             Level::Full => None,
         };
         match me {
-            Some(n) => Ok(crate::run::stage_base(conn, wt, run, n, main)?),
+            Some(n) => Ok(crate::run::stage_base(r, wt, run, n, main)?),
             None => Ok(None),
         }
     })
@@ -575,11 +573,7 @@ fn base(
 /// The state database failed.
 fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::store::Error> {
     db.read(|r| {
-        let conn = r.conn();
-        Ok(
-            crate::run::tier::effective(conn, slug, stage)?.effective
-                != crate::run::tier::Tier::Own,
-        )
+        Ok(crate::run::tier::effective(r, slug, stage)?.effective != crate::run::tier::Tier::Own)
     })
 }
 
@@ -675,8 +669,8 @@ pub fn run(
     Ok(outcome)
 }
 
-/// [`run`] without the card log, over a connection core code already holds.
-pub(crate) fn run_in(
+/// [`run`] without the card log.
+fn run_in(
     conn: &Connection,
     run: &str,
     wt: &Path,
@@ -1133,6 +1127,33 @@ mod tests {
             want(Level::Review, true, true, false)
         );
         assert_eq!(got(Scope::Full), want(Level::Full, false, false, false));
+    }
+
+    /// Pins that a push-scope run runs only the steps naming the push level
+    /// and logs no gauntlet line.
+    #[test]
+    fn ut_push_scope_logs_no_gauntlet_line() {
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let wt = layout.worktree("demo");
+        std::fs::create_dir_all(&wt).unwrap();
+        git::run(&wt, &["init", "-q", "-b", "main"]).unwrap();
+        let mut db = Board::memory().unwrap();
+        db.write(|w| w.create("demo", State::InProgress, &[], NOW))
+            .unwrap();
+        let mut config = Config::default();
+        config.gauntlet.step = vec![
+            step("p", &["true"], &[Level::Push]),
+            step("f", &["false"], &[Level::Full]),
+        ];
+        let scope = Scope::Push { stage: None };
+        let got = run(&mut db, &layout, &config, "demo", scope, false, NOW).unwrap();
+        assert!(matches!(got, Outcome::Pass { .. }), "{got:?}");
+        let lines = db
+            .read(|r| r.events("demo", &[crate::card::typed::Name::Gauntlet]))
+            .unwrap();
+        assert!(lines.is_empty());
     }
 
     /// GA-R-115 — a stage is unreviewed at an effective tier other than own; a promotion makes it own.

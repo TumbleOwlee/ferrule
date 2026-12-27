@@ -11,9 +11,8 @@
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use crate::card::vocab::Reject;
+use crate::run::record::RunKind;
 use std::path::PathBuf;
-
-use rusqlite::Connection;
 
 use crate::body::{self, Form};
 use crate::card::board::{self, CardId};
@@ -23,7 +22,7 @@ use crate::hook::attribution;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
 use crate::remote::{Hosts, ItemRef, PrStatus};
-use crate::store::{Board, snapshot};
+use crate::store::Board;
 use crate::{git, remote, spec};
 
 mod gate4;
@@ -262,7 +261,7 @@ type Posted = (Option<ItemRef>, Option<String>, Option<u32>);
 
 /// The run's parent card, its artifacts and its hosts.
 pub struct Run<'a> {
-    pub(crate) conn: &'a mut Connection,
+    pub(crate) db: &'a mut Board,
     pub layout: &'a Layout,
     pub config: &'a Config,
     pub slug: &'a str,
@@ -282,7 +281,7 @@ impl<'a> Run<'a> {
         hosts: &'a Hosts,
     ) -> Self {
         Run {
-            conn: db.conn_mut(),
+            db,
             layout,
             config,
             slug,
@@ -295,23 +294,56 @@ impl<'a> Run<'a> {
 impl Run<'_> {
     /// The run's worktree.
     pub(crate) fn worktree(&self) -> rusqlite::Result<PathBuf> {
-        board::worktree(self.conn, self.layout, self.slug, self.slug)
+        self.db.read(|r| r.run(self.layout, self.slug).worktree())
     }
 
+    /// The stored field, an empty value as none.
     pub(crate) fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        Ok(board::field(self.conn, self.slug, key)?.filter(|v| !v.is_empty()))
+        self.db.read(|r| {
+            Ok(r.run(self.layout, self.slug)
+                .field(key)?
+                .filter(|v| !v.is_empty()))
+        })
+    }
+
+    pub(crate) fn kind(&self) -> rusqlite::Result<RunKind> {
+        self.db.read(|r| r.run(self.layout, self.slug).kind())
+    }
+
+    pub(crate) fn branch(&self) -> rusqlite::Result<Option<String>> {
+        self.db.read(|r| r.run(self.layout, self.slug).branch())
+    }
+
+    pub(crate) fn pr_number(&self) -> rusqlite::Result<Option<u64>> {
+        self.db.read(|r| r.run(self.layout, self.slug).pr())
+    }
+
+    /// The run's issue, `None` when it has none.
+    pub(crate) fn linked_issue(&self) -> rusqlite::Result<Option<ItemRef>> {
+        self.db.read(|r| r.run(self.layout, self.slug).issue())
+    }
+
+    pub(crate) fn has_card(&self) -> rusqlite::Result<bool> {
+        self.db.read(|r| Ok(r.state(self.slug)?.is_some()))
+    }
+
+    /// The run card's lines that are one of `names`, oldest first.
+    pub(crate) fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<board::Event>> {
+        self.db.read(|r| r.events(self.slug, names))
     }
 
     pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
-        board::set(self.conn, self.slug, key, value).map_err(|e| match e {
-            board::CardError::Sql(e) => Error::Sql(e),
-            _ => Error::Card,
+        let fields = [(key.to_owned(), value.to_owned())];
+        self.db.write(|w| {
+            w.set_all(self.slug, &fields).map_err(|e| match e {
+                board::CardError::Sql(e) => Error::Sql(e),
+                _ => Error::Card,
+            })
         })
     }
 
     pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
-        board::record(self.conn, self.slug, entry, self.now)?;
-        Ok(())
+        self.db.write(|w| Ok(w.record(self.slug, entry, self.now)?))
     }
 
     fn artifact(&self, a: Artifact) -> Result<String, Error> {
@@ -320,7 +352,8 @@ impl Run<'_> {
 
     /// The `posted=<what>` events logged: `(issue, sum, k)` each.
     fn posted(&self, what: &str) -> rusqlite::Result<Vec<Posted>> {
-        Ok(board::events(self.conn, self.slug, &[Name::Posted])?
+        Ok(self
+            .events(&[Name::Posted])?
             .iter()
             .filter_map(|e| match e.typed() {
                 Typed::Posted {
@@ -339,10 +372,7 @@ impl Run<'_> {
     }
 
     fn issue(&self) -> Result<ItemRef, Error> {
-        remote::refs(self.field("issue")?.as_deref())
-            .into_iter()
-            .next()
-            .ok_or(Error::NoIssue)
+        self.linked_issue()?.ok_or(Error::NoIssue)
     }
 
     /// Adopts the user's open issue titled `title`, giving it `body`, else
@@ -359,7 +389,8 @@ impl Run<'_> {
 impl Run<'_> {
     /// `pr=ready` is logged on the run's parent card.
     fn published(&self) -> Result<bool, Error> {
-        Ok(board::events(self.conn, self.slug, &[Name::Pr])?
+        Ok(self
+            .events(&[Name::Pr])?
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Ready)))
     }
@@ -371,14 +402,14 @@ impl Run<'_> {
     /// skipped, not reported.
     pub fn reconcile_remote(&self) -> Result<Vec<String>, Error> {
         let mut differ = Vec::new();
-        if let Some(issue) = remote::refs(self.field("issue")?.as_deref()).first() {
+        if let Some(issue) = &self.linked_issue()? {
             let n = issue.cite();
             match self.hosts.tracker.view(issue) {
                 Ok(item) => {
                     if !item.open {
                         differ.push(format!("issue {n} is not open"));
                     }
-                    let kept = board::events(self.conn, self.slug, &[Name::SpecKeep])?.len();
+                    let kept = self.events(&[Name::SpecKeep])?.len();
                     if item.comments.len() < kept {
                         differ.push(format!(
                             "issue {n} has {} comments for {kept} kept spec changes",
@@ -390,7 +421,7 @@ impl Run<'_> {
                 Err(e) => differ.push(format!("issue {n} unreadable: {e}")),
             }
         }
-        if let Some(&n) = numbers(self.field("pr")?.as_deref()).first() {
+        if let Some(n) = self.pr_number()? {
             let ready = self.published()?;
             match self.hosts.code.status(&ItemRef::Number(n)) {
                 Ok(PrStatus {
@@ -403,7 +434,7 @@ impl Run<'_> {
                     } else if ready && draft {
                         differ.push(format!("pr #{n} is a draft but pr=ready is logged"));
                     } else if !ready
-                        && let Ok(rendered) = snapshot(self.conn, |r| {
+                        && let Ok(rendered) = self.db.read(|r| {
                             body::pr(
                                 r,
                                 self.layout,
@@ -642,6 +673,44 @@ mod tests {
             .unwrap();
         assert_eq!(got, Err(PublishRefused::Threads(1)));
         assert_eq!(host.calls(), ["threads 5"]);
+    }
+
+    /// Pins that publishing reads any non-empty `gate4` field as approved,
+    /// and an empty one as not.
+    #[test]
+    fn ut_publish_reads_any_non_empty_gate4_as_approved() {
+        let publish = |gate4: &str| {
+            let (_dir, mut db, layout, host) = setup(&[("gate4", gate4), ("pr", "5")]);
+            host.0.borrow_mut().threads = vec![Thread {
+                id: "T1".into(),
+                comment: "11".into(),
+                path: "a.rs:3".into(),
+                comments: vec![("al".into(), "t".into(), "fix".into())],
+            }];
+            let config = Config::default();
+            let fakes = hosts(&host, &FakeTracker::default());
+            run_on(&mut db, &layout, &config, &fakes)
+                .publish(None)
+                .unwrap()
+        };
+        assert_eq!(publish("yes"), Err(PublishRefused::Threads(1)));
+        assert_eq!(publish(""), Err(PublishRefused::Gate4));
+    }
+
+    /// Pins that an empty `branch` or `pr` field reads as none when pushing
+    /// and routing feedback.
+    #[test]
+    fn ut_publish_reads_an_empty_branch_and_pr_as_none() {
+        let (_dir, mut db, layout, host) = setup(&[("branch", ""), ("pr", "")]);
+        let config = Config::default();
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(
+            run.push().unwrap(),
+            Err(crate::run::push::PushRefused::NoBranch)
+        );
+        assert!(matches!(run.route_feedback(), Err(Error::NoPr)));
+        assert!(host.calls().is_empty());
     }
 
     /// A board with PR 41 on the host (draft per `draft`), a stale body, a

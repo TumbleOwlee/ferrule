@@ -5,7 +5,7 @@
 use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
-use crate::card::board::{self, LogError, State};
+use crate::card::board::{LogError, State};
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::git;
@@ -215,7 +215,7 @@ pub(crate) fn prepare(
             r.state(slug)?,
             r.worktree(layout, slug, slug)?,
             r.field(slug, "branch")?,
-            board::stages(r.conn(), slug)?,
+            r.stages(slug)?,
         ))
     })?;
     if state.is_none() {

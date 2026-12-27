@@ -5,7 +5,6 @@
 use crate::card::entry::Entry;
 use std::path::Path;
 
-use crate::card::board;
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::git;
@@ -133,7 +132,7 @@ pub fn merge(
         Ok(p) => p,
         Err(r) => return Ok(Err(r.into())),
     };
-    let newest = db.read(|r| board::last_value(r.conn(), slug, Name::Merge))?;
+    let newest = db.read(|r| r.last_value(slug, Name::Merge))?;
     if git::underway(&wt) == Some(git::Underway::Merge) {
         let from = git::short(&wt, "HEAD").unwrap_or_default();
         check(db, slug, &base, &from, now)?;

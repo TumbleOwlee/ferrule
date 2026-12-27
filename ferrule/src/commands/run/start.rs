@@ -78,7 +78,7 @@ pub(super) fn reconcile(slug: &str, local: bool, out: &mut impl Write) -> io::Re
     };
     if !local && let Some(s) = store.as_mut() {
         let branch = s
-            .read(|r| r.field(slug, "branch"))
+            .read(|r| r.run(&layout, slug).branch())
             .map_err(internal)?
             .unwrap_or_default();
         if !branch.is_empty()
