@@ -252,7 +252,7 @@ impl Run<'_> {
                 all: &self.config.gauntlet.step,
                 level: Level::Push,
                 test: &self.config.test,
-                stage: None,
+                stage_tests: false,
                 base: None,
                 stack: self.config.stack.as_deref(),
                 unreviewed: false,

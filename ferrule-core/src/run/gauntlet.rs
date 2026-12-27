@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::config::{Coverage, Level, Step};
+use crate::config::{Config, Coverage, Level, Step};
 use crate::git;
+use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::run::testproof::{TestCommand, TestCommands};
 use crate::store::Board;
@@ -251,18 +252,32 @@ pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<St
     }
 }
 
+/// Which gauntlet run: its level, with what decides its base and checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Before a push; with `stage`, that stage's checks.
+    Push {
+        stage: Option<u32>,
+    },
+    /// `stage_tests`: also run the tests the diff since the review base adds.
+    Review {
+        stage_tests: bool,
+    },
+    Full,
+}
+
 /// What a gauntlet run covers.
 #[derive(Debug, Clone, Copy)]
-pub struct Steps<'a> {
+pub(crate) struct Steps<'a> {
     pub all: &'a [Step],
     pub level: Level,
-    /// `--stage s<n>`: also run the tests this stage's diff adds or rewrites.
-    pub stage: Option<u32>,
+    /// Also run the tests the diff since `base` adds or rewrites.
+    pub stage_tests: bool,
     /// The commit the stage's diff, and a review point's `{crates}`, start from.
     pub base: Option<&'a str>,
     pub stack: Option<&'a str>,
     /// The stage commits before any review (batched or skipped):
-    /// at push with `stage`, the review-level steps run too, `{crates}` as
+    /// at push with `stage_tests`, the review-level steps run too, `{crates}` as
     /// the crates the stage's diff since `base` touches; none when it
     /// touches no crate or the stack is not Rust.
     pub unreviewed: bool,
@@ -328,11 +343,11 @@ fn selected(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
     let rust = steps.stack == Some("rust");
     let crates = match (steps.level, steps.base) {
         (Level::Review, Some(base)) => crates(wt, base),
-        (Level::Push, Some(base)) if steps.stage.is_some() => crates(wt, base),
+        (Level::Push, Some(base)) if steps.stage_tests => crates(wt, base),
         _ => Vec::new(),
     };
     let widen = steps.level == Level::Push
-        && steps.stage.is_some()
+        && steps.stage_tests
         && steps.unreviewed
         && rust
         && !crates.is_empty();
@@ -452,7 +467,7 @@ impl TestCall {
 /// per test; commands without test detection add none. A call's step has
 /// `coverage: None`, `at: []` and its command's timeout.
 fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
-    let (Some(_), Some(base)) = (steps.stage, steps.base) else {
+    let (true, Some(base)) = (steps.stage_tests, steps.base) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -511,7 +526,7 @@ fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
 /// # Errors
 ///
 /// The state database failed.
-pub fn base(
+fn base(
     db: &Board,
     wt: &Path,
     run: &str,
@@ -556,7 +571,7 @@ pub fn base(
 /// # Errors
 ///
 /// The state database failed.
-pub fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::store::Error> {
+fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::store::Error> {
     db.read(|r| {
         let conn = r.conn();
         Ok(
@@ -566,19 +581,69 @@ pub fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::sto
     })
 }
 
-/// Runs the gauntlet for `run` in `wt`, its log at `log`; at the full level
-/// on a clean worktree the result is logged on the run card.
+/// What a scope's run is made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Derived {
+    level: Level,
+    base: Option<String>,
+    stage_tests: bool,
+    unreviewed: bool,
+}
+
+/// The level, base and checks of `scope` for `run`, its worktree at `wt`.
+fn derive(
+    db: &Board,
+    wt: &Path,
+    run: &str,
+    scope: Scope,
+    main: &str,
+) -> Result<Derived, crate::store::Error> {
+    let (level, stage, stage_tests) = match scope {
+        Scope::Push { stage } => (Level::Push, stage, stage.is_some()),
+        Scope::Review { stage_tests } => (Level::Review, None, stage_tests),
+        Scope::Full => (Level::Full, None, false),
+    };
+    Ok(Derived {
+        level,
+        base: base(db, wt, run, level, stage, main)?,
+        stage_tests,
+        unreviewed: match stage {
+            Some(n) => unreviewed(db, run, n)?,
+            None => false,
+        },
+    })
+}
+
+/// Runs the gauntlet of `scope` in run `slug`'s worktree, its log at the run
+/// directory's `gauntlet.log`; at the full level on a clean worktree the
+/// result is logged on the run card.
+///
+/// # Errors
+///
+/// The state database, git or a step's log failed.
 pub fn run(
     db: &mut Board,
-    run: &str,
-    wt: &Path,
-    log: &Path,
-    steps: Steps<'_>,
+    layout: &Layout,
+    config: &Config,
+    slug: &str,
+    scope: Scope,
     force: bool,
     now: &str,
 ) -> Result<Outcome, Box<dyn std::error::Error + Send + Sync>> {
-    let outcome = run_in(db.conn(), run, wt, log, steps, force, now)?;
-    if steps.level == Level::Full {
+    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let log = layout.run_dir(slug).join("gauntlet.log");
+    let derived = derive(db, &wt, slug, scope, &config.main_branch)?;
+    let steps = Steps {
+        all: &config.gauntlet.step,
+        level: derived.level,
+        stage_tests: derived.stage_tests,
+        base: derived.base.as_deref(),
+        stack: config.stack.as_deref(),
+        unreviewed: derived.unreviewed,
+        test: &config.test,
+    };
+    let outcome = run_in(db.conn(), slug, &wt, &log, steps, force, now)?;
+    if derived.level == Level::Full {
         match &outcome {
             Outcome::Pass {
                 cov,
@@ -587,7 +652,7 @@ pub fn run(
                 ..
             } => db.write(|w| {
                 w.log(
-                    run,
+                    slug,
                     "gauntlet=pass",
                     &[format!("cov={cov}"), format!("sha={sha}")],
                     now,
@@ -595,12 +660,12 @@ pub fn run(
             })?,
             Outcome::Fail {
                 step, sha, timeout, ..
-            } if !dirty(wt) => {
+            } if !dirty(&wt) => {
                 let mut args = vec![format!("step={step}"), format!("sha={sha}")];
                 if *timeout {
                     args.push("reason=timeout".to_owned());
                 }
-                db.write(|w| w.log(run, "gauntlet=fail", &args, now))?;
+                db.write(|w| w.log(slug, "gauntlet=fail", &args, now))?;
             }
             _ => {}
         }
@@ -845,7 +910,7 @@ mod tests {
         Steps {
             all: steps,
             level,
-            stage: None,
+            stage_tests: false,
             base,
             stack,
             unreviewed: false,
@@ -989,7 +1054,7 @@ mod tests {
         stack: Option<&'a str>,
     ) -> Steps<'a> {
         Steps {
-            stage,
+            stage_tests: stage.is_some(),
             unreviewed,
             ..all(steps, Level::Push, Some("HEAD"), stack)
         }
@@ -1002,6 +1067,70 @@ mod tests {
             step("pr", &["c"], &[Level::Push, Level::Review]),
             step("pc", &["cargo", "test", "{crates}"], &[Level::Push]),
         ]
+    }
+
+    /// Each scope takes its level, base and checks, with and without a
+    /// stage.
+    #[test]
+    fn ut_scope_derives_level_base_and_stage_tests() {
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path();
+        let commit = |message: &str| {
+            let args = [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                message,
+            ];
+            git::run(wt, &args).unwrap();
+            git::out(wt, &["rev-parse", "--short", "HEAD"]).unwrap()
+        };
+        git::run(wt, &["init", "-q", "-b", "main"]).unwrap();
+        commit("base");
+        git::run(wt, &["checkout", "-q", "-b", "feat/demo"]).unwrap();
+        let landed = commit("s0");
+        let mut db = Board::memory().unwrap();
+        let tier = [("tier".to_owned(), "batched".to_owned())];
+        db.write(|w| {
+            w.create("demo", State::InProgress, &[], NOW)?;
+            w.create("demo.s0", State::Done, &[], NOW)?;
+            w.create("demo.s1", State::Open, &tier, NOW)
+        })
+        .unwrap();
+        db.write(|w| w.log("demo.s0", &format!("commit={landed}"), &[], NOW))
+            .unwrap();
+        let got = |scope| derive(&db, wt, "demo", scope, "main").unwrap();
+        let want = |level, base: bool, stage_tests, unreviewed| Derived {
+            level,
+            base: base.then(|| landed.clone()),
+            stage_tests,
+            unreviewed,
+        };
+        assert_eq!(
+            got(Scope::Push { stage: None }),
+            want(Level::Push, false, false, false)
+        );
+        assert_eq!(
+            got(Scope::Push { stage: Some(1) }),
+            want(Level::Push, true, true, true)
+        );
+        assert_eq!(
+            got(Scope::Review { stage_tests: false }),
+            want(Level::Review, true, false, false)
+        );
+        assert_eq!(
+            got(Scope::Review { stage_tests: true }),
+            want(Level::Review, true, true, false)
+        );
+        assert_eq!(got(Scope::Full), want(Level::Full, false, false, false));
     }
 
     /// GA-R-115 — a stage is unreviewed at an effective tier other than own; a promotion makes it own.

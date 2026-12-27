@@ -1477,6 +1477,37 @@ fn it_gauntlet_review_level_runs_only_review_steps() {
     assert!(!log.contains("### test:"), "{log}");
 }
 
+/// `--stage` adds the stage's new tests at the review level and nothing at
+/// the full level.
+#[test]
+fn it_gauntlet_review_and_full_levels_take_a_stage() {
+    for (level, ran, skipped) in [
+        (
+            "review",
+            &["reviewed", "everywhere", "test:t_added"][..],
+            &["pushed", "plain"][..],
+        ),
+        (
+            "full",
+            &["pushed", "reviewed", "everywhere", "plain"][..],
+            &["test:t_added"][..],
+        ),
+    ] {
+        let s = crate_scratch("stack = \"rust\"\n");
+        let out = s
+            .run(&["ci", "gauntlet", "ss", "--level", level, "--stage", "s1"])
+            .text();
+        assert!(out.starts_with("gauntlet=pass cov=? sha="), "{out}");
+        let log = gauntlet_log(&s);
+        for name in ran {
+            assert!(log.contains(&format!("### {name}:")), "{level}: {log}");
+        }
+        for name in skipped {
+            assert!(!log.contains(&format!("### {name}:")), "{level}: {log}");
+        }
+    }
+}
+
 /// GA-R-190, GA-E-009 — a push or review level selecting no step passes with `steps=none`, the full level never does.
 #[test]
 fn it_gauntlet_level_without_steps_says_so() {
