@@ -13,6 +13,7 @@
 
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
+use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
 
 use crate::card::board::{self, NewCard, State};
@@ -20,11 +21,11 @@ use crate::card::typed::{Change, Grant, Name, Typed};
 use crate::config::Config;
 use crate::git;
 use crate::issue::request::{self, Part};
-use crate::pr::publish::{self, Target};
+use crate::pr::publish;
 use crate::project::Layout;
 use crate::prompt;
 use crate::refusal::Refusal;
-use crate::remote::{self, Hosts, IssueTracker, Item, ItemRef, Milestones};
+use crate::remote::{self, Hosts, IssueTracker, ItemRef};
 use crate::run::check;
 use crate::run::tier::{self, Risk, Tier, TierRefused};
 use crate::store::{Board, Reader};
@@ -253,18 +254,20 @@ impl From<publish::Error> for Error {
     }
 }
 
+impl From<filing::Error> for Error {
+    fn from(e: filing::Error) -> Self {
+        match e {
+            filing::Error::Remote(e) => Error::Remote(e),
+            other => Error::Publish(other.into()),
+        }
+    }
+}
+
 fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     if lines.is_empty() {
         return Ok(());
     }
     std::fs::write(path, format!("{}\n", lines.join("\n")))
-}
-
-/// The comments of an issue, as `issue request --comments` prints them.
-fn comments(item: &Item) -> String {
-    let text = item.text();
-    let after = text.split_once(" comment(s) ---\n").map_or("", |(_, r)| r);
-    after.strip_prefix('\n').unwrap_or(after).to_owned()
 }
 
 /// What `run init` starts a run on.
@@ -277,22 +280,13 @@ pub struct Init<'a> {
     pub start_blocked: bool,
 }
 
-/// What the issue of a new run is a slice of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SliceOf {
-    /// The epic a `**Part of epic**` line names, on a tracker without milestones.
-    Epic(String),
-    /// A milestone, and the issue's place in it.
-    Milestone { number: u64, rank: u32 },
-}
-
 /// The longest blocker text a `blocked-start` line carries, in chars.
 const BLOCKER_TEXT: usize = 100;
 
 /// The open blockers as the card logs them: the cites joined by `, `, then
 /// the unreadable count; cites are dropped from the end, a `+<j> more`
 /// standing for them, until the text fits.
-fn blocker_text(cites: &[&str], unreadable: u32) -> String {
+fn blocker_text(cites: &[String], unreadable: u32) -> String {
     let unread = |lead: bool| match (unreadable, lead) {
         (0, _) => None,
         (k, true) => Some(format!("+{k} unreadable")),
@@ -313,55 +307,6 @@ fn blocker_text(cites: &[&str], unreadable: u32) -> String {
         .map(join)
         .find(|t| t.chars().count() <= BLOCKER_TEXT)
         .unwrap_or_else(|| join(0))
-}
-
-/// An issue's place in its milestone, read from the host.
-struct InMilestone {
-    number: u64,
-    rank: u32,
-    description: String,
-    /// The `blocked-start` line of an approved start with open blockers.
-    log: Vec<Entry>,
-}
-
-/// The milestone `n` is in, `None` when it is in none. Open blockers refuse
-/// the start unless `start_blocked`.
-fn milestone_slice(
-    ms: &dyn Milestones,
-    n: &ItemRef,
-    start_blocked: bool,
-) -> Result<Option<InMilestone>, Error> {
-    let links = ms.links(n)?;
-    let Some(m) = links.milestone else {
-        return Ok(None);
-    };
-    let issues = ms.issues_in(m.number)?;
-    let at = issues.iter().position(|i| Some(*i) == n.number());
-    let open: Vec<&str> = links
-        .blocked_by
-        .iter()
-        .filter(|b| b.open)
-        .map(|b| b.cite.as_str())
-        .collect();
-    let mut log = Vec::new();
-    if !open.is_empty() || links.unreadable > 0 {
-        if !start_blocked {
-            return Err(Error::Refused(GateRefusal::Blocked {
-                issue: n.to_string(),
-                blockers: open.iter().map(|c| (*c).to_owned()).collect(),
-                unreadable: links.unreadable,
-            }));
-        }
-        log.push(Entry::BlockedStart {
-            blockers: blocker_text(&open, links.unreadable),
-        });
-    }
-    Ok(Some(InMilestone {
-        number: m.number,
-        rank: u32::try_from(at.unwrap_or(issues.len()) + 1).unwrap_or(u32::MAX),
-        description: m.description,
-        log,
-    }))
 }
 
 /// Creates the parent card and the run's directory. With an issue the user
@@ -386,7 +331,7 @@ pub fn init(
     slug: &str,
     spec: Init<'_>,
     now: &str,
-) -> Result<Option<SliceOf>, Error> {
+) -> Result<Option<SliceOrigin>, Error> {
     let Init {
         issue,
         request,
@@ -399,39 +344,34 @@ pub fn init(
     let item = issue.map(|n| tracker.view(n)).transpose()?;
     let mut fields = Vec::new();
     let mut log = Vec::new();
-    let mut slice = None;
-    let mut description = None;
-    let mut epic_item = None;
     if request {
         fields.push(("kind".to_owned(), "request".to_owned()));
     }
     if let Some(n) = issue {
         fields.push(("named-issue".to_owned(), n.to_string()));
     }
-    match (tracker.milestones(), issue) {
-        (Some(ms), Some(n)) if !request => {
-            if let Some(f) = milestone_slice(ms, n, start_blocked)? {
-                fields.push(("kind".to_owned(), "slice".to_owned()));
-                fields.push(("milestone".to_owned(), f.number.to_string()));
-                fields.push(("slice".to_owned(), f.rank.to_string()));
-                log.extend(f.log);
-                slice = Some(SliceOf::Milestone {
-                    number: f.number,
-                    rank: f.rank,
-                });
-                description = Some(f.description);
-            }
+    let mut slice = None;
+    if let (Some(n), Some(item), false) = (issue, &item, request) {
+        slice = tracker.filing().slice_of(n, item)?;
+    }
+    if let (Some(n), Some(s)) = (issue, &slice) {
+        fields.push(("kind".to_owned(), "slice".to_owned()));
+        fields.push((s.epic.key.to_owned(), s.epic.id.to_string()));
+        if let Some(rank) = s.rank {
+            fields.push(("slice".to_owned(), rank.to_string()));
         }
-        (None, Some(_)) if !request => {
-            let epic = item.as_ref().and_then(|i| request::epic_of(&i.body));
-            epic_item = epic.as_ref().map(|e| tracker.view(e)).transpose()?;
-            if let Some(e) = epic.map(|e| e.to_string()) {
-                fields.push(("kind".to_owned(), "slice".to_owned()));
-                fields.push(("epic".to_owned(), e.clone()));
-                slice = Some(SliceOf::Epic(e));
+        if !s.blockers.is_empty() || s.unreadable > 0 {
+            if !start_blocked {
+                return Err(Error::Refused(GateRefusal::Blocked {
+                    issue: n.to_string(),
+                    blockers: s.blockers.clone(),
+                    unreadable: s.unreadable,
+                }));
             }
+            log.push(Entry::BlockedStart {
+                blockers: blocker_text(&s.blockers, s.unreadable),
+            });
         }
-        _ => {}
     }
     board::create_all(
         conn,
@@ -456,23 +396,12 @@ pub fn init(
             &run.path(Artifact::IssueSpec),
             &request::part(&item.body, Part::Spec),
         )?;
-        if let Some(e) = &epic_item {
-            write_lines(
-                &run.path(Artifact::SliceLine),
-                &request::part(&item.body, Part::SliceLine),
-            )?;
-            let mut text = request::part(&e.body, Part::Spec).join("\n");
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&comments(e));
-            if !text.is_empty() {
-                run.write(Artifact::Epic, &text)?;
-            }
-        }
     }
-    if let Some(d) = description.filter(|d| !d.is_empty()) {
-        run.write(Artifact::Epic, &d)?;
+    if let Some(s) = &slice {
+        write_lines(&run.path(Artifact::SliceLine), &s.line)?;
+        if !s.text.is_empty() {
+            run.write(Artifact::Epic, &s.text)?;
+        }
     }
     Ok(slice)
 }
@@ -851,7 +780,7 @@ fn approve_gate2(
         now,
         hosts,
     };
-    out.issue = Some(run.file(Target::Run, reuse)?.0);
+    out.issue = Some(run.file_run(reuse)?.0);
     let wt = db.read(|r| r.worktree(layout, slug, slug))?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)
         .map_err(|e| Error::Refused(GateRefusal::Worktree(e)))?;
@@ -1417,7 +1346,7 @@ mod tests {
         layout: &Layout,
         tracker: &FakeTracker,
         start_blocked: bool,
-    ) -> Result<Option<SliceOf>, Error> {
+    ) -> Result<Option<SliceOrigin>, Error> {
         let issue = ItemRef::Number(11);
         let spec = Init {
             issue: Some(&issue),
@@ -1427,7 +1356,12 @@ mod tests {
         init(db, layout, tracker, "r", spec, "2026-01-02T03:04")
     }
 
-    fn blocked(r: Result<Option<SliceOf>, Error>) -> (Vec<String>, u32) {
+    /// A slice's epic field, epic and rank.
+    fn placed(slice: Option<SliceOrigin>) -> Option<(&'static str, String, Option<u32>)> {
+        slice.map(|s| (s.epic.key, s.epic.id.to_string(), s.rank))
+    }
+
+    fn blocked(r: Result<Option<SliceOrigin>, Error>) -> (Vec<String>, u32) {
         match r {
             Err(Error::Refused(GateRefusal::Blocked {
                 blockers,
@@ -1446,7 +1380,7 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(Vec::new(), 0));
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Milestone { number: 4, rank: 2 }));
+        assert_eq!(placed(got), Some(("milestone", "4".to_owned(), Some(2))));
         let mut f = |k| board::field(db.conn_mut(), "r", k).unwrap();
         assert_eq!(f("kind").as_deref(), Some("slice"));
         assert_eq!(f("milestone").as_deref(), Some("4"));
@@ -1468,7 +1402,7 @@ mod tests {
         let t = slice_tracker(in_milestone(Vec::new(), 0));
         t.0.borrow_mut().issues_in.insert(4, vec![10, 12]);
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Milestone { number: 4, rank: 3 }));
+        assert_eq!(placed(got), Some(("milestone", "4".to_owned(), Some(3))));
     }
 
     /// RU-R-032 — a blocked slice refuses, naming each open blocker and
@@ -1577,7 +1511,7 @@ mod tests {
                 .insert(70, "## Spec (rev 1)\n\nthe epic".to_owned());
         }
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Epic("70".to_owned())));
+        assert_eq!(placed(got), Some(("epic", "70".to_owned(), None)));
         assert_eq!(
             board::field(db.conn_mut(), "r", "epic").unwrap().as_deref(),
             Some("70")

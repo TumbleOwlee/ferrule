@@ -1,7 +1,7 @@
 //! Milestones and issue relationships: what a tracker with native epics
 //! offers beyond [`IssueTracker`](super::IssueTracker).
 
-use super::{Error, ItemRef, SearchState};
+use super::{Error, IssueTracker, ItemRef, SearchState};
 
 /// A milestone with its description.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +44,7 @@ pub struct NewIssue<'a> {
 }
 
 /// The milestone and relationship operations of a tracker.
-pub trait Milestones {
+pub trait Milestones: IssueTracker {
     /// The login running the tool.
     ///
     /// # Errors
@@ -65,7 +65,7 @@ pub trait Milestones {
     /// # Errors
     ///
     /// The host did not answer, or rejected the description.
-    fn create(&self, title: &str, description: &str) -> Result<Milestone, Error>;
+    fn create_milestone(&self, title: &str, description: &str) -> Result<Milestone, Error>;
 
     /// # Errors
     ///
@@ -93,11 +93,6 @@ pub trait Milestones {
     ///
     /// The host did not answer.
     fn create_issue(&self, new: &NewIssue<'_>) -> Result<ItemRef, Error>;
-
-    /// # Errors
-    ///
-    /// The host did not answer.
-    fn set_milestone(&self, issue: &ItemRef, title: &str) -> Result<(), Error>;
 
     /// Creates whichever of `labels` the repository lacks.
     ///

@@ -8,8 +8,9 @@ use serde::Deserialize;
 
 use super::github::Gh;
 use super::jira::Jira;
-use super::{Error, Item, ItemRef, Milestones};
+use super::{Error, Item, ItemRef};
 use crate::config::{Config, Tracker};
+use crate::issue::filing::IssueFiling;
 
 /// The most hits [`IssueTracker::find_open`] reads.
 pub const FIND_LIMIT: usize = 100;
@@ -80,10 +81,8 @@ pub trait IssueTracker {
         limit: usize,
     ) -> Result<Vec<Found>, Error>;
 
-    /// The milestone operations, for a tracker that has them.
-    fn milestones(&self) -> Option<&dyn Milestones> {
-        None
-    }
+    /// How this tracker files a run's epic and issues.
+    fn filing(&self) -> Box<dyn IssueFiling + '_>;
 }
 
 /// The configured issue tracker, running its programs in `root`.

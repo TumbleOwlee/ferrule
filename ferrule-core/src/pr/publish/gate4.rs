@@ -2,7 +2,8 @@
 //! waited for.
 
 use super::{
-    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec, split_title,
+    Action, Error, Exit, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec,
+    split_title,
 };
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
@@ -120,7 +121,9 @@ impl Run<'_> {
             if keep.is_some_and(|keep| !keep.contains(&k)) {
                 continue;
             }
-            let (n, action) = self.file(Target::FollowUp(k), None)?;
+            let Filed::Issue(n, action) = self.post(Target::FollowUp(k), None)? else {
+                continue;
+            };
             new |= action != Action::Recorded;
             filed.push(n);
         }

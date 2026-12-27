@@ -3,8 +3,9 @@ use std::io::{self, Write};
 
 use clap::{Args, Subcommand};
 use ferrule_core::body;
+use ferrule_core::issue::filing;
 use ferrule_core::issue::request::{self, Part};
-use ferrule_core::pr::publish::{self, Target};
+use ferrule_core::pr::publish::{self, Filed, Target};
 use ferrule_core::project::{self, Layout};
 use ferrule_core::refusal::Refusal;
 use ferrule_core::remote::{self, IssueTracker, ItemRef};
@@ -577,16 +578,9 @@ fn body(
         Some(s) => s,
         None => ferrule_core::store::Board::memory().map_err(internal)?,
     };
-    let native = config().is_ok_and(|c| {
-        remote::issue_tracker(&c, &layout.root)
-            .milestones()
-            .is_some()
+    let metadata = config().map_or(body::Metadata::Prose, |c| {
+        remote::issue_tracker(&c, &layout.root).filing().metadata()
     });
-    let metadata = if native {
-        body::Metadata::Native
-    } else {
-        body::Metadata::Prose
-    };
     print_body(
         s.read(|r| body::issue(r, &layout, slug, slice, metadata)),
         style,
@@ -618,47 +612,24 @@ fn file(slug: &str, t: FileTarget, reuse: Option<ItemRef>, out: &mut impl Write)
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("post"));
     };
-    match run_on(&mut s, &config, slug, |r| filed(r, target, reuse)) {
+    match run_on(&mut s, &config, slug, |r| r.post(target, reuse)) {
         Ok(Filed::Issue(n, action)) => {
             writeln!(out, "issue={n} action={}", action.as_str())?;
             Ok(exit::OK)
         }
-        Ok(Filed::Milestone(n, action)) => {
-            writeln!(out, "milestone={n} action={}", action.as_str())?;
+        Ok(Filed::Epic(e, action)) => {
+            writeln!(out, "{}={} action={}", e.key, e.id, action.as_str())?;
             Ok(exit::OK)
         }
         Ok(Filed::Comment(c)) => {
             writeln!(out, "issue={} action={}", c.issue, c.action.as_str())?;
-            if let Some((m, a)) = c.milestone {
-                writeln!(out, "milestone={m} action={}", a.as_str())?;
+            if let Some((e, a)) = c.epic {
+                writeln!(out, "{}={} action={}", e.key, e.id, a.as_str())?;
             }
             Ok(exit::OK)
         }
         Err(e) => post_failed(e, "post", out),
     }
-}
-
-/// What a post filed: an issue, an epic's milestone, or a comment and its milestone.
-enum Filed {
-    Issue(ItemRef, publish::Action),
-    Milestone(u64, publish::Action),
-    Comment(publish::Commented),
-}
-
-fn filed(
-    run: &mut publish::Run,
-    target: Target,
-    reuse: Option<ItemRef>,
-) -> Result<Filed, publish::Error> {
-    if target == Target::Run && run.files_milestone()? {
-        let (n, action) = run.file_epic(reuse)?;
-        return Ok(Filed::Milestone(n, action));
-    }
-    if target == Target::Comment {
-        return run.comment().map(Filed::Comment);
-    }
-    let (n, action) = run.file(target, reuse)?;
-    Ok(Filed::Issue(n, action))
 }
 
 fn milestones(view: Option<u64>, style: Option<Style>, out: &mut impl Write) -> io::Result<u8> {
@@ -671,20 +642,14 @@ fn milestones_of(
     style: Option<Style>,
     out: &mut impl Write,
 ) -> io::Result<u8> {
-    let Some(ms) = tracker.milestones() else {
-        let e = remote::Error::Unsupported {
-            host: tracker.name(),
-            op: "milestones",
-        };
-        return refuse(out, &e.refusal("milestones"));
-    };
+    let filing = tracker.filing();
     let result = match view {
-        Some(n) => ms.get(n).map(|m| m.description),
-        None => ms.list(remote::SearchState::Open).map(|all| {
-            all.iter().fold(String::new(), |mut text, m| {
+        Some(n) => filing.epic_text(&ItemRef::Number(n)),
+        None => filing.epics().map(|all| {
+            all.iter().fold(String::new(), |mut text, (epic, title)| {
                 let _ = std::fmt::Write::write_fmt(
                     &mut text,
-                    format_args!("#{} {}\n", m.number, m.title),
+                    format_args!("{} {title}\n", epic.id.cite()),
                 );
                 text
             })
@@ -695,7 +660,8 @@ fn milestones_of(
             super::doc(out, style, &text)?;
             Ok(exit::OK)
         }
-        Err(e) => refuse(out, &e.refusal("milestones")),
+        Err(filing::Error::Remote(e)) => refuse(out, &e.refusal("milestones")),
+        Err(e) => Err(internal(e)),
     }
 }
 

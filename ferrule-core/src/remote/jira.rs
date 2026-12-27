@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::tracker::{Found, IssueTracker, SearchState};
 use super::{Comment, Error, Item, ItemRef, MAX_PAGES, creds, curl, json};
+use crate::issue::filing::{IssueFiling, TextFiling};
 
 /// An Atlassian document as plain text, one line per paragraph, heading,
 /// list item and code line, so the line-based readers (`issue request`)
@@ -190,6 +191,10 @@ impl IssueTracker for Jira {
 
     fn search(&self, _: &[String], _: SearchState, _: usize) -> Result<Vec<Found>, Error> {
         Err(self.unsupported("issue search"))
+    }
+
+    fn filing(&self) -> Box<dyn IssueFiling + '_> {
+        Box::new(TextFiling::new(self))
     }
 }
 

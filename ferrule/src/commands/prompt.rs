@@ -440,16 +440,9 @@ fn request(args: &PromptRenderArgs) -> Request {
 /// Who holds an epic and its links on the configured tracker; the issue text
 /// when the configuration does not load.
 fn metadata(layout: &Layout) -> Metadata {
-    let native = Config::load(&layout.root).is_ok_and(|c| {
-        remote::issue_tracker(&c, &layout.root)
-            .milestones()
-            .is_some()
-    });
-    if native {
-        Metadata::Native
-    } else {
-        Metadata::Prose
-    }
+    Config::load(&layout.root).map_or(Metadata::Prose, |c| {
+        remote::issue_tracker(&c, &layout.root).filing().metadata()
+    })
 }
 
 fn render(args: &PromptRenderArgs, out: &mut impl Write) -> io::Result<u8> {

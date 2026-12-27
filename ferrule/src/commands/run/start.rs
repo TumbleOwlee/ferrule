@@ -49,11 +49,10 @@ pub(super) fn init(slug: &str, spec: gate::Init<'_>, out: &mut impl Write) -> io
     match gate::init(&mut s, &layout, &*tracker, slug, spec, &board::now()) {
         Ok(slice) => {
             write!(out, "init=done slug={slug}")?;
-            match slice {
-                None => {}
-                Some(gate::SliceOf::Epic(e)) => write!(out, " kind=slice epic={e}")?,
-                Some(gate::SliceOf::Milestone { number, rank }) => {
-                    write!(out, " kind=slice milestone={number} slice={rank}")?;
+            if let Some(s) = slice {
+                write!(out, " kind=slice {}={}", s.epic.key, s.epic.id)?;
+                if let Some(rank) = s.rank {
+                    write!(out, " slice={rank}")?;
                 }
             }
             writeln!(out)?;

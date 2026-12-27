@@ -11,6 +11,7 @@ use super::milestones::{IssueLinks, Milestone, Milestones, NewIssue};
 use super::tracker::{Found, IssueTracker};
 use super::{Error, Item, ItemRef, Query, SearchState};
 use super::{Fetched, Thread};
+use crate::issue::filing::{IssueFiling, MilestoneFiling, TextFiling};
 
 /// What the fake serves, and the calls it received.
 #[derive(Debug, Default)]
@@ -178,7 +179,7 @@ pub(crate) struct Issues {
     pub links: HashMap<u64, IssueLinks>,
     /// The issues of each milestone, by milestone number.
     pub issues_in: HashMap<u64, Vec<u64>>,
-    /// `milestones` answers `None`, as a tracker without them does.
+    /// Files as a tracker without milestones does.
     pub no_milestones: bool,
     /// A write whose call line starts with this fails after it is recorded.
     pub fail_on: Option<&'static str>,
@@ -293,11 +294,11 @@ impl IssueTracker for FakeTracker {
         Ok(Vec::new())
     }
 
-    fn milestones(&self) -> Option<&dyn Milestones> {
+    fn filing(&self) -> Box<dyn IssueFiling + '_> {
         if self.0.borrow().no_milestones {
-            None
+            Box::new(TextFiling::new(self))
         } else {
-            Some(self)
+            Box::new(MilestoneFiling::new(self))
         }
     }
 }
@@ -342,7 +343,7 @@ impl Milestones for FakeTracker {
             .ok_or_else(|| Error::NotFound(format!("no milestone #{number}")))
     }
 
-    fn create(&self, title: &str, description: &str) -> Result<Milestone, Error> {
+    fn create_milestone(&self, title: &str, description: &str) -> Result<Milestone, Error> {
         self.write("milestone create", format!("create_milestone {title}"))?;
         let mut s = self.0.borrow_mut();
         let m = Milestone {
@@ -425,10 +426,6 @@ impl Milestones for FakeTracker {
         Ok(ItemRef::Number(n))
     }
 
-    fn set_milestone(&self, issue: &ItemRef, title: &str) -> Result<(), Error> {
-        self.write("issue edit", format!("set_milestone {issue} {title}"))
-    }
-
     fn ensure_labels(&self, labels: &[String]) -> Result<(), Error> {
         self.write("label create", format!("ensure_labels {}", joined(labels)))
     }
@@ -465,6 +462,7 @@ impl Milestones for FakeTracker {
 mod tests {
     use super::super::milestones::Milestones;
     use super::*;
+    use crate::body::Metadata;
 
     /// Fixture for the abandon command: closing records the comment and closes.
     #[test]
@@ -476,48 +474,13 @@ mod tests {
         assert_eq!(st.state, crate::remote::host::PrState::Closed);
     }
 
-    /// A tracker that does not override `milestones` has none.
+    /// Pins that the fake files as a milestone tracker until told otherwise.
     #[test]
-    fn ut_a_tracker_has_no_milestones_by_default() {
-        struct Bare;
-        impl IssueTracker for Bare {
-            fn name(&self) -> &'static str {
-                "Bare"
-            }
-            fn view(&self, _: &ItemRef) -> Result<Item, Error> {
-                Err(Error::NotFound(String::new()))
-            }
-            fn create(&self, _: &str, _: &str) -> Result<ItemRef, Error> {
-                Err(Error::NotFound(String::new()))
-            }
-            fn edit(&self, _: &ItemRef, _: &str, _: &str) -> Result<(), Error> {
-                Ok(())
-            }
-            fn comment(&self, _: &ItemRef, _: &str) -> Result<(), Error> {
-                Ok(())
-            }
-            fn find_open(&self, _: &str) -> Result<Option<ItemRef>, Error> {
-                Ok(None)
-            }
-            fn search(
-                &self,
-                _: &[String],
-                _: super::super::SearchState,
-                _: usize,
-            ) -> Result<Vec<Found>, Error> {
-                Ok(Vec::new())
-            }
-        }
-        assert!(Bare.milestones().is_none());
-    }
-
-    /// The fake answers `Some` until told otherwise, then `None`.
-    #[test]
-    fn ut_fake_tracker_answers_none_when_told() {
+    fn ut_fake_tracker_picks_its_filing() {
         let t = FakeTracker::default();
-        assert!(t.milestones().is_some());
+        assert_eq!(t.filing().metadata(), Metadata::Native);
         t.0.borrow_mut().no_milestones = true;
-        assert!(t.milestones().is_none());
+        assert_eq!(t.filing().metadata(), Metadata::Prose);
     }
 
     /// A rejected description refuses with its length and GitHub's message.
@@ -538,7 +501,7 @@ mod tests {
     fn ut_fake_files_an_issue_into_its_milestone() {
         let t = FakeTracker::default();
         t.0.borrow_mut().next = 5;
-        let m = Milestones::create(&t, "Epic", "brief").unwrap();
+        let m = t.create_milestone("Epic", "brief").unwrap();
         assert_eq!(m.number, 5);
         let i = t
             .create_issue(&super::super::NewIssue {
