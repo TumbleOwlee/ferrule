@@ -24,7 +24,7 @@
 
 **RU-E-006** — Filing an epic whose title matches a closed milestone is refused and names that milestone.
 
-**RU-E-007** — An issue carrying only the old `Part of epic` line and no milestone runs as a plain run.
+**RU-E-007** — On a tracker with milestones, an issue carrying only the old `Part of epic` line and no milestone runs as a plain run.
 
 **RU-E-008** — Ferrule never closes a milestone; the user closes it.
 
@@ -35,6 +35,10 @@
 **RU-E-012** — A slice filing adopts an open issue of the same title only when that issue is already in the epic's milestone.
 
 **RU-E-034** — A comment post on a slice run in a milestone without a milestone change file is refused, names the missing file and posts nothing.
+
+**RU-E-041** — A "Part of epic" line with a Jira key is also read without the bold marks, which ferrule does not get back from Jira.
+
+**RU-E-042** — A "Part of epic" line is not read when Jira has turned the key into a link preview, because ferrule gets no text for it, and the run starts as a plain run.
 
 ## Issue metadata
 

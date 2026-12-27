@@ -66,9 +66,15 @@
 
 **RU-R-021** — The milestone description ends in a changelog section with one compact entry per kept change or split-off: UTC timestamp, author, decision and a summary of the applied change.
 
+**RU-R-079** — On a tracker without milestones, an issue whose "Part of epic" line names an issue number or a Jira key starts a slice run of that epic.
+
+**RU-R-080** — The "Part of epic" line that ferrule writes names a numbered epic as `#<n>`.
+
+**RU-R-081** — The "Part of epic" line that ferrule writes names a Jira epic by its bare key.
+
 ## Issue metadata
 
-**RU-R-022** — An issue ferrule files carries no line or title prefix stating its epic, its slice position or what it depends on.
+**RU-R-022** — On a tracker with milestones, an issue ferrule files carries no line or title prefix stating its epic, its slice position or what it depends on.
 
 **RU-R-023** — A slice that depends on another slice is filed with a `blocked by` relationship to that slice's issue.
 

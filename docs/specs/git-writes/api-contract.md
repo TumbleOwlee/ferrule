@@ -13,6 +13,7 @@
 - The `--no-run` note of the `ferrule stage commit` help names the new-test and removed-test checks as not applying (GW-E-016).
 - `--add <path>…` — the paths after it up to the next flag, the card before it; combines with `-m` and with `--no-run`, requires neither beyond what the command already requires; conflicts with `--adopt` (GW-R-123, GW-R-125).
 - `commit=refused reason=add path=<p> hint=<fix>` — `<p>` is the first `--add` path git cannot stage; nothing is staged; the hint says to check that `<p>` exists, is inside the worktree and is not ignored (GW-R-124).
+- A log line the board would reject: internal error, exit 4, nothing committed or logged (BO-R-029, GW-R-159, GW-R-160).
 
 ## ferrule stage commit --adopt
 
@@ -74,6 +75,7 @@
 - `rebase=unchanged head=<sha>` (GW-R-054).
 - `rebase=conflict paths=<n> hint=<fix>`, exit 1 (GW-R-041).
 - Refusals, each ending in `hint=<fix>`: `rebase=refused reason=card|branch|no-worktree`, `reason=dirty` (GW-R-040), `reason=state card=<id>` (GW-R-053), `reason=in-progress` (GW-R-057; a rebase or a merge in progress), `reason=no-merge-base`, `reason=count old=<n> new=<n>` and `reason=mismatch at=<n> old=<sha> new=<sha>` (GW-R-043), `reason=git detail="<git's error>"`.
+- A log line the board rejects: internal error, exit 4, the branch unchanged (BO-R-029, GW-R-158).
 
 ## ferrule run merge
 
@@ -83,6 +85,7 @@
 - `merge=unchanged head=<sha>` (GW-R-142).
 - `merge=conflict paths=<n> hint=<fix>`, exit 1 (GW-R-139).
 - Refusals, each ending in `hint=<fix>`: `merge=refused reason=card|branch|no-worktree`, `reason=dirty` (GW-R-136), `reason=state card=<id>` (GW-R-137), `reason=in-progress` (GW-R-138), `reason=git detail="<git's error>"`, unrelated histories included.
+- A log line the board rejects: internal error, exit 4, the branch unchanged (BO-R-029, GW-R-157).
 
 ## Card events
 

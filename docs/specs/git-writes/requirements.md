@@ -180,6 +180,8 @@
 **GW-R-065** — After a mapped rebase, the PR body's status line takes its coverage only from a gauntlet line logged after the run's last `rebase=`.
 **GW-R-066** — After a mapped rebase, a stage's auto-continue notice takes its coverage only from a `gauntlet=pass`, and its commit only from a push, each logged after the run's last `rebase=`.
 
+**GW-R-158** — When the board would reject the rebase's log line, the rebase command ends with an internal error before it starts the rebase.
+
 ## Merged base
 
 **GW-R-134** — A ferrule command merges a named base into the run's branch with a merge commit, leaving the commits on the branch unchanged.
@@ -217,6 +219,8 @@
 **GW-R-150** — The stages guide answers `status=merged` by running the same merge command again, with the same base, then `ferrule pr push`.
 
 **GW-R-153** — A stage not yet committed when a merge is recorded takes the merge head as its diff base for its review, for the diff size that picks whether it is reviewed alone or with others, and for the gauntlet steps that run on changed files.
+
+**GW-R-157** — When the board would reject the merge's log line, the merge command ends with an internal error before it starts a merge or commits a resolved one that is still in progress.
 
 ## Push checks
 
@@ -306,7 +310,11 @@
 
 ## Files list
 
-**GW-R-077** — A stage changing a file outside its `files` list is noted on the card and blocks neither the commit nor the review.
+**GW-R-077** — A stage changing a file outside its `files` list is noted on the card and blocks neither the commit nor the review, except as GW-R-159 and GW-R-160 state.
+
+**GW-R-159** — When the board would reject a log line of a stage commit, `ferrule stage commit` ends with an internal error and commits nothing.
+
+**GW-R-160** — When the board rejects a log line of `ferrule stage commit --adopt`, the command ends with an internal error and logs none of its lines.
 
 ## Body checks
 

@@ -26,6 +26,8 @@
 
 **BO-R-010** — A card log line longer than 160 characters, timestamp included, is refused with `reason=length`, a `test-replaced` line excepted.
 
+**BO-R-029** — A command whose own log line the board rejects ends with an internal error (exit 4) that names the event and the reject reason. `ferrule board log` and a stage commit that is already made are excepted.
+
 ## Board dump
 
 **BO-R-011** — `ferrule board dump` prints one JSON document holding `version` and `runs`, one entry per run on the board.

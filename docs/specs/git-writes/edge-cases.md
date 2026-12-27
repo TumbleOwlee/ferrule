@@ -106,6 +106,12 @@
 
 **GW-E-061** — A rebase of a branch holding a recorded merge replays the stage commits without the merge, so conflicts the merge resolved come back as rebase conflicts.
 
+**GW-E-062** — A log write that fails after `ferrule stage commit` has made its commit, a rejected line included, keeps the answer `card-log=failed`, exit 1.
+
+**GW-E-063** — When git abbreviates the new head to more characters than the old one, a merge or rebase log line at the length limit can still be rejected after git changed the branch.
+
+**GW-E-064** — Once a stage commit is logged, the rebase command checks its log line even when the rebase would leave nothing to log.
+
 ## Body checks
 
 **GW-E-024** — A code span or fenced block whose whole content is a bare stage id or a bare agent name is refused with `reason=stage-ref`.

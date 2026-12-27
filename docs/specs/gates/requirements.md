@@ -280,6 +280,10 @@
 
 **GA-R-131** — The stages guide directs a batched or skipped stage whose question answers come after its tier decision to run `ferrule stage tier` again before its commit.
 
+**GA-R-199** — A board rebuilt from the draft PR gives each stage its full title, a title containing ` — ` included.
+
+**GA-R-200** — A board rebuilt from the draft PR gives a done stage whose title contains ` — ` the commit its stage line names.
+
 ## Checks
 
 **GA-R-082** — Every stage runs the format check and its new tests.

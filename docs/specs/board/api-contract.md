@@ -13,3 +13,4 @@
 ## Stderr
 
 - `ferrule=dev-copy copy=<path> shared=<n> schema=<m>` — printed when a dev build takes its copy; the exit code is unchanged (BO-R-007)
+- `ferrule: the log refused its own line: <event and reason>` — a log line of ferrule's own that the board rejects, exit 4 (BO-R-029)
