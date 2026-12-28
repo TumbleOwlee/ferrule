@@ -39,7 +39,24 @@ impl Gh {
     }
 
     fn gh(&self, args: &[&str], stdin: Option<&str>) -> Result<String, Error> {
-        run("gh", args, stdin, &self.root)
+        run("gh", args, stdin, &self.root).map_err(Self::missing)
+    }
+
+    /// `e` as `NotFound` when GitHub says that the issue or PR does not exist.
+    fn missing(e: Error) -> Error {
+        match e {
+            Error::Command(m) => {
+                let text = m.to_lowercase();
+                if text.contains("could not resolve to an issue")
+                    || text.contains("could not resolve to a pullrequest")
+                {
+                    Error::NotFound(m)
+                } else {
+                    Error::Command(m)
+                }
+            }
+            e => e,
+        }
     }
 }
 
@@ -195,11 +212,11 @@ impl CodeHost for Gh {
         }
         if code != 0 && !stdout.lines().any(|l| l.contains('\t')) {
             let why = stderr.trim();
-            return Err(Error::Command(if why.is_empty() {
+            return Err(Self::missing(Error::Command(if why.is_empty() {
                 format!("gh pr checks exited {code} without a result")
             } else {
                 why.to_owned()
-            }));
+            })));
         }
         Ok(Checks {
             code,
@@ -1342,6 +1359,28 @@ mod tests {
         let bad = r#"{"data":{"repository":{"pullRequest":{"state":"OPEN","isDraft":false,"reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":null},"nodes":[]}}}}}"#;
         let e = threads(|_| Ok(bad.to_owned()), |_, _| unreachable!());
         assert!(matches!(e, Err(Error::Shape(_))));
+    }
+
+    /// RU-R-091 — only the message about a missing issue or PR means that it
+    /// does not exist.
+    #[test]
+    fn ut_missing_reads_only_issues_and_prs() {
+        let missing = |text: &str| Gh::missing(Error::Command(text.to_owned()));
+        for text in [
+            "GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)",
+            "GraphQL: Could not resolve to an issue or pull request with the number of 99. (repository.issue)",
+        ] {
+            let got = missing(text);
+            assert!(matches!(&got, Error::NotFound(m) if m == text), "{got:?}");
+        }
+        for text in [
+            "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)",
+            "GraphQL: Could not resolve to a node with the global id of 'T1'. (node)",
+            "gh: Not Found (HTTP 404)",
+        ] {
+            let got = missing(text);
+            assert!(matches!(&got, Error::Command(m) if m == text), "{got:?}");
+        }
     }
 
     #[test]

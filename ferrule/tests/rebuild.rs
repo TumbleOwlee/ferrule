@@ -239,6 +239,38 @@ fn it_rebuild_reads_a_stage_without_tier_as_own() {
     assert!(s2.contains("tier: own"), "{s2}");
 }
 
+/// RU-E-048 — a PR that GitHub does not have is `no-pr`. Another thing that
+/// cannot be resolved is the host's failure.
+#[test]
+fn it_rebuild_names_a_missing_pr() {
+    let r = Repo::new();
+    let view = ["pr", "view", "22", "--json", GH_FIELDS];
+    r.gh.serve_err(
+        &view,
+        "GraphQL: Could not resolve to a PullRequest with the number of 22. (repository.pullRequest)\n",
+        1,
+    );
+    let out = r.rebuild();
+    assert!(out.starts_with("rebuild=refused reason=no-pr"), "{out}");
+    r.gh.serve_err(
+        &view,
+        "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)\n",
+        1,
+    );
+    let out = r.rebuild();
+    assert!(out.starts_with("rebuild=refused reason=host"), "{out}");
+    assert!(!r.root.join(".ferrule/runs/rb").exists());
+}
+
+/// RU-E-049 — an issue that GitHub does not have is `no-issue`.
+#[test]
+fn it_rebuild_names_a_missing_issue() {
+    let r = Repo::new();
+    r.serve_issue(false);
+    check("run-rebuild-no-issue", &r.rebuild());
+    assert!(!r.root.join(".ferrule/runs/rb").exists());
+}
+
 #[test]
 fn it_rebuild_refuses_and_writes_nothing() {
     let r = Repo::new();
@@ -252,8 +284,6 @@ fn it_rebuild_refuses_and_writes_nothing() {
         "card-show=refused reason=card hint=check the slug with `ferrule board list`\nexit=1"
     );
     r.serve_pr("pr/rebuild.txt", None);
-    r.serve_issue(false);
-    check("run-rebuild-no-issue", &r.rebuild());
     // A host that fails otherwise says so instead of reading as no issue.
     r.gh.serve_err(
         &["issue", "view", "21", "--json", GH_FIELDS],
@@ -398,6 +428,31 @@ fn it_rebuild_refuses_a_bad_stage_before_the_worktree() {
             "{refused}"
         );
         assert_eq!(git(&r.root, &["worktree", "list"]), worktrees);
+        assert!(!r.root.join(".ferrule/runs/rb").exists());
+    }
+}
+
+/// Two spellings of one number, such as `s1` and `s01`, give one card ID, so
+/// only the plain spelling is a stage.
+#[test]
+fn it_rebuild_refuses_a_padded_stage_number() {
+    for (from, to, stage) in [
+        ("<!-- s2 blocked", "<!-- s01 blocked", "s01"),
+        ("<!-- s2 blocked", "<!-- s+2 blocked", "s+2"),
+        ("blocked-by s1 tier", "blocked-by s01 tier", "s01"),
+    ] {
+        let r = Repo::new();
+        let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt"))
+            .unwrap()
+            .replace("SHA0", &r.sha0)
+            .replace("SHA1", &r.sha1)
+            .replace(from, to);
+        r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+        let refused = r.rebuild();
+        assert!(
+            refused.starts_with(&format!("rebuild=refused reason=bad-stage stage={stage} ")),
+            "{refused}"
+        );
         assert!(!r.root.join(".ferrule/runs/rb").exists());
     }
 }

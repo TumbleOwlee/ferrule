@@ -703,3 +703,52 @@ fn it_feedback_reply_counts_what_was_done() {
         "{out}"
     );
 }
+
+/// RU-R-091 — `gh` says in its message that a PR or issue does not exist.
+#[test]
+fn it_view_of_a_missing_item_says_not_found() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    gh.serve_err(
+        &["pr", "view", "99", "--json", GH_FIELDS],
+        "GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)\n",
+        1,
+    );
+    gh.serve_err(
+        &["issue", "view", "99", "--json", GH_FIELDS],
+        "GraphQL: Could not resolve to an issue or pull request with the number of 99. (repository.issue)\n",
+        1,
+    );
+    for group in ["pr", "issue"] {
+        let out = ferrule(&gh, p.path(), &[group, "view", "99"]).text();
+        assert!(
+            out.starts_with(&format!(
+                "{group}=refused reason=not-found detail=\"GraphQL: Could not resolve"
+            )),
+            "{out}"
+        );
+        assert!(out.ends_with("\nexit=1"), "{out}");
+    }
+}
+
+/// RU-E-050 — `gh` cannot start when `PATH` does not hold it.
+#[test]
+fn it_view_without_gh_says_host() {
+    let p = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|f| f.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(git, bin.path().join("git")).unwrap();
+    let out = Run::new(["pr", "view", "22"])
+        .env("CLAUDE_PROJECT_DIR", p.path())
+        .env("PATH", bin.path())
+        .cwd(p.path())
+        .text();
+    assert!(
+        out.starts_with("pr=refused reason=host detail=\"gh:"),
+        "{out}"
+    );
+    assert!(out.ends_with("\nexit=1"), "{out}");
+}

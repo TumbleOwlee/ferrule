@@ -16,7 +16,8 @@ use crate::git;
 use crate::issue::request;
 use crate::project::Layout;
 use crate::refusal::Refusal;
-use crate::remote::Item;
+use crate::remote::{self, Hosts, Item, ItemRef};
+use crate::run::gate::{self, PlanStage};
 use crate::run::tier::Tier;
 use crate::stage_list::{self, StageLine, Status};
 use crate::store::Board;
@@ -174,15 +175,12 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// Where the run's issue, PR and branch come from; each asked only when
-/// the rebuild gets that far.
-/// Where a rebuild reads the run from: `Ok(None)` for an item the host
-/// does not have, `Err` with the host's error for any other failure.
-pub trait Source {
-    fn pr(&self) -> Result<Option<Item>, String>;
-    /// The PR's head branch.
-    fn branch(&self) -> Result<Option<String>, String>;
-    fn issue(&self) -> Result<Option<Item>, String>;
+/// A failed read: `missing` for an item the host does not have, else its error.
+fn refused(missing: Refused) -> impl FnOnce(remote::Error) -> Refused {
+    move |e| match e {
+        remote::Error::NotFound(_) => missing,
+        e => Refused::Host(e.to_string()),
+    }
 }
 
 /// The lines under `## <name>` up to the next heading or closing line.
@@ -293,12 +291,12 @@ fn slug_of(branch: &str) -> Result<String, Refused> {
     Ok(slug.to_owned())
 }
 
-/// Every stage is `s<n>`, named once, and blocks only on `s<n>` stages;
-/// checked before anything is written.
+/// Every stage is `s<n>` without a sign or leading zero, named once, and
+/// blocks only on such stages. Checked before anything is written.
 pub(crate) fn check_stages(st: &[StageLine]) -> Result<(), Refused> {
     let sid = |d: &str| {
         d.strip_prefix('s')
-            .is_some_and(|n| n.parse::<u32>().is_ok())
+            .is_some_and(|n| n.parse::<u32>().is_ok_and(|v| v.to_string() == n))
     };
     let mut seen = HashSet::new();
     for s in st {
@@ -316,25 +314,24 @@ pub(crate) fn check_stages(st: &[StageLine]) -> Result<(), Refused> {
 }
 
 /// Recreates the board of the run on `pr`'s branch, `issue` its tracking
-/// issue. Returns the slug, the stage count and the next stage.
+/// issue. Each host item is read only when the rebuild needs it.
+/// Returns the run's slug, the number of its stages, and the first stage
+/// that is not done, as `s<n>`.
 pub fn rebuild(
     db: &mut Board,
     layout: &Layout,
     main: &str,
-    issue_no: &str,
-    pr_no: &str,
-    source: &dyn Source,
+    hosts: &Hosts,
+    issue: &ItemRef,
+    pr: &ItemRef,
     now: &str,
 ) -> Result<(String, usize, Option<String>), Error> {
-    let pr = source.pr().map_err(Refused::Host)?.ok_or(Refused::NoPr)?;
-    let st = stage_list::parse(&pr.body);
-    if !pr.body.lines().any(|l| l == "## Stages") {
+    let pr_item = hosts.code.view(pr).map_err(refused(Refused::NoPr))?;
+    let st = stage_list::parse(&pr_item.body);
+    if !pr_item.body.lines().any(|l| l == "## Stages") {
         return Err(Refused::NoStages.into());
     }
-    let branch = source
-        .branch()
-        .map_err(Refused::Host)?
-        .ok_or(Refused::NoBranch)?;
+    let branch = hosts.code.branch(pr).map_err(refused(Refused::NoBranch))?;
     let slug = slug_of(&branch)?;
     let exists = db.read(|r| {
         Ok::<_, rusqlite::Error>(r.state(&slug)?.is_some() || !r.stages(&slug)?.is_empty())
@@ -346,10 +343,10 @@ pub fn rebuild(
     if !git::ok(root, &["fetch", "-q", "origin", &branch]) {
         return Err(Refused::NoBranch.into());
     }
-    let issue = source
-        .issue()
-        .map_err(Refused::Host)?
-        .ok_or(Refused::NoIssue)?;
+    let issue_item = hosts
+        .tracker
+        .view(issue)
+        .map_err(refused(Refused::NoIssue))?;
     if st.is_empty() {
         return Err(Refused::NoStages.into());
     }
@@ -368,8 +365,8 @@ pub fn rebuild(
     let today = now.get(..10).unwrap_or(now).to_owned();
     let mut fields = vec![("branch".to_owned(), branch.clone())];
     for (k, v) in [
-        ("issue", issue_no),
-        ("pr", pr_no),
+        ("issue", issue.to_string().as_str()),
+        ("pr", pr.to_string().as_str()),
         ("gate1", &today),
         ("arch", &today),
         ("gate2", &today),
@@ -382,7 +379,7 @@ pub fn rebuild(
         fields,
         log: vec![Entry::Rebuild, Entry::Pr(PrState::Draft)],
     }];
-    let (stage_cards, next) = stage_cards(&slug, &branch, &st);
+    let (stage_cards, next) = rebuilt_stages(&slug, &branch, &st);
     cards.extend(stage_cards);
     // The cards, then the worktree and the run's files, committed only
     // when all are there: a refused card leaves no worktree, a failed
@@ -397,7 +394,7 @@ pub fn rebuild(
             &format!("origin/{branch}"),
         )
         .map_err(Refused::Worktree)?;
-        if let Err(e) = artifacts(layout, &slug, &issue, &pr, &st, main, &branch) {
+        if let Err(e) = artifacts(layout, &slug, &issue_item, &pr_item, &st, main, &branch) {
             let _ = std::fs::remove_dir_all(layout.run_dir(&slug));
             return Err(e.into());
         }
@@ -407,40 +404,42 @@ pub fn rebuild(
 }
 
 /// The stage cards of a rebuilt run, and the first not done.
-fn stage_cards(slug: &str, branch: &str, st: &[StageLine]) -> (Vec<NewCard>, Option<String>) {
-    let mut cards = Vec::new();
-    let mut next = None;
-    for s in st {
-        let deps: Vec<String> = s.blocked_by.iter().map(|d| format!("{slug}.{d}")).collect();
-        let (done, commit) = match &s.status {
-            Status::Done { commit } => (true, commit.as_deref()),
-            Status::Open(_) => (false, None),
-        };
-        let tier = s.tier.as_deref().and_then(Tier::parse).unwrap_or(Tier::Own);
-        cards.push(NewCard {
-            id: format!("{slug}.{}", s.sid),
-            state: if done { State::Done } else { State::Open },
-            fields: vec![
-                ("title".to_owned(), s.title.clone()),
-                ("blocked-by".to_owned(), format!("[{}]", deps.join(", "))),
-                ("files".to_owned(), "[]".to_owned()),
-                ("branch".to_owned(), branch.to_owned()),
-                (
-                    "stop".to_owned(),
-                    if s.stop { "yes" } else { "no" }.to_owned(),
-                ),
-                ("tier".to_owned(), tier.as_str().to_owned()),
-            ],
-            log: if done {
-                vec![Entry::Commit {
-                    sha: commit.unwrap_or("").to_owned(),
-                }]
-            } else {
-                Vec::new()
-            },
+fn rebuilt_stages(slug: &str, branch: &str, st: &[StageLine]) -> (Vec<NewCard>, Option<String>) {
+    let mut plan = Vec::new();
+    let mut stops = Vec::new();
+    let mut tiers = Vec::new();
+    // [`check_stages`] has checked that every stage is `s<n>`.
+    let numbered = st
+        .iter()
+        .filter_map(|s| Some((s.sid.strip_prefix('s')?.parse::<u32>().ok()?, s)));
+    for (n, s) in numbered.clone() {
+        if s.stop {
+            stops.push(n);
+        }
+        tiers.push((
+            n,
+            s.tier.as_deref().and_then(Tier::parse).unwrap_or(Tier::Own),
+        ));
+        plan.push(PlanStage {
+            n,
+            title: s.title.clone(),
+            files: Vec::new(),
+            blocked_by: s.blocked_by.clone(),
+            tier: None,
+            risk: Vec::new(),
+            unknown_risk: Vec::new(),
         });
-        if !done && next.is_none() {
-            next = Some(s.sid.clone());
+    }
+    let mut cards = gate::stage_cards(slug, &plan, &stops, &tiers, branch);
+    let mut next = None;
+    for (card, (n, s)) in cards.iter_mut().zip(numbered) {
+        if let Status::Done { commit } = &s.status {
+            card.state = State::Done;
+            card.log = vec![Entry::Commit {
+                sha: commit.clone().unwrap_or_default(),
+            }];
+        } else if next.is_none() {
+            next = Some(format!("s{n}"));
         }
     }
     (cards, next)
