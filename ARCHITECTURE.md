@@ -171,6 +171,8 @@ sequenceDiagram
 2. `classify` and `ghapi` tell what each command does.
 3. `guard` refuses the raw calls ferrule replaces. `readonly` is stricter and allows only a fixed list, for the reviewer and checker agents.
 
+The guards above read shell commands. `prober` reads the path of a Write or Edit call instead, for the agent that writes throwaway code.
+
 The guard reads text and runs nothing. A command it cannot read is refused. The git hooks are the second layer, because they hold whatever program calls git.
 
 ## Hosts

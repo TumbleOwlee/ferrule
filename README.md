@@ -307,6 +307,7 @@ Claude Code and git call these. You never type them.
 | `ferrule hook attribution` | Remove attribution trailers from a shell command |
 | `ferrule hook reviewer` | The read-only guard of the reviewer agent |
 | `ferrule hook checker` | The read-only guard of the design-check agent |
+| `ferrule hook prober` | The guard on the Write and Edit calls of the agent that diagnoses and builds prototypes |
 | `ferrule hook session-start` | Name the cards an interrupted run left in progress |
 | `ferrule hook git pre-commit\|commit-msg\|pre-push` | The [git hooks](#git-hooks) |
 

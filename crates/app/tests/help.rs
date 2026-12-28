@@ -256,6 +256,7 @@ const SOURCES: &[(&str, &[&str])] = &[
             "hook shell",
             "hook reviewer",
             "hook checker",
+            "hook prober",
             "hook session-start",
         ],
     ),

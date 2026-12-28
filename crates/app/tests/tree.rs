@@ -97,6 +97,7 @@ hook shell
 hook attribution
 hook reviewer
 hook checker
+hook prober
 hook session-start
 hook git
 ";
