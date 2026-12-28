@@ -8,11 +8,13 @@ host = "github"
 
 [[gauntlet.step]]
 name = "fmt"
+at = ["push", "review"]
 cmd = ["cargo", "fmt", "--check"]
 timeout = "30m"
 
 [[gauntlet.step]]
 name = "clippy"
+at = ["push", "review"]
 cmd = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
 timeout = "30m"
 
