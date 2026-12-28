@@ -917,11 +917,7 @@ pub fn approve(
         fields.push(("plan-stop".to_owned(), "yes".to_owned()));
     }
     let stop = matches!(gate, Gate::Arch | Gate::Epic);
-    let checks = if stop && !out.recorded {
-        check::pending(layout, slug, check::Answer::Approve)
-    } else {
-        Vec::new()
-    };
+    let answer_step = stop.then(|| check::Loop::load(layout, slug).approved());
     // The fields and what was shown in one transaction, the log lines
     // last: a refused line leaves the gate unapproved.
     db.write(|w| {
@@ -931,15 +927,18 @@ pub fn approve(
         for e in &seen {
             w.record(slug, e, now)?;
         }
-        for l in &checks {
+        for l in answer_step
+            .iter()
+            .filter(|_| !out.recorded)
+            .flat_map(check::Step::events)
+        {
             w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
         w.record(slug, &Entry::Approved(gate), now)?;
         Ok::<_, Error>(())
     })?;
-    if stop {
-        check::clear(layout, slug)?;
-        check::Loop::remove(layout, slug)?;
+    if let Some(answer_step) = &answer_step {
+        answer_step.apply()?;
     }
     out.record = bodies(&seen);
     Ok(out)
@@ -982,9 +981,9 @@ fn stop_open(r: &Reader<'_>, slug: &str, gate: Gate) -> Result<(), Error> {
 }
 
 /// Records a `change` answer at the arch or epic stop: refused `Card`,
-/// `Order`, `State`, `Answered`; else the design-check lines in one
-/// `db.write`. No result file is removed: each result logged is marked so a
-/// later answer logs it no more.
+/// `Order`, `State`, `Answered`. Else each check's design-check line is logged
+/// in its own transaction, together with the mark on its result file. No
+/// result file is removed. A marked result is logged no more.
 ///
 /// # Errors
 /// A refusal, or a board or file failure.
@@ -997,19 +996,18 @@ pub fn change(
     now: &str,
 ) -> Result<Changed, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
-    let marked: Vec<check::Check> = check::Check::ALL
-        .into_iter()
-        .filter(|&c| check::is_marked(layout, slug, c))
-        .collect();
-    let logged = check::pending(layout, slug, check::Answer::Change(answer));
-    db.write(|w| {
-        for l in &logged {
-            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
-        }
-        Ok::<_, Error>(())
-    })?;
-    for l in &logged {
-        check::mark(layout, slug, l.check)?;
+    let lp = check::Loop::load(layout, slug);
+    let marked = lp.already_logged();
+    let mut logged = Vec::new();
+    for step in lp.changed(answer) {
+        db.write(|w| {
+            for l in step.events() {
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
+            }
+            step.apply()?;
+            Ok::<_, Error>(())
+        })?;
+        logged.extend_from_slice(step.events());
     }
     let results = check::Check::ALL
         .into_iter()
@@ -1051,52 +1049,15 @@ pub fn ready(
     now: &str,
 ) -> Result<Ready, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
-    let mut lp = check::Loop::load(layout, slug);
-    if lp.passed_back == Some(lp.run) {
-        let mut logged = Vec::new();
-        for (i, check) in check::Check::ALL.into_iter().enumerate() {
-            if let Some(n) = lp.results[i] {
-                let fixed = verdict.fixed_count(check, n);
-                lp.fixed[i] += fixed;
-                logged.push(check::Logged {
-                    check,
-                    findings: n,
-                    changed: 0,
-                    fixed,
-                    round: Some(lp.run),
-                });
-            }
+    let (run, step) = check::Loop::load(layout, slug).ready(verdict);
+    // The files change last, so their failure logs nothing.
+    let removed = db.write(|w| {
+        for l in step.events() {
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
-        let mut seen = std::collections::BTreeSet::new();
-        for &(check, id) in &verdict.needs_user {
-            if !seen.insert((check.letter(), id)) {
-                continue;
-            }
-            let text = lp.passed(check).nth(id.wrapping_sub(1)).map(str::to_owned);
-            if let Some(text) = text {
-                lp.needs_user.push(check::Marked { check, text });
-            }
-        }
-        db.write(|w| {
-            for l in &logged {
-                w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
-            }
-            Ok::<_, Error>(())
-        })?;
-        lp.run += 1;
-        lp.passed_back = None;
-        lp.results = [None, None];
-        lp.passed.clear();
-    } else {
-        lp = check::Loop::fresh();
-    }
-    let removed = check::clear(layout, slug)?;
-    lp.save(layout, slug)?;
-    Ok(Ready {
-        gate,
-        removed,
-        run: lp.run,
-    })
+        Ok::<_, Error>(step.apply()?)
+    })?;
+    Ok(Ready { gate, removed, run })
 }
 
 /// The stage a re-plan starts from: the lowest without a commit, or, when

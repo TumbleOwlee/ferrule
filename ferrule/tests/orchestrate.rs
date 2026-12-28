@@ -7410,3 +7410,94 @@ fn it_tier_works_without_a_worktree() {
     assert!(got.contains("promoted=spec-change"), "{got}");
     assert!(got.ends_with("exit=0"), "{got}");
 }
+
+/// Runs `ferrule` expecting a file error: exit 4 with `file` named on stderr.
+fn fails_on_file(p: &Project, args: &[&str], file: &Path) {
+    let out = p.ferrule(args).output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.contains(file.to_str().unwrap()), "{err}");
+}
+
+/// GA-E-055, RU-R-093 — a result file that cannot be removed leaves no event, so the
+/// rerun logs each once.
+#[test]
+fn it_gate_ready_logs_once_after_a_result_file_failure() {
+    let p = loop_project();
+    both_checks(&p);
+    next_checks(&p);
+    let file = p.run_dir().join("check-zoom-out.md");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    fails_on_file(&p, &["gate", "ready", "demo", "arch"], &file);
+    assert_eq!(design_lines(&p), 0);
+    std::fs::remove_dir(&file).unwrap();
+    p.ok(&["gate", "ready", "demo", "arch"]);
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-055, RU-R-093 — a loop file that cannot be replaced stays as it is and no event
+/// is logged.
+#[test]
+fn it_gate_ready_keeps_the_loop_file_when_it_cannot_be_replaced() {
+    let p = loop_project();
+    both_checks(&p);
+    next_checks(&p);
+    let file = p.run_dir().join("check-loop.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let tmp = p.run_dir().join("check-loop.md.tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    fails_on_file(&p, &["gate", "ready", "demo", "arch"], &file);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(design_lines(&p), 0);
+    std::fs::remove_dir(&tmp).unwrap();
+    let got = p.ok(&["gate", "ready", "demo", "arch"]);
+    assert!(got.contains("run=2"), "{got}");
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-056, RU-R-093 — a result file that cannot be marked leaves its event out, so
+/// the rerun logs it once.
+#[cfg(unix)]
+#[test]
+fn it_gate_change_logs_once_after_a_file_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = change_project();
+    let file = p.run_dir().join("check-zoom-out.md");
+    let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o444);
+    if std::fs::OpenOptions::new().append(true).open(&file).is_ok() {
+        return;
+    }
+    let args = ["gate", "change", "demo", "arch", "--", "change", "C2"];
+    fails_on_file(&p, &args, &file);
+    assert_eq!(design_lines(&p), 1);
+    assert!(
+        p.ok(&["board", "show", "demo"])
+            .contains("design-check scope=comprehension")
+    );
+    mode(0o644);
+    p.ok(&args);
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-038, RU-R-093 — the approval stays when a result file cannot be removed, and
+/// the repeated approval removes the files without a further event.
+#[test]
+fn it_approve_keeps_the_approval_when_a_check_file_stays() {
+    let p = change_project();
+    let file = p.run_dir().join("check-zoom-out.md");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let args = ["gate", "approve", "demo", "arch"];
+    fails_on_file(&p, &args, &file);
+    let shown = p.ok(&["board", "show", "demo"]);
+    assert!(shown.contains("arch: 2026-10-05"), "{shown}");
+    let logged = design_lines(&p);
+    std::fs::remove_dir(&file).unwrap();
+    check_file(&p, "check-zoom-out.md", &["z"]);
+    p.ok(&args);
+    assert_eq!(design_lines(&p), logged);
+    assert!(!file.exists());
+    assert!(!p.run_dir().join("check-comprehension.md").exists());
+}

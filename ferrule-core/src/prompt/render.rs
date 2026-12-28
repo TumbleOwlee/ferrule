@@ -21,7 +21,7 @@ use crate::config::Config;
 use crate::project::Layout;
 use crate::prompt::{approval, lines};
 use crate::remote::cite_text;
-use crate::run::check::{self, Check};
+use crate::run::check;
 use crate::run::gate::Gate;
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
@@ -535,11 +535,7 @@ fn design_checks(layout: &Layout, slug: &str, request: &Request) -> Vec<String> 
     if !matches!(request, Request::Arch | Request::Epic { .. }) {
         return Vec::new();
     }
-    check::lines(
-        &Check::ALL.map(|c| check::outcome(layout, slug, c)),
-        &check::Loop::load(layout, slug),
-        &layout.root,
-    )
+    check::Loop::load(layout, slug).stop_lines()
 }
 
 /// The quoted lines of every file, plus gate 1's size line, in block order.

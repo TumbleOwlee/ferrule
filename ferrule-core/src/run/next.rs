@@ -16,7 +16,7 @@ use crate::config::Config;
 use crate::guide::Topic;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
-use crate::run::check::{self, Check};
+use crate::run::check::{self, AfterChecks};
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
@@ -437,8 +437,7 @@ pub fn next(
 /// loop file and relayed to the architect, otherwise the stop is next. A
 /// pass-back already pending is relayed again from the loop. Logs nothing.
 fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
-    let outcomes = Check::ALL.map(|ch| check::outcome(c.run.layout, c.run.slug, ch));
-    let mut lp = check::Loop::load(c.run.layout, c.run.slug);
+    let after = check::Loop::load(c.run.layout, c.run.slug).checks_done()?;
     let (gate, topic) = if c.run.read(|r| r.kind())? == RunKind::Epic {
         ("epic", Topic::Epic)
     } else {
@@ -450,34 +449,9 @@ fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
             .display()
             .to_string()
     };
-    let passing: Option<Vec<String>> = if lp.passed_back == Some(lp.run) {
-        Some(
-            Check::ALL
-                .into_iter()
-                .enumerate()
-                .filter(|&(i, _)| lp.results[i].is_some())
-                .map(|(_, ch)| relative(&c.run.layout.run(c.run.slug).path(Artifact::Check(ch))))
-                .collect(),
-        )
-    } else if lp.run < check::CAP
-        && outcomes
-            .iter()
-            .any(|o| o.findings.as_ref().is_some_and(|f| !f.is_empty()))
-    {
-        lp.pass_back(&outcomes);
-        lp.save(c.run.layout, c.run.slug)?;
-        Some(
-            outcomes
-                .iter()
-                .filter(|o| o.findings.is_some())
-                .map(|o| relative(&o.path))
-                .collect(),
-        )
-    } else {
-        None
-    };
-    if let Some(paths) = passing {
-        c.out.push(format!("next=pass-back run={}", lp.run));
+    if let AfterChecks::PassBack { check_run, results } = after {
+        let paths: Vec<String> = results.iter().map(|p| relative(p)).collect();
+        c.out.push(format!("next=pass-back run={check_run}"));
         c.act(&format!(
             "relay to the architect: fix each finding or mark it Needs user (C<n>/Z<n> in each file's Findings: order), then answer status=ready … fixed=<IDs|-> needs-user=<IDs|-> · check results: {}",
             paths.join(", ")
