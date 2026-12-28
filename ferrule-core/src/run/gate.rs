@@ -799,7 +799,7 @@ fn approve_gate2(
         hosts,
     };
     out.issue = Some(run.file_run(reuse)?.0);
-    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)
         .map_err(|e| Error::Refused(GateRefusal::Worktree(e)))?;
     out.worktree = Some(

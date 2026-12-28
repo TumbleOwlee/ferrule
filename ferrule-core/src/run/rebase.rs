@@ -213,7 +213,7 @@ pub(crate) fn prepare(
     let (state, wt, branch, stages) = db.read(|r| {
         Ok::<_, rusqlite::Error>((
             r.state(slug)?,
-            r.worktree(layout, slug, slug)?,
+            r.run(layout, slug).worktree()?,
             r.field(slug, "branch")?,
             r.stages(slug)?,
         ))

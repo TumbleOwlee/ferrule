@@ -222,7 +222,7 @@ pub fn decide(
     if db.read(|r| r.state(&card))?.is_none() {
         return Err(Error::Card);
     }
-    let wt = db.read(|r| r.worktree(layout, slug, &card))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     let st = db.read(|r| effective(r, slug, stage))?;
     let promotion = if after_blocker {
         Some(Promotion::BatchBlocker)

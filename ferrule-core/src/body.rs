@@ -245,7 +245,7 @@ impl Ctx<'_> {
     }
 
     fn field(&self, key: &str) -> Result<Option<String>, Error> {
-        Ok(self.run.field(key)?.filter(|v| !v.is_empty()))
+        Ok(self.run.text(key)?)
     }
 
     fn spec(&self) -> Option<SpecDiff> {

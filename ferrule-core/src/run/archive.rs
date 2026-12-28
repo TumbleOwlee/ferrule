@@ -664,7 +664,7 @@ pub fn cleanup(
             issue: None,
         });
     }
-    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     let branch = if wt.is_dir() {
         Some(worktree_clean(&wt).map_err(Error::Refused)?)
     } else {

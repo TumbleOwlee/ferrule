@@ -1353,19 +1353,6 @@ impl Reader<'_> {
     pub fn all(&self) -> rusqlite::Result<Vec<(String, State)>> {
         all(self.conn())
     }
-
-    /// Card `card`'s worktree: its `worktree` field, or run `slug`'s default
-    /// place under `.ferrule/worktrees/`.
-    pub fn worktree(
-        &self,
-        layout: &crate::project::Layout,
-        slug: &str,
-        card: &str,
-    ) -> rusqlite::Result<std::path::PathBuf> {
-        Ok(self
-            .field(card, "worktree")?
-            .map_or_else(|| layout.worktree(slug), |w| layout.resolve(&w)))
-    }
 }
 
 /// The board writes, inside the writer's transaction.

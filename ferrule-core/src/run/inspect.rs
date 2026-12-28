@@ -154,7 +154,7 @@ pub fn status(
         gates,
     };
     let stages = r.stages(slug)?;
-    let wt = r.worktree(layout, slug, slug)?;
+    let wt = r.run(layout, slug).worktree()?;
     let path = wt
         .strip_prefix(&layout.root)
         .unwrap_or(&wt)
@@ -311,7 +311,7 @@ fn run_worktree(
         Some(r) if r.state(slug)?.is_some() => r,
         _ => return Err(refused(Refusal::card(verb))),
     };
-    let wt = r.worktree(layout, slug, slug)?;
+    let wt = r.run(layout, slug).worktree()?;
     if !wt.is_dir() {
         return Err(refused(
             Refusal::new(verb, "no-worktree")

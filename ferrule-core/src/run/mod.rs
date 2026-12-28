@@ -169,7 +169,7 @@ pub fn sha_check(
     if r.state(slug)?.is_none() || r.state(&card)?.is_none() {
         return Ok(Err(Mismatch::Card));
     }
-    let wt = r.worktree(layout, slug, &card)?;
+    let wt = r.run(layout, slug).worktree()?;
     let Some(full) = git::commit(&wt, sha) else {
         return Ok(Err(Mismatch::Missing));
     };
@@ -216,7 +216,7 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
     let root = &layout.root;
     let mut differ = Vec::new();
     let branch = r.field(slug, "branch")?.filter(|b| !b.is_empty());
-    let wt = r.worktree(layout, slug, slug)?;
+    let wt = r.run(layout, slug).worktree()?;
     if r.field(slug, "gate2")?.is_some_and(|g| !g.is_empty()) {
         let registered = git::out(root, &["worktree", "list", "--porcelain"]).is_some_and(|out| {
             out.lines()

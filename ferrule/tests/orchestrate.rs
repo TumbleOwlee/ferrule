@@ -7358,3 +7358,55 @@ fn it_replan_names_an_unwritable_snapshot() {
     assert_eq!(code, Some(4), "{out}{err}");
     assert!(err.contains("plan.prev.md.tmp"), "{err}");
 }
+
+/// A run without a worktree of its own: `feat/demo` checked out in the root,
+/// one stage in review with its commit in the card. Answers the commit.
+fn rooted_run(p: &Project, stage_fields: &[&str]) -> String {
+    git(&p.root, &["checkout", "-q", "-b", "feat/demo"]);
+    seed_card(
+        &p.root,
+        "demo",
+        "inprogress",
+        &["worktree=", "branch=feat/demo"],
+    );
+    seed_card(&p.root, "demo.s1", "inreview", stage_fields);
+    std::fs::create_dir_all(p.root.join("src")).unwrap();
+    std::fs::write(p.root.join("src/client.rs"), "s1\n").unwrap();
+    git(&p.root, &["add", "."]);
+    git(&p.root, &["commit", "-qm", "s1"]);
+    let sha = git(&p.root, &["rev-parse", "--short", "HEAD"]);
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo.s1",
+        &[&format!("commit={sha}")],
+    );
+    sha
+}
+
+/// GW-R-163 — the commit is found in the project root when the run has no
+/// worktree.
+#[test]
+fn it_verify_works_without_a_worktree() {
+    let p = Project::new();
+    let sha = rooted_run(&p, &[]);
+    let got = p.ferrule(&["stage", "verify", "demo", "s1", &sha]).text();
+    assert_eq!(got, "sha=ok\nexit=0");
+}
+
+/// GA-R-207 — the stage's spec change is read from the project root when the
+/// run has no worktree.
+#[test]
+fn it_tier_works_without_a_worktree() {
+    let p = Project::new();
+    rooted_run(&p, &["tier=batched"]);
+    std::fs::write(
+        p.root.join("docs/specs/modbus/requirements.md"),
+        "**MB-R-001** — The client connects again.\n",
+    )
+    .unwrap();
+    let got = p.ferrule(&["stage", "tier", "demo", "s1"]).text();
+    assert!(got.starts_with("tier=own "), "{got}");
+    assert!(got.contains("promoted=spec-change"), "{got}");
+    assert!(got.ends_with("exit=0"), "{got}");
+}

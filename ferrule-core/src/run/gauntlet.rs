@@ -631,7 +631,7 @@ pub fn run(
     force: bool,
     now: &str,
 ) -> Result<Outcome, Box<dyn std::error::Error + Send + Sync>> {
-    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     let log = layout.run(slug).path(Artifact::GauntletLog);
     let derived = derive(db, &wt, slug, scope, &config.main_branch)?;
     let steps = Steps {
