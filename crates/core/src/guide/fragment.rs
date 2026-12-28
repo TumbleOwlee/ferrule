@@ -47,6 +47,7 @@ fragments! {
     Decisions "decisions",
     Questions "questions",
     Concise "concise",
+    HumanText "human-text",
     IdCitation "id-citation",
     AuthorRole "author-role",
     ArchitectRole "architect-role",

@@ -16,7 +16,7 @@ use crate::store::Reader;
 /// Why an inspection gave no answer: a refusal, or an internal failure.
 #[derive(Debug)]
 pub enum Error {
-    /// The question has no answer; the refusal says why.
+    /// The question has no answer. The refusal says why.
     Refused(Box<Refusal>),
     /// The state database failed.
     Sql(rusqlite::Error),
@@ -70,7 +70,7 @@ impl From<GitError> for Error {
     }
 }
 
-/// The parent card's line of `run status`; `None` is a field not set.
+/// The parent card's line of `run status`. `None` is a field not set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parent {
     /// The card's state.
@@ -87,7 +87,7 @@ pub struct Parent {
     pub gates: Vec<&'static str>,
 }
 
-/// The run's worktree; `path` is relative to the project root when it
+/// The run's worktree. `path` is relative to the project root when it
 /// lies below it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Worktree {
@@ -129,20 +129,20 @@ pub struct Status {
     pub stages: Vec<StageCard>,
     /// The run's worktree.
     pub worktree: Worktree,
-    /// The parent's last gauntlet line, without `gauntlet=`; none when the run card
+    /// The parent's last gauntlet line, without `gauntlet=`. None when the run card
     /// logged a `rebase=` after it.
     pub gauntlet: Option<String>,
     /// The parent's last `ci=`.
     pub ci: Option<String>,
-    /// The run's last logged line; `None` when it has logged nothing.
+    /// The run's last logged line. `None` when it has logged nothing.
     pub last: Option<Logged>,
 }
 
-/// Where run `slug` stands; `r` reads the board, `None` when there is none.
+/// Where run `slug` stands. `r` reads the board, `None` when there is none.
 ///
 /// # Errors
 /// [`Error::Refused`] `status=refused reason=card` when the run has no
-/// card; [`Error::Sql`] when the board cannot be read.
+/// card. [`Error::Sql`] when the board cannot be read.
 pub fn status(
     r: Option<&Reader<'_>>,
     layout: &Layout,
@@ -212,7 +212,7 @@ pub fn status(
 /// What `run diff` and `run log` show.
 #[derive(Debug, Clone, Copy)]
 pub struct Pick<'a> {
-    /// Pathspecs the diff is narrowed to; `run log` ignores them.
+    /// Pathspecs the diff is narrowed to. `run log` ignores them.
     pub paths: &'a [String],
     /// Show a summary per file instead of the diff.
     pub stat: bool,
@@ -220,7 +220,7 @@ pub struct Pick<'a> {
     pub base: Option<&'a str>,
 }
 
-/// Git commands to run in `dir`, in order; their output, whole and
+/// Git commands to run in `dir`, in order. Their output, whole and
 /// unchanged, is the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
@@ -235,8 +235,8 @@ pub struct Invocation {
 /// against HEAD.
 ///
 /// # Errors
-/// [`Error::Refused`] `diff=refused` with reason card, no-worktree or base;
-/// an internal [`Error`] when the board or ferrule.toml cannot be read.
+/// [`Error::Refused`] `diff=refused` with reason card, no-worktree or base.
+/// An internal [`Error`] when the board or ferrule.toml cannot be read.
 pub fn diff(
     r: Option<&Reader<'_>>,
     layout: &Layout,
@@ -267,8 +267,8 @@ pub fn diff(
 /// The git command that prints the run branch's commits since the base.
 ///
 /// # Errors
-/// [`Error::Refused`] `log=refused` with reason card, no-worktree or base;
-/// an internal [`Error`] when the board or ferrule.toml cannot be read.
+/// [`Error::Refused`] `log=refused` with reason card, no-worktree or base.
+/// An internal [`Error`] when the board or ferrule.toml cannot be read.
 pub fn log(
     r: Option<&Reader<'_>>,
     layout: &Layout,
@@ -286,11 +286,11 @@ pub fn log(
     Ok(Invocation { dir, calls })
 }
 
-/// The unified diff from plan.prev.md to plan.md in the run's directory;
-/// empty when plan.md has not changed.
+/// The unified diff from plan.prev.md to plan.md in the run's directory.
+/// Empty when plan.md has not changed.
 ///
 /// # Errors
-/// [`Error::Refused`] `plan-diff=refused` with reason no-plan or no-prev;
+/// [`Error::Refused`] `plan-diff=refused` with reason no-plan or no-prev.
 /// [`Error::Git`] when git fails.
 pub fn plan_diff(layout: &Layout, slug: &str) -> Result<Vec<u8>, Error> {
     let dir = layout.run_dir(slug);

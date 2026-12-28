@@ -1,9 +1,9 @@
 //! Markdown and the board's other documents as styled terminal text.
 //!
-//! Used only when stdout is a terminal or `--format text` asks for it; a
+//! Used only when stdout is a terminal or `--format text` asks for it. A
 //! pipe gets the markdown unchanged. A soft line break stays a line break:
 //! the workflow's files put one paragraph or one item per line, so a single
-//! newline is meant. HTML comments (the guide's tags) are dropped; other
+//! newline is meant. HTML comments (the guide's tags) are dropped. Other
 //! inline HTML, such as a `<slug>` placeholder, prints as written.
 
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -12,7 +12,7 @@ use unicode_width::UnicodeWidthChar;
 /// How terminal text is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Style {
-    /// ANSI colours and attributes; off under `NO_COLOR`.
+    /// ANSI colours and attributes. Off under `NO_COLOR`.
     pub color: bool,
     /// Columns to wrap paragraphs at.
     pub width: usize,
@@ -118,7 +118,7 @@ pub fn sanitize(s: &str) -> String {
     out
 }
 
-/// Splits `line` at spaces into pieces of at most `max` visible columns; a
+/// Splits `line` at spaces into pieces of at most `max` visible columns. A
 /// word longer than `max` stays whole.
 fn wrap(line: &str, max: usize) -> Vec<String> {
     let mut out = Vec::new();
@@ -635,7 +635,7 @@ pub fn state(state: &str, style: Style) -> String {
 }
 
 /// `s` on one line of at most `max` visible columns, control characters
-/// dropped; `…` ends it when something was cut.
+/// dropped. `…` ends it when something was cut.
 #[must_use]
 pub fn cut(s: &str, max: usize) -> String {
     let clean: String = s.chars().filter(|c| !c.is_control()).collect();

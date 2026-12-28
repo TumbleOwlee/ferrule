@@ -1,6 +1,6 @@
 //! Jira as the issue tracker, through `curl` with the credentials of
 //! `.ferrule/jira.local.json`, read once on first use. Only reading an
-//! issue is implemented; filing, editing, commenting and searching answer
+//! issue is implemented. Filing, editing, commenting and searching answer
 //! [`Error::Unsupported`].
 
 use std::cell::OnceCell;
@@ -105,7 +105,7 @@ fn jira_open(status: &Value) -> bool {
 }
 
 /// Every comment of a Jira issue: `get(start)` fetches the page from
-/// `startAt=start`; pages follow until `total` is reached.
+/// `startAt=start`. Pages follow until `total` is reached.
 fn jira_comments(mut get: impl FnMut(usize) -> Result<Value, Error>) -> Result<Vec<Value>, Error> {
     let mut out: Vec<Value> = Vec::new();
     for _ in 0..MAX_PAGES {

@@ -1,5 +1,5 @@
 //! Parsers and models shared by the ferrule subcommands. Subcommands never
-//! re-parse a workflow file on their own; they go through these modules.
+//! re-parse a workflow file on their own. They go through these modules.
 //!
 //! This crate holds the workflow's rules. The `ferrule` binary crate parses
 //! arguments, calls into these modules and prints what they answer.

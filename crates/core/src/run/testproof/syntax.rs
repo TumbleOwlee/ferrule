@@ -49,7 +49,7 @@ pub(super) struct Parsed {
 
 impl Parsed {
     /// Always a tree: no timeout or cancellation is set, so tree-sitter
-    /// cannot return none; a broken side shows as error nodes.
+    /// cannot return none. A broken side shows as error nodes.
     pub(super) fn parse(grammar: Grammar, text: &str) -> Parsed {
         let mut parser = tree_sitter::Parser::new();
         parser
@@ -64,8 +64,8 @@ impl Parsed {
     /// Last line (0-based) of the body of the test whose name spans the bytes
     /// `name` and whose match covers lines `first..=last`: the innermost node
     /// holding `name`, root excluded, that ends after `last`, when it starts
-    /// at or after `first` (GW-R-114); `last` when it starts before or no such
-    /// node exists (GW-R-114); `None` when that node `has_error()` (GW-R-116).
+    /// at or after `first` (GW-R-114). `last` when it starts before or no such
+    /// node exists (GW-R-114). `None` when that node `has_error()` (GW-R-116).
     pub(super) fn body_end(&self, name: Range<usize>, first: usize, last: usize) -> Option<usize> {
         let root = self.tree.root_node();
         let found = root
@@ -82,7 +82,7 @@ impl Parsed {
     }
 }
 
-/// Last line of a node; a node closed by its trailing newline ends on the
+/// Last line of a node. A node closed by its trailing newline ends on the
 /// line before.
 fn end_line(node: tree_sitter::Node<'_>) -> usize {
     let end = node.end_position();

@@ -61,7 +61,7 @@ Both `ferrule pr body` forms, the draft until `ferrule pr publish` and the full 
 ```
 # {slug} — architecture summary (rev N)
 
-Decide: <n> new, <n> changed components in <packages>; <the shape, one line>
+Decide: <n> new, <n> changed components in <packages>. <the shape, one line>
 
 Interfaces: <n> new, <n> changed — sketches in architecture.md `## Interfaces`
 

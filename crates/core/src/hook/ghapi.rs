@@ -6,7 +6,7 @@
 pub(super) enum ApiCall<'a> {
     /// Changes nothing.
     Read,
-    /// Writes; `repo` is the `owner/name` its endpoint spells out, `None`
+    /// Writes. `repo` is the `owner/name` its endpoint spells out, `None`
     /// when no repository can be proven and for every graphql write.
     Write { repo: Option<&'a str> },
 }
@@ -50,7 +50,7 @@ fn not_get(method: &str) -> bool {
     !method.trim_start_matches('=').eq_ignore_ascii_case("GET")
 }
 
-/// Parses the words after `gh`; `None` when they do not start at `api`.
+/// Parses the words after `gh`. `None` when they do not start at `api`.
 fn parse(args: &[String]) -> Option<Parsed<'_>> {
     if args.first().map(String::as_str) != Some("api") {
         return None;

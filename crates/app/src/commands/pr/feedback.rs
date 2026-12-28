@@ -23,7 +23,7 @@ Output:
   pr=<n> threads=<k> stages=<list>
       The PR's <k> unresolved threads were written to the run's
       pr-feedback.md, keeping the reply and `posted:` lines of a thread
-      still open; <list> is the stages moved back to inprogress (`s0,s2`),
+      still open. <list> is the stages moved back to inprogress (`s0,s2`),
       `none` when <k> is 0. Each thread goes to the stage whose `files`
       hold its path, else the last stage. Logs `feedback=<k>` with the
       moves, in one write.
@@ -31,14 +31,14 @@ Output:
       Printed after it when a stage moved: `pushed` or `unchanged`.
   pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
       The PR body names a stage or an agent (the token sits in a card's
-      `spec-delta` why or a `decisions.md` line); the PR keeps its body.
+      `spec-delta` why or a `decisions.md` line). The PR keeps its body.
 Refusals (stdout, exit 1):
   route=refused reason=card hint=check the slug with `ferrule board list`
       No card for the slug.
   route=refused reason=no-pr hint=no PR is recorded for this run; open it with `ferrule pr open <slug>`
       The card has no PR.
   route=refused reason=move stage=s<n> hint=stage s<n> cannot move back to inprogress: <why>
-      The board refused moving a stage back; nothing is logged or moved.
+      The board refused moving a stage back. Nothing is logged or moved.
   route=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
       The host or tracker failed: `host` it did not answer or answered
       unreadably (auth, network), `credentials` its credentials are
@@ -47,7 +47,7 @@ Refusals (stdout, exit 1):
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Backend: reads threads from the configured code host.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show feedback";
 
 const FB_FETCH_AFTER_LONG_HELP: &str = "\
@@ -67,13 +67,13 @@ const FB_REPLY_AFTER_LONG_HELP: &str = "\
 Output:
   pr=<pr> fixed=<n> declined=<n> open=<n>
       Posted every thread whose `reply:` is `fixed` or `declined`, in file
-      order. `fixed` resolves the thread; `declined` leaves it open. <open> is
+      order. `fixed` resolves the thread. `declined` leaves it open. <open> is
       the file's threads minus the fixed ones. The same line is printed, with
       exit 1, when a post fails part way (the earlier ones stay posted).
       The same line is printed, with exit 4, when the file cannot be written.
       Each step done is written into the file under its reply as
-      `posted: replied` (posted) or `posted: resolved` (fixed and resolved);
-      a rerun skips what a `posted:` line records and counts it, so nothing
+      `posted: replied` (posted) or `posted: resolved` (fixed and resolved).
+      A rerun skips what a `posted:` line records and counts it, so nothing
       is posted twice.
   reply=refused reason=missing file=<file> hint=fetch the threads first: ferrule pr feedback fetch <pr> <file>
   reply=refused reason=replies count=<n> detail=\"thread <id>: <why>; …\" hint=correct the replies in <file>; nothing was posted
@@ -82,7 +82,7 @@ Output:
   reply=refused reason=stage hint=a `reply: fixed` thread needs <stage> <sha>, the pushed head
       exit 2: give the stage and the pushed commit.
   reply=refused reason=host|credentials|not-found|unsupported|ref thread=<id> detail=\"<error>\"
-      A post failed part way, after the pr= line; the earlier ones stay
+      A post failed part way, after the pr= line. The earlier ones stay
       posted. Ends in hint=<fix>.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Backend: posts to the configured code host.
@@ -117,11 +117,11 @@ pub enum FeedbackCommand {
         pr: ItemRef,
         /// The feedback file.
         file: PathBuf,
-        /// The stage that fixed the threads, `s<n>`; needed for a `fixed`
+        /// The stage that fixed the threads, `s<n>`. Needed for a `fixed`
         /// reply.
         #[arg(value_parser = stage_name, requires = "sha")]
         stage: Option<String>,
-        /// The pushed commit holding the fixes; given with the stage.
+        /// The pushed commit holding the fixes. Given with the stage.
         sha: Option<String>,
     },
 }

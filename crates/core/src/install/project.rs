@@ -79,7 +79,7 @@ pub(super) fn config_text(stack: Stack, main: &str, viewer: bool) -> String {
     out
 }
 
-/// `ferrule.toml` created, or its `version` moved to this binary's; the
+/// `ferrule.toml` created, or its `version` moved to this binary's. The
 /// viewer added only where the file has none.
 pub(super) fn ensure_config(root: &Path, opts: &Options, report: &mut Report) -> Result<(), Error> {
     let path = root.join(CONFIG);

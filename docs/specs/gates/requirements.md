@@ -88,7 +88,7 @@
 
 **GA-R-098** — The stop that follows a minors fix step states how many minors were fixed.
 
-**GA-R-099** — `ferrule gate next <slug> stage` takes a stage or batch review's status line; `findings` with `count=` above 0 answers `next=fix`.
+**GA-R-099** — `ferrule gate next <slug> stage` takes a stage or batch review's status line. `findings` with `count=` above 0 answers `next=fix`.
 
 **GA-R-102** — The auto-continue notice that follows a minors fix step states how many minors were fixed.
 
@@ -108,9 +108,17 @@
 
 **GA-R-064** — The reviewer guide does not ask the review to judge test-first order.
 
-**GA-R-065** — The reviewer guide gives the review the card's files-outside, pins-existing and replaced-test notes; a finding may concern the change they point at, and the notes never block or reach a user stop.
+**GA-R-065** — The reviewer guide gives the review the card's files-outside, pins-existing and replaced-test notes. A finding may concern the change they point at, and the notes never block or reach a user stop.
 
 **GA-R-067** — The reviewer guide rates a plan bookkeeping gap as no finding, so it blocks nothing and never reaches the verdict.
+
+**GA-R-209** — Every agent guide except the design checks' states the rules for text a person reads.
+
+**GA-R-210** — The `fe-bootstrap` skill states the rules for text a person reads.
+
+**GA-R-211** — The implementer guide has a stage update each top-level doc whose content it changes, in the stage's commit.
+
+**GA-R-212** — The reviewer guide rates a text that breaks the rules for text a person reads as a minor.
 
 **GA-R-092** — The reviewer's stage and batch status line reports its blocker count as `blockers=<n>` and its minor count as `minors=<n>`.
 
@@ -280,7 +288,7 @@
 
 **GA-R-081** — A slice run takes its stages' tiers from its own plan.
 
-**GA-R-086** — A batch is a run of consecutive batched stages; it closes before a stage of another tier.
+**GA-R-086** — A batch is a run of consecutive batched stages. It closes before a stage of another tier.
 
 **GA-R-087** — A batch open at the run's last code stage closes there.
 
@@ -326,7 +334,7 @@
 
 **GA-R-188** — A failing stage-check call reports its failed tests as one `step=` value, `test:<name>` entries joined by commas, so a single failing test reads `step=test:<name>` as before.
 
-**GA-R-189** — The first failing stage-check call ends the checks; the calls after it do not run.
+**GA-R-189** — The first failing stage-check call ends the checks. The calls after it do not run.
 
 **GA-R-190** — `ferrule ci gauntlet` at the push or the review level, when the level selects no configured step, passes with `steps=none` on its line, whether or not a stage's own tests ran.
 
@@ -350,11 +358,11 @@
 
 **GA-R-111** — A `Confirm:` line that has been superseded does not reappear at a later stop.
 
-**GA-R-112** — A stage stop is shown only when the user has a real decision to make; otherwise the run continues.
+**GA-R-112** — A stage stop is shown only when the user has a real decision to make. Otherwise the run continues.
 
 **GA-R-113** — No stop is triggered by the number of lines a stage changed.
 
-**GA-R-114** — A missing `glow` does not stop the run; stops are shown as plain text instead.
+**GA-R-114** — A missing `glow` does not stop the run. Stops are shown as plain text instead.
 
 ## Design checks
 
@@ -386,7 +394,7 @@
 
 **GA-R-177** — When a check run reports a finding, the architect is resumed with those findings before the architecture stop is shown, with no user action.
 
-**GA-R-178** — The architect answers each passed-back finding as fixed or `Needs user`; a finding it names as neither counts as not fixed.
+**GA-R-178** — The architect answers each passed-back finding as fixed or `Needs user`. A finding it names as neither counts as not fixed.
 
 **GA-R-179** — A finding marked `Needs user` is never passed back again in the same loop and is shown at the architecture stop.
 
@@ -414,7 +422,7 @@
 
 **GA-R-165** — Each check that produced a result logs one `design-check` event on the parent card once the architecture stop it preceded is answered (GA-R-158, GA-R-161: the combined early stop and the epic stop count as that stop).
 
-**GA-R-166** — An event's `findings` counts that check's findings the stop showed, marked ones included, and `changed` counts those a `change` answer at the stop names; any other answer logs `changed=0`.
+**GA-R-166** — An event's `findings` counts that check's findings the stop showed, marked ones included, and `changed` counts those a `change` answer at the stop names. Any other answer logs `changed=0`.
 
 **GA-R-167** — A check that produced no result logs no `design-check` event (GA-R-157).
 
@@ -432,6 +440,6 @@
 
 **GA-R-173** — `ferrule gate change` prints the relay of the `change` answer, which names the paths of the check result files present in the run directory.
 
-**GA-R-174** — `ferrule gate ready <slug> <arch|epic>` removes both check result files of the run; an absent file is no error.
+**GA-R-174** — `ferrule gate ready <slug> <arch|epic>` removes both check result files of the run. An absent file is no error.
 
 **GA-R-175** — `ferrule gate ready` refuses every run `ferrule gate change` refuses, for the same reason, and removes nothing.

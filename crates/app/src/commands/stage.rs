@@ -15,18 +15,18 @@ use crate::cli::stage_id;
 
 const COMMIT_AFTER_LONG_HELP: &str = "\
 Output:
-  commit=done sha=<sha>          Committed; <sha> is the short hash.
+  commit=done sha=<sha>          Committed. <sha> is the short hash.
   commit=done sha=<sha> card=<id>
                                  Also logged `commit=<sha>` on the card.
   commit=done sha=<sha> card-log=failed
                                  Committed, but the log write failed (details
                                  on stderr): log it with
-                                 `ferrule board log <id> commit=<sha>`; exit 1.
-Refusals (checked in this order; each line ends in `hint=<fix>`):
+                                 `ferrule board log <id> commit=<sha>`. Exit 1.
+Refusals (checked in this order, each line ends in `hint=<fix>`):
   commit=refused reason=main branch=<b>
-                                 On the main branch <b>; commit on the run's
+                                 On the main branch <b>. Commit on the run's
                                  branch: `ferrule gate approve <slug> gate2`
-                                 creates it and its worktree (cd there); with
+                                 creates it and its worktree (cd there). With
                                  --no-run, check out another branch first
   commit=refused reason=rebasing
                                  A rebase is in progress in the worktree, with
@@ -38,21 +38,21 @@ Refusals (checked in this order; each line ends in `hint=<fix>`):
                                  and without --adopt: resolve it, stage the
                                  files and run the same `ferrule run merge <slug>`
                                  again, or `git merge --abort`
-  commit=refused reason=card     No such card; check it with
+  commit=refused reason=card     No such card. Check it with
                                  `ferrule board list`
   commit=refused reason=state state=<s>
-                                 The card is in <s>, not inreview; move it with
+                                 The card is in <s>, not inreview. Move it with
                                  `ferrule board move <card> inreview`
   commit=refused reason=branch want=<b>
                                  The run's `branch` field is <b> and another
-                                 branch is checked out; check out <b>
+                                 branch is checked out. Check out <b>
   commit=refused reason=add path=<p>
-                                 --add: git cannot stage <p>, the first such;
-                                 check that it exists, is inside the worktree
-                                 and is not ignored; nothing is staged
+                                 --add: git cannot stage <p>, the first such.
+                                 Check that it exists, is inside the worktree
+                                 and is not ignored. Nothing is staged
   commit=refused reason=nothing-staged head=<sha>
                                  Nothing is staged: on a dirty worktree stage
-                                 the changes with `git add`; on a clean one
+                                 the changes with `git add`. On a clean one
                                  they may already be committed, <sha> is HEAD
   commit=refused reason=test-unproven tests=<a,b>
                                  New tests of a command declaring its test files
@@ -63,13 +63,13 @@ Refusals (checked in this order; each line ends in `hint=<fix>`):
                                  Removed or rewritten tests no
                                  `--replaced <old>=<new>` names
   commit=refused reason=git      `git commit` failed with changes staged (a
-                                 hook refused); git's message is on stderr
+                                 hook refused). Git's message is on stderr
 With --adopt <sha>, instead of -m, HEAD (committed outside ferrule) is logged
-as the stage's commit; no commit is created and history is unchanged:
+as the stage's commit. No commit is created and history is unchanged:
   commit=done sha=<sha> card=<id>
                                  Logged `commit=<sha>` on the card, as above.
   Checked in order: main, rebasing or merging, card, state and branch as above (the run needs a
-  `branch` field), then each line ends in `hint=<fix>`; the two test refusals
+  `branch` field), then each line ends in `hint=<fix>`. The two test refusals
   above apply after no-merge-base, before trailers:
   commit=refused reason=dirty    The worktree holds changes
   commit=refused reason=not-head head=<sha>
@@ -84,23 +84,23 @@ as the stage's commit; no commit is created and history is unchanged:
                                  The branch point with the main branch
                                  cannot be found
   commit=refused reason=trailers
-                                 The message carries attribution trailers;
-                                 amend it if it is not pushed
+                                 The message carries attribution trailers.
+                                 Amend it if it is not pushed
 --adopt conflicts with -m, --no-run and --add.
---add <path>... stages the paths before the nothing-staged check; it combines with --no-run.
+--add <path>... stages the paths before the nothing-staged check. It combines with --no-run.
 --replaced <old>=<new> names a removed or rewritten test's replacement
-(repeatable, also with --adopt; conflicts with --no-run).
+(repeatable, also with --adopt, conflicts with --no-run).
 Notes logged on the card after `commit=`: `files-outside=<path>` per path
 outside the card's files list, `test-replaced old=<o> new=<n>` per
 --replaced, `test-checks=skipped reason=no-command` with no test command, or
 `test-checks=skipped reason=no-detection [prefixes=<a,b>]` when a command
 declares no test files and pattern.
 With --no-run the nothing-staged check applies, the new-test and removed-test
-checks do not, and no card is touched; the main-branch check applies too.
+checks do not, and no card is touched. The main-branch check applies too.
 Attribution trailers are stripped from the message first.
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule stage red --help`.
@@ -109,15 +109,15 @@ Runs the tests matching <test> in the current directory with the
 `[[test.command]]` of ferrule.toml whose prefix <test> starts with, <test>
 without the prefix in place of `{test}`, or as the one name of its repeat
 groups and joins. With `escape = \"regex\"` the name's regex metacharacters
-are backslash-escaped first; output names the test as given. Logs
+are backslash-escaped first. Output names the test as given. Logs
 `test-red test=<test>` when the run failed it (the command's `failed`
-pattern matched, or without one it exited non-zero); with --mutation <text>
+pattern matched, or without one it exited non-zero). With --mutation <text>
 the line also carries `mutation=<text>`, the proof that the test fails when
 the code under it is broken.
 Output:
   red=recorded tests=<test>        One `test-red` logged for the named test
 Refusals (each line ends in `hint=<fix>`):
-  red=refused reason=card          No such card; check it with
+  red=refused reason=card          No such card. Check it with
                                    `ferrule board list`
   red=refused reason=state state=<s>
                                    The card is in <s>, not inprogress or
@@ -132,17 +132,17 @@ Refusals (each line ends in `hint=<fix>`):
                                    its timeout
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule stage pins --help`.
 const PINS_AFTER_LONG_HELP: &str = "\
 Marks <test> as passing from the start because it pins behaviour the code
-already has; <text> names what it pins.
+already has. <text> names what it pins.
 Output:
   pins=recorded test=<t>           Logged `test-pins test=<t> -- <text>`
 Refusals (each line ends in `hint=<fix>`):
-  pins=refused reason=card         No such card; check it with
+  pins=refused reason=card         No such card. Check it with
                                    `ferrule board list`
   pins=refused reason=state state=<s>
                                    The card is in <s>, not inprogress or
@@ -152,7 +152,7 @@ Refusals (each line ends in `hint=<fix>`):
                                    <test> starts with none of the prefixes
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule stage verify --help`.
@@ -161,39 +161,39 @@ Output:
   sha=ok                           The commit is in the worktree, on the run's
                                    branch, and the card's last commit=
 Refusals:
-  sha=mismatch reason=card         No such run or stage; check the slug and
+  sha=mismatch reason=card         No such run or stage. Check the slug and
                                    stage with `ferrule board list`
-  sha=mismatch reason=missing      The worktree has no such commit; ask the
+  sha=mismatch reason=missing      The worktree has no such commit. Ask the
                                    implementer for the real sha
   sha=mismatch reason=off-branch   The run's branch lacks the commit
   sha=mismatch reason=card-commit  The stage card's last commit= is another
-                                   commit; commit with `ferrule stage commit`
+                                   commit. Commit with `ferrule stage commit`
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 ok, 1 mismatch, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule stage stop --help`.
 const STOP_AFTER_LONG_HELP: &str = "\
-Output (also logged on the stage card; s0 never stops):
-  auto                             Continue without a stop; logs `auto=yes`
+Output (also logged on the stage card, s0 never stops):
+  auto                             Continue without a stop. Logs `auto=yes`
   stop=<n> reason=<why> [detail=\"...\"]
-                                   Stop for the user's approval; logs `stop=<n>`.
+                                   Stop for the user's approval. Logs `stop=<n>`.
                                    The first rule that holds wins:
     stop=1 reason=needs-user       review.verdict.md has a Needs user item
     stop=2 reason=verification     plan.summary.md lists the stage under
-                                   `Verification beyond unit tests`; the
+                                   `Verification beyond unit tests`. The
                                    detail names it
-    stop=3 reason=pr-threads       --threads is above 0; detail=\"<n> threads\"
+    stop=3 reason=pr-threads       --threads is above 0. detail=\"<n> threads\"
     stop=5 reason=plan-marked      The stage's card has stop: yes
 Refusals:
-  stage-stop=refused reason=card   No such stage card; check the slug and
+  stage-stop=refused reason=card   No such stage card. Check the slug and
                                    stage with `ferrule board list`
 The refusal ends in ` hint=<fix>`.
 Exit codes: 0 auto or stop, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stage-review";
 
 /// Shown after `ferrule stage tier --help`.
@@ -202,14 +202,14 @@ Output (also logged on the stage card as `tier=<tier>`):
   tier=<own|batched|skipped> review=<stage|batch|none> [stages=s<a>,s<b>]
                                    [promoted=<why>]
     review=stage   The stage is reviewed alone
-    review=batch   A batch closes here; stages= lists its stages, oldest first
+    review=batch   A batch closes here. stages= lists its stages, oldest first
     review=none    No review before gate 3
 Promotions (the stage then has its own review):
   promoted=spec-change     A planned batched or skipped stage changes docs/specs
   promoted=batch-blocker   --after-blocker: the previous batch's review found
                            a blocker
 Refusals:
-  stage-tier=refused reason=card   No such stage card; check the slug and
+  stage-tier=refused reason=card   No such stage card. Check the slug and
                                    stage with `ferrule board list`
 The refusal ends in ` hint=<fix>`.
 Exit codes: 0 decided, 1 refused, 2 usage, 4 internal error.
@@ -219,23 +219,23 @@ See: ferrule guide show stages";
 const REPLAN_AFTER_LONG_HELP: &str = "\
 Output:
   replan=started from=s<n>         Logged on the card, plan.md saved as
-                                   plan.prev.md; <n> is the lowest stage
+                                   plan.prev.md. <n> is the lowest stage
                                    without a commit. The parent's gate4
                                    date is removed: it is approved anew
   replan=approved from=s<n> stages=<n>
                                    The uncommitted stage cards from s<n> on
                                    are replaced by the new plan's <n>
-                                   stages (a committed one stays); each
+                                   stages (a committed one stays). Each
                                    `spec-delta <id> added origin=<o>` line of
                                    the dropped stages is logged again on the
-                                   parent, so the ids stay retired;
+                                   parent, so the ids stay retired.
                                    stages=0: the re-plan adds no stage
   pr-body=pushed|unchanged         After approve: the PR's body synced
   pr-body=refused reason=stage-ref stage-ref=s<n> hint=<fix>
                                    The body names stage s<n> that has no card
   pr-body=failed                   The sync failed (details on stderr)
 Refusals:
-  replan=refused reason=card       No such run; check the slug with
+  replan=refused reason=card       No such run. Check the slug with
                                    `ferrule board list`
   replan=refused reason=move       start: the parent cannot move to inprogress
   replan=refused reason=no-replan  approve without a start after the last approval
@@ -248,7 +248,7 @@ Refusals:
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show replan";
 
 #[derive(Debug, Subcommand)]
@@ -259,10 +259,10 @@ pub enum StageCommand {
     /// attribution trailers from the message and logs `commit=` on the card.
     #[command(after_long_help = COMMIT_AFTER_LONG_HELP)]
     Commit {
-        /// The stage card, `<slug>.s<n>`; omitted with `--no-run`.
+        /// The stage card, `<slug>.s<n>`. Omitted with `--no-run`.
         #[arg(required_unless_present = "no_run", conflicts_with = "no_run")]
         card: Option<String>,
-        /// The commit message; repeat for more paragraphs.
+        /// The commit message. Repeat for more paragraphs.
         #[arg(short, long = "message", required_unless_present = "adopt")]
         message: Vec<String>,
         /// Commit outside a run: only the branch, nothing-staged and trailer rules apply.
@@ -271,10 +271,10 @@ pub enum StageCommand {
         /// Log HEAD, committed outside ferrule, as the stage's `commit=`.
         #[arg(long, value_name = "SHA", conflicts_with_all = ["message", "no_run"])]
         adopt: Option<String>,
-        /// Name the replacement of a removed or rewritten test, `<old>=<new>`; repeatable.
+        /// Name the replacement of a removed or rewritten test, `<old>=<new>`. Repeatable.
         #[arg(long, value_name = "OLD=NEW", value_parser = parse_replaced, conflicts_with = "no_run")]
         replaced: Vec<(String, String)>,
-        /// Stage these paths first; the paths run up to the next flag.
+        /// Stage these paths first. The paths run up to the next flag.
         #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "adopt")]
         add: Vec<String>,
     },
@@ -293,7 +293,7 @@ pub enum StageCommand {
     },
     /// Mark a test as pinning existing behaviour.
     ///
-    /// Such a test passes from the start; the mark takes the place of a failure.
+    /// Such a test passes from the start. The mark takes the place of a failure.
     #[command(after_long_help = PINS_AFTER_LONG_HELP)]
     Pins {
         /// The stage card, `<slug>.s<n>`.

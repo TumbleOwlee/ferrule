@@ -30,7 +30,7 @@ impl Context {
     }
 }
 
-/// The placeholders [`render`] fills; any other `{name}` is left alone.
+/// The placeholders [`render`] fills. Any other `{name}` is left alone.
 pub const VARS: &[&str] = &[
     "slug", "stage", "card", "run_dir", "worktree", "branch", "issue", "pr", "main",
 ];
@@ -63,7 +63,7 @@ fn heading_level(line: &str) -> Option<usize> {
     markdown::headings(line).first().map(|h| h.level)
 }
 
-/// One block: its tags and its lines; blank lines separate blocks outside
+/// One block: its tags and its lines. Blank lines separate blocks outside
 /// fenced code.
 struct Block<'a> {
     tags: Vec<Tag>,

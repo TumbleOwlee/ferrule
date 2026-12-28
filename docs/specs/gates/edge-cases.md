@@ -50,7 +50,7 @@
 
 ## Checks
 
-**GA-E-010** — A stage's checks run no new tests of a test command that declares no test detection; the push-level steps still run.
+**GA-E-010** — A stage's checks run no new tests of a test command that declares no test detection. The push-level steps still run.
 
 **GA-E-011** — A `{crates}` argument runs as the whole workspace at a push without a stage, at gate 3 and when the diff touches no crate, and is dropped on a project whose stack is not Rust.
 
@@ -64,7 +64,7 @@
 
 **GA-E-047** — A failing test whose name holds a comma reads ambiguously in the fail line's `step=` value, which joins names by commas.
 
-**GA-E-048** — A batched call whose command line exceeds the system's argument-length limit fails the stage checks naming every test of that call; the checks never split it.
+**GA-E-048** — A batched call whose command line exceeds the system's argument-length limit fails the stage checks naming every test of that call. The checks never split it.
 
 ## Review rules
 

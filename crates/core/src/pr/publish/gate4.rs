@@ -25,7 +25,7 @@ pub enum PublishRefused {
 }
 
 impl PublishRefused {
-    /// The `publish=refused` line; a stage reference exits 3.
+    /// The `publish=refused` line. A stage reference exits 3.
     #[must_use]
     pub fn refusal(&self) -> Refusal {
         match self {
@@ -138,7 +138,7 @@ impl Run<'_> {
         Ok(Ok((pr, filed)))
     }
 
-    /// Waits for the PR's checks and what they came to; their output is
+    /// Waits for the PR's checks and what they came to. Their output is
     /// written to the run's ci.log.
     pub fn wait_ci(&self) -> Result<remote::Checks, Error> {
         if !self.run.read(|r| r.exists())? {

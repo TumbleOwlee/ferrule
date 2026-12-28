@@ -27,7 +27,7 @@ Getting started:
 Output:
   Status lines are `key=value`, one fact per line. Documents (guide show,
   file, spec render, board show|list, issue and pr view|request|body) are
-  styled on a terminal and printed as markdown when piped; `--format`
+  styled on a terminal and printed as markdown when piped. `--format`
   overrides that.
   A refusal ends in `hint=<fix>`. Each command's --help lists its outputs
   and refusals. Every command but setup refuses (stderr) with
@@ -40,13 +40,13 @@ Exit codes:
   2  usage, or input the rules reject
   3  content the rules refuse: the agent that wrote it fixes it
   4  internal error: the state database, git, the filesystem or
-     ferrule.toml failed (stderr: `ferrule: <error>`); not a refusal
+     ferrule.toml failed (stderr: `ferrule: <error>`), not a refusal
 
 Environment:
   NO_COLOR      Styled output without colours
   COLUMNS       Width to wrap to when the terminal's is unknown [default: 100]
   FERRULE_NOW   Timestamp written to card logs instead of the clock, as
-                YYYY-MM-DDTHH:MM; any other value refuses the command
+                YYYY-MM-DDTHH:MM. Any other value refuses the command
                 (stderr: `ferrule=refused reason=now hint=<fix>`, exit 2)";
 
 /// One binary for a spec-driven agent workflow.
@@ -85,7 +85,7 @@ pub struct Cli {
 pub enum Format {
     /// Styled when stdout is a terminal, markdown otherwise.
     Auto,
-    /// Styled; colours off under `NO_COLOR`.
+    /// Styled. Colours off under `NO_COLOR`.
     Text,
     /// Markdown, as stored.
     Md,
@@ -129,7 +129,7 @@ pub enum Command {
     /// Read, assemble, push and publish the pull request.
     #[command(subcommand)]
     Pr(PrCommand),
-    /// Handle a Claude Code or git hook; called by the hosts, not by hand.
+    /// Handle a Claude Code or git hook. Called by the hosts, not by hand.
     #[command(subcommand)]
     Hook(HookCommand),
 }

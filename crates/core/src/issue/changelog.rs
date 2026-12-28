@@ -45,7 +45,7 @@ pub struct Entry<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stale(pub String);
 
-/// Reads a `milestone-change.md`; `None` when it is malformed.
+/// Reads a `milestone-change.md`. `None` when it is malformed.
 #[must_use]
 pub fn parse(text: &str) -> Option<Change> {
     let mut lines = text.lines();
@@ -110,7 +110,7 @@ pub fn has_entry(description: &str, sum: &str) -> bool {
     description.contains(&format!("ferrule:change sum={sum} -->"))
 }
 
-/// The edits applied and the entry appended; `Stale` names an old text not found.
+/// The edits applied and the entry appended. `Stale` names an old text not found.
 ///
 /// # Errors
 /// `Stale` when an edit's old text is absent above the changelog.

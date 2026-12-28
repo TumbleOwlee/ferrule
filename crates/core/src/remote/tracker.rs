@@ -1,5 +1,5 @@
 //! The issue tracker: viewing, filing, editing, commenting on and searching
-//! issues. Built once from the configuration; an operation a tracker does
+//! issues. Built once from the configuration. An operation a tracker does
 //! not implement answers [`Error::Unsupported`].
 
 use std::path::Path;
@@ -65,7 +65,7 @@ pub trait IssueTracker {
     /// An issue with its comments: a GitHub number or URL, or a Jira key.
     fn view(&self, issue: &ItemRef) -> Result<Item, Error>;
 
-    /// Files an issue; its number or key.
+    /// Files an issue. Its number or key.
     fn create(&self, title: &str, body: &str) -> Result<ItemRef, Error>;
 
     /// Replaces an issue's title and body.
@@ -79,7 +79,7 @@ pub trait IssueTracker {
     fn find_open(&self, title: &str) -> Result<Option<ItemRef>, Error>;
 
     /// Issues whose title or body mention every keyword (one with a space
-    /// as a phrase), in `state` (`open`, `closed` or `all`); at most
+    /// as a phrase), in `state` (`open`, `closed` or `all`). At most
     /// `limit` of them, newest first.
     fn search(
         &self,

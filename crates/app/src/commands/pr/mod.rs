@@ -32,7 +32,7 @@ pub enum BodyForm {
 }
 
 const PR_VIEW_AFTER_LONG_HELP: &str = "\
-Output (stdout; compact text, styled on a terminal):
+Output (stdout, compact text, styled on a terminal):
   #<n> <title> [<STATE>]         Line 1: the head (`KEY-1 <summary> [<status>]`
                                  for Jira), then the URL when the host has
                                  one and `by <author>`
@@ -50,11 +50,11 @@ Filters (the head line, URL and author always print):
   --body                         Only the body, no index
   --comments                     Every comment in full instead of the index:
                                  `--- <n> comment(s) ---`, then each as
-                                 `[#<i> <author> @ <time>]` and its text;
-                                 with --body, the body too
+                                 `[#<i> <author> @ <time>]` and its text.
+                                 With --body, the body too
   --comment <spec>               Only these comments in full, as --comments
-                                 prints them: `3`, `2-4`, `5-`, `-2`;
-                                 repeatable and comma-separated (`1,4-5`).
+                                 prints them: `3`, `2-4`, `5-`, `-2`.
+                                 Repeatable and comma-separated (`1,4-5`).
                                  Numbers are the index's, whatever the other
                                  filters keep.
   --last <n>                     The latest n of the comments kept, in full
@@ -85,13 +85,13 @@ Backend: reads from the configured code host (`backend` in ferrule.toml).";
 
 const PR_BODY_AFTER_LONG_HELP: &str = "\
 Output (stdout): the body, line 1 `# <title>`, ending `Closes #<n>`, or
-`Closes KEY-1` for a Jira issue; posts nothing. `draft` is the progress form,
+`Closes KEY-1` for a Jira issue. Posts nothing. `draft` is the progress form,
 `full` the gate 4 form from pr.md.
 Refusals:
   body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
-      The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...);
-      only backticked spans holding `.` or `/` are exempt. Exit 3. Fix: have
-      the agent that wrote the source file reword it; never edit the body.
+      The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...).
+      Only backticked spans holding `.` or `/` are exempt. Exit 3. Fix: have
+      the agent that wrote the source file reword it, never edit the body.
   body=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent. Exit 1. Fix: run the step that
       writes it.
@@ -99,13 +99,13 @@ Refusals:
       The body would be empty. Exit 1.
 Exit codes: 0 ok, 1 refused, 3 content (stage-ref), 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show gate4";
 
 const PR_OPEN_AFTER_LONG_HELP: &str = "\
 Output:
   pr=<n> state=draft
-      The run's draft PR <n>; opened now, or the one the card already names.
+      The run's draft PR <n>. Opened now, or the one the card already names.
       Opening records `pr:` on the card and logs `pr=draft`. An open PR of
       the run's branch that the card does not name (one opened before a
       crash) is adopted and its body synced, never opened twice.
@@ -129,7 +129,7 @@ Refusals (stdout, exit 1):
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
 Backend: opens the PR on the configured code host.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 const PR_PUSH_AFTER_LONG_HELP: &str = "\
@@ -139,8 +139,8 @@ Output:
       `forced` when a rebase was recorded since the last push and origin's
       head is not an ancestor of HEAD: the push was
       `--force-with-lease=refs/heads/<branch>:<sha>` on the head ferrule
-      last pushed; when origin's head is an ancestor of HEAD, a plain
-      push. Only the push-level steps ran (`checks=fast`; `checks=none`
+      last pushed. When origin's head is an ancestor of HEAD, a plain
+      push. Only the push-level steps ran (`checks=fast`, `checks=none`
       when no step names the push level, so nothing was checked), and the
       push logs `pushed=<sha>` on the card.
       The PR's body was updated. `pr-body=unchanged` when it already
@@ -153,7 +153,7 @@ Output:
       The first push: it also opened draft PR <n> and recorded it (or
       adopted the branch's open PR, as `pr open` does).
   push=done branch=<branch>
-      `--no-run`: `git push -u origin <branch>`; no checks, no PR.
+      `--no-run`: `git push -u origin <branch>`. No checks, no PR.
 Refusals (stdout, exit 1):
   push=refused reason=main hint=push from a branch other than main
       The branch is the main branch. Fix: push from another branch.
@@ -172,12 +172,12 @@ Refusals (stdout, exit 1):
       (no network, a remote asking for credentials, 60 seconds) lets the push
       go on. Fix: `ferrule run rebase <slug> --onto <remote>` or
       `ferrule run merge <slug> --base <remote>` in a run, or resolve it
-      outside ferrule; never force-push by hand.
+      outside ferrule, never force-push by hand.
   push=refused reason=lease remote=<sha|none> pushed=<sha|none> hint=origin's branch moved since ferrule last pushed it: someone else pushed; ask the user, never force-push by hand
       Only after a rebase recorded since the last push, when origin's
       head is not an ancestor of HEAD: origin's branch is not the head
       ferrule last pushed (`none`: absent). Checked before the
-      fast checks; a check that cannot complete lets the push go on. `--no-run`
+      fast checks. A check that cannot complete lets the push go on. `--no-run`
       never forces.
   push=refused reason=rebasing hint=a rebase is in progress in the worktree: resolve and GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>; or git rebase --abort
       A rebase is in progress in the run's worktree.
@@ -193,7 +193,7 @@ Refusals (stdout, exit 1):
   push=refused reason=no-worktree hint=<fix>
       The checks could not run, as `ci gauntlet` refuses it.
   push=refused reason=push detail=\"<git's error>\" hint=git push to origin failed (network, auth or a rejected update); retry once, then ask the user
-      `git push` failed; detail is what git said, and the shell guard
+      `git push` failed. Detail is what git said, and the shell guard
       refuses a raw `git push`. Fix: retry once, then ask the user.
   push=refused reason=no-branch|stage-ref|unsupported ...
       Opening the PR on the first push failed, as `pr open` refuses it.
@@ -207,9 +207,9 @@ Refusals (stdout, exit 1):
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
-Backend: pushes to origin; updates the PR on the configured code host.
+Backend: pushes to origin. Updates the PR on the configured code host.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 const PR_PUBLISH_AFTER_LONG_HELP: &str = "\
@@ -217,7 +217,7 @@ Output:
   publish=done pr=<n> follow-ups=<list>
       The PR carries the full title and body and is ready for review (logs
       `pr=ready`). <list> is the filed follow-up issues, `#12,#13`, or
-      `none`; they are logged as `follow-ups=[...]`. Each is logged as
+      `none`. They are logged as `follow-ups=[...]`. Each is logged as
       `posted=follow-up issue=<n> k=<k>` once filed. Rerun after a failure
       (a follow-up the tracker refused), a PR already ready with `pr=ready`
       logged is not edited again, `pr=ready` is not logged twice and a
@@ -251,10 +251,10 @@ Refusals (stdout, exit 1 unless noted):
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
-Backend: edits and readies the PR on the configured code host; files the
+Backend: edits and readies the PR on the configured code host. Files the
 follow-ups on the tracker.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show gate4";
 
 #[derive(Debug, Subcommand)]
@@ -287,10 +287,10 @@ pub enum PrCommand {
     /// Push the run's branch and update or open the draft PR.
     ///
     /// The branch head must be a stage's verified commit or the run's
-    /// recorded merge head, and pass the fast checks; the push is logged.
+    /// recorded merge head, and pass the fast checks. The push is logged.
     #[command(after_long_help = PR_PUSH_AFTER_LONG_HELP)]
     Push {
-        /// The run's slug; omitted with `--no-run`.
+        /// The run's slug. Omitted with `--no-run`.
         #[arg(required_unless_present = "no_run", conflicts_with = "no_run")]
         slug: Option<Slug>,
         /// Push the current branch outside a run, never the main one.
@@ -300,7 +300,7 @@ pub enum PrCommand {
     /// Publish the PR once gate 4 is approved.
     ///
     /// Refuses without gate 4's `gate4` date, open threads and colliding
-    /// IDs; writes the full body, marks
+    /// IDs. Writes the full body, marks
     /// the PR ready and files the kept follow-ups.
     #[command(after_long_help = PR_PUBLISH_AFTER_LONG_HELP)]
     Publish {

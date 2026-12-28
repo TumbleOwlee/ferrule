@@ -136,7 +136,7 @@
 
 **GW-R-043** — The mapping refuses, logging no `commit=`, when the commits from the branch point with the base up to the newest `commit=` logged on the run's cards differ from those up to the rebased HEAD in count, order or commit message, merge commits left out of both.
 
-**GW-R-044** — Only committed stages are mapped; a stage not yet committed commits on the rebased branch as usual.
+**GW-R-044** — Only committed stages are mapped. A stage not yet committed commits on the rebased branch as usual.
 
 **GW-R-045** — A mapped rebase makes the last `gauntlet=pass` no longer count, so a gate 3 still ahead runs the gauntlet on the rebased head.
 
@@ -294,9 +294,9 @@
 
 **GW-R-112** — A test starts at the first line of its declaration pattern's match, so lines the pattern matches above the name, such as an attribute or a decorator, are part of the test.
 
-**GW-R-113** — A file's language follows its extension: `.rs` Rust, `.py` Python, `.js` `.mjs` `.cjs` `.jsx` JavaScript, `.ts` `.mts` `.cts` TypeScript, `.tsx` TSX, `.go` Go; any other extension has no supported language.
+**GW-R-113** — A file's language follows its extension: `.rs` Rust, `.py` Python, `.js` `.mjs` `.cjs` `.jsx` JavaScript, `.ts` `.mts` `.cts` TypeScript, `.tsx` TSX, `.go` Go. Any other extension has no supported language.
 
-**GW-R-114** — In a file of a supported language, a test's body node is the innermost syntax node, other than the file's root, that holds the test's name, ends on a line after its declaration's match's last line and starts on or after that match's first line; the test's body ends at that node's last line, or at the match's last line when the test has no body node.
+**GW-R-114** — In a file of a supported language, a test's body node is the innermost syntax node, other than the file's root, that holds the test's name, ends on a line after its declaration's match's last line and starts on or after that match's first line. The test's body ends at that node's last line, or at the match's last line when the test has no body node.
 
 **GW-R-115** — In a file of a supported language, a test with a body node has its body end on the line before the next declaration in the same file when that declaration starts before the body node ends.
 

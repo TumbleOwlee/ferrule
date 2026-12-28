@@ -122,7 +122,7 @@ impl RunDir {
         self.dir.join(a.file_name().as_ref())
     }
 
-    /// The file's text; `None` when it cannot be read.
+    /// The file's text. `None` when it cannot be read.
     #[must_use]
     pub fn text(&self, a: Artifact) -> Option<String> {
         std::fs::read_to_string(self.path(a)).ok()
@@ -302,7 +302,7 @@ impl<'a> Row<'a> {
         format!("s{}", self.n)
     }
 
-    /// Cell `i`, trimmed; the stage id is cell 1.
+    /// Cell `i`, trimmed. The stage id is cell 1.
     #[must_use]
     pub fn cell(&self, i: usize) -> &'a str {
         self.cells.get(i).map_or("", |c| c.trim())
@@ -375,7 +375,7 @@ pub struct Decision<'a> {
     pub by: By,
     /// The tag's kind (`design`, `process`, `scope`, `spec`) and target id.
     pub tag: Option<(&'a str, Option<&'a str>)>,
-    /// The reason; empty when the line gives none.
+    /// The reason. Empty when the line gives none.
     pub why: &'a str,
     /// The agent that wrote the line, when it names one.
     pub agent: Option<&'a str>,
@@ -396,7 +396,7 @@ fn is_agent(a: &str) -> bool {
 }
 
 impl<'a> Decision<'a> {
-    /// The line read as a decision; `None` for any other line.
+    /// The line read as a decision. `None` for any other line.
     #[must_use]
     pub fn parse(line: &'a str) -> Option<Self> {
         let item = line.strip_prefix("- ")?;

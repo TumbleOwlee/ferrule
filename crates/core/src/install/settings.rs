@@ -1,6 +1,6 @@
 //! ferrule's entries in `.claude/settings.json`: its hooks and its
 //! `permissions.deny` and `permissions.allow` rules, merged into whatever else the file holds.
-//! Ferrule's hook entries are found by their command string; its deny and allow rules
+//! Ferrule's hook entries are found by their command string. Its deny and allow rules
 //! by the lists the lock recorded.
 
 use std::path::Path;
@@ -63,7 +63,7 @@ fn save(root: &Path, m: &Map<String, Value>) -> Result<(), Error> {
     Ok(())
 }
 
-/// `m[key]` as an object, created when absent; refused when it is something
+/// `m[key]` as an object, created when absent. Refused when it is something
 /// else, so that nothing of the user's is overwritten.
 fn object<'a>(
     m: &'a mut Map<String, Value>,
@@ -75,7 +75,7 @@ fn object<'a>(
     }
 }
 
-/// `m[key]` as an array, created when absent; refused when it is something
+/// `m[key]` as an array, created when absent. Refused when it is something
 /// else.
 fn array<'a>(m: &'a mut Map<String, Value>, key: &str) -> Result<&'a mut Vec<Value>, Error> {
     match m.entry(key).or_insert_with(|| Value::Array(Vec::new())) {
@@ -92,7 +92,7 @@ fn our_hook(h: &Value) -> bool {
 }
 
 /// Drops ferrule's hooks, also from an entry shared with the user's own
-/// (the entry stays for theirs), and the `old` deny and allow rules; empty
+/// (the entry stays for theirs), and the `old` deny and allow rules. Empty
 /// containers ferrule leaves behind go too.
 fn strip(m: &mut Map<String, Value>, old: &Rules) {
     if let Some(Value::Object(h)) = m.get_mut("hooks") {
@@ -146,7 +146,7 @@ pub fn validate(root: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// Pushes each of `wanted` the list lacks; the ones pushed, the user's own
+/// Pushes each of `wanted` the list lacks. The ones pushed, the user's own
 /// being left alone.
 fn push_missing(rules: &mut Vec<Value>, wanted: &[String]) -> Vec<String> {
     let mut added = Vec::new();
@@ -159,7 +159,7 @@ fn push_missing(rules: &mut Vec<Value>, wanted: &[String]) -> Vec<String> {
     added
 }
 
-/// Merges ferrule's entries in; `locked` holds the rules ferrule added
+/// Merges ferrule's entries in. `locked` holds the rules ferrule added
 /// before and becomes the ones it adds now: a rule the file already holds
 /// (the user's own) is left alone and not recorded. Whether the file changed.
 pub fn apply(root: &Path, wanted: &Rules, locked: &mut Rules) -> Result<bool, Error> {
@@ -213,7 +213,7 @@ pub fn in_step(root: &Path, wanted: &Rules, locked: &Rules) -> Result<bool, Erro
         && rules_in_step(&held(&m, "allow"), &wanted.allow, &locked.allow))
 }
 
-/// Takes ferrule's entries out; whether the file changed.
+/// Takes ferrule's entries out. Whether the file changed.
 pub fn remove(root: &Path, locked: &Rules) -> Result<bool, Error> {
     if !root.join(PATH).exists() {
         return Ok(false);

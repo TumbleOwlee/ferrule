@@ -97,7 +97,7 @@ impl RunRecord<'_> {
             .map(|id| EpicId { key: "epic", id }))
     }
 
-    /// The date of the approval; `None` when not approved or reset by a
+    /// The date of the approval. `None` when not approved or reset by a
     /// re-plan.
     pub fn gate(&self, gate: Gate) -> Result<Option<String>, store::Error> {
         let Some(field) = gate.field() else {

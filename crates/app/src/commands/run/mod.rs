@@ -16,26 +16,26 @@ const INIT_AFTER_LONG_HELP: &str = "\
 Output:
   init=done slug=<slug>            The card and .ferrule/runs/<slug>/ exist
   init=done slug=<slug> kind=slice milestone=<n> slice=<k>
-                                   --issue is the <k>th issue of milestone <n>;
-                                   the card records kind, milestone and slice
+                                   --issue is the <k>th issue of milestone <n>.
+                                   The card records kind, milestone and slice
   init=done slug=<slug> kind=slice epic=<n or key>
                                    Without milestones, --issue named a slice of
-                                   epic <n or key>; the card records kind and
+                                   epic <n or key>. The card records kind and
                                    epic
 With --issue the run directory also holds request.md and issue-spec.md (when
 the issue carries them) and, for a slice, epic.md (the milestone's
-description, or the epic as it stands); the card records the named issue as
+description, or the epic as it stands). The card records the named issue as
 `named-issue`.
-A slice whose issue has open blockers is refused until the user approves;
+A slice whose issue has open blockers is refused until the user approves.
 --start-blocked then starts it and the card logs `blocked-start`.
 With --request the card records `kind=request` and no slice is detected: no
 epic is read and no slice-line.md or epic.md is written.
 Refusals:
-  init=refused reason=exists       The run already has a card or stage cards;
-                                   resume it with `ferrule run reconcile <slug>`
+  init=refused reason=exists       The run already has a card or stage cards.
+                                   Resume it with `ferrule run reconcile <slug>`
   init=refused reason=blocked issue=<n> blockers=<list> [unreadable=<k>] hint=<fix>
-                                   The slice has open blockers; <list> is their
-                                   cites joined by `,`, `-` when none shows;
+                                   The slice has open blockers. <list> is their
+                                   cites joined by `,`, `-` when none shows.
                                    <k> counts open blockers the host does not
                                    show. Ask the user, then re-run with
                                    --start-blocked
@@ -44,7 +44,7 @@ Errors (stderr):
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show gate1";
 
 /// Shown after `ferrule run reconcile --help`.
@@ -60,15 +60,15 @@ then a summary:
     verified <sha> not on <b>      The newest verified commit (pushed= or gauntlet=pass) is not on the branch
     diverged <b> local=<sha> remote=<sha>
                                    The origin's branch holds commits the local
-                                   one lacks; a check that cannot complete
-                                   adds no row; none after a rebase recorded
+                                   one lacks. A check that cannot complete
+                                   adds no row. None after a rebase recorded
                                    since the last push
     issue #<n> ..., pr #<n> ...    The issue is not open or lacks comments, the
                                    PR is closed, merged or behind the board
                                    (Jira: a status of the `done` category is closed)
     host unreadable: <error>       The host could not be read
   reconcile=clean next=<s<n>|none>
-                                   Nothing differs; `next` is the first stage
+                                   Nothing differs. `next` is the first stage
                                    not done
   reconcile=differ n=<rows> next=<s<n>|none>
                                    Fix the rows (or ask the user) before
@@ -78,13 +78,13 @@ Refusals:
                                    No card for the slug
 Exit codes: 0 clean, 1 differ or refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show resume";
 
 /// Shown after `ferrule run live-check --help`.
 const LIVE_CHECK_AFTER_LONG_HELP: &str = "\
 Opens or closes the run's live check. While it is open, a `gh api` write to the
-`live-repo` named at gate 2 is allowed; every other write stays refused.
+`live-repo` named at gate 2 is allowed. Every other write stays refused.
 Output:
   live-check=open repo=<owner/name>
       The check is open for that repository
@@ -94,12 +94,12 @@ Output:
   gate approve <slug> gate2 --live-repo <owner/name>
       The run names no live-repo
   live-check=refused reason=open-stage stage=s<n>
-      A code stage has no logged commit; commit and push it first
+      A code stage has no logged commit. Commit and push it first
   live-check=refused reason=card hint=check the slug with `ferrule board list`
       No such card
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show gate2";
 
 const PREFLIGHT_AFTER_LONG_HELP: &str = "\
@@ -108,11 +108,11 @@ Output:
   preflight=ok gh=<login>
       `gh` is logged in as <login>
   preflight=ok gh=skipped host=<host>
-      The repository is not hosted on GitHub; nothing was checked
+      The repository is not hosted on GitHub. Nothing was checked
   preflight=refused reason=gh-login hint=run gh auth login, then start again
       `gh` is not logged in
   preflight=refused reason=gh-unknown detail=\"<error>\" hint=<fix>
-      `gh` did not answer; the error is quoted
+      `gh` did not answer. The error is quoted
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show gate1";
 
@@ -130,9 +130,9 @@ first), then logs each stage commit's rebased twin as `commit=` on its card and
 `rebase=` on the run card. Run it from the run's worktree or the main checkout.
 Output:
   rebase=done head=<sha> mapped=<n>
-      The branch is rebased; `mapped` commit= lines were appended
+      The branch is rebased. `mapped` commit= lines were appended
   rebase=unchanged head=<sha>
-      The newest logged commit is already on the branch; nothing logged
+      The newest logged commit is already on the branch. Nothing logged
   rebase=conflict paths=<n> hint=resolve the conflicts, stage them with git add
   or git rm, run GIT_EDITOR=true git rebase --continue, then run the same ferrule
   run rebase again
@@ -164,14 +164,14 @@ Refusals (stdout, exit 1):
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done or unchanged, 1 conflict or refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule run merge --help`.
 const MERGE_AFTER_LONG_HELP: &str = "\
 Merges the base (default `origin/<main branch>`, fetched first) into the run's
 branch with a merge commit and records the merge on the run card. A resolved
-merge this command stopped on is concluded first; a merge made by hand is
+merge this command stopped on is concluded first. A merge made by hand is
 recorded. Run it from the run's worktree or the main checkout.
 Output:
   merge=done head=<sha> base=<base>
@@ -180,7 +180,7 @@ Output:
       HEAD, a merge made by hand or a resolved merge concluded first, is
       recorded without a new commit
   merge=unchanged head=<sha>
-      The base is already in HEAD and nothing is left to record; nothing logged
+      The base is already in HEAD and nothing is left to record. Nothing logged
   merge=conflict paths=<n> hint=resolve the conflicts and stage them with git add
   or git rm, then run the same ferrule run merge again, with the same base
       Git stopped on a conflict and the merge stays in progress: resolve it,
@@ -206,7 +206,7 @@ Refusals (stdout, exit 1):
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, recorded or unchanged, 1 conflict or refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show stages";
 
 /// Shown after `ferrule run rebuild --help`.
@@ -217,8 +217,8 @@ Output:
       from its `## Stages` lines (a ticked line is a done stage with its
       commit), the worktree is re-added and the run files are rewritten
       (never plan.md). The parent logs `rebuild reason=board-missing` and
-      `pr=draft`; each done stage logs its `commit=<sha>`. `next` is the
-      first stage not done; run `ferrule run reconcile <slug>` before resuming.
+      `pr=draft`. Each done stage logs its `commit=<sha>`. `next` is the
+      first stage not done. Run `ferrule run reconcile <slug>` before resuming.
       The stage cards take their tier and stop mark from the marker, own and
       no stop when it names none.
 Refusals (nothing is written):
@@ -227,14 +227,14 @@ Refusals (nothing is written):
   rebuild=refused reason=no-branch     The PR's branch is unknown or cannot be
                                        fetched from origin
   rebuild=refused reason=board-exists  The run still has a card, stage cards
-                                       or run directory; use reconcile
+                                       or run directory. Use reconcile
   rebuild=refused reason=no-issue      The tracker has no such issue
   rebuild=refused reason=sha sha=<sha> A ticked stage's commit is not in the
                                        repository
   rebuild=refused reason=no-sha stage=s<n>
                                        A ticked stage line has no `(<sha>)`
   rebuild=refused reason=bad-branch branch=<branch>
-                                       The branch is not `<prefix>/<slug>`; the
+                                       The branch is not `<prefix>/<slug>`. The
                                        slug (after the first `/`) must be
                                        letters, digits, -, _ and single dots
   rebuild=refused reason=bad-stage stage=<id>
@@ -250,7 +250,7 @@ Refusals (nothing is written):
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show resume";
 
 /// Shown after `ferrule run cleanup --help`.
@@ -259,7 +259,7 @@ Output:
   cleanup=done archive=<id>        The metrics line is recorded and the cards
                                    and run files are archived as <id>
                                    (`ferrule run export` writes it back), in
-                                   one transaction; then the worktree, local
+                                   one transaction. Then the worktree, local
                                    branch and run directory are removed
   cleanup=done archive=<id> issue=<n>
                                    The run references issue <n>: the one it
@@ -268,49 +268,49 @@ Output:
   cleanup=done archive=<id> resumed
                                    An earlier cleanup archived the run but
                                    failed removing the worktree, branch or
-                                   run directory; this one finished those
+                                   run directory. This one finished those
 Refusals before the archive is written (nothing is changed):
   cleanup=refused reason=card                 No such run
   cleanup=refused reason=detached-head        The worktree is on no branch
-  cleanup=refused reason=uncommitted-changes  The worktree has changes; commit
+  cleanup=refused reason=uncommitted-changes  The worktree has changes. Commit
                                               them, or ask the user, then push
   cleanup=refused reason=no-upstream          The branch was never pushed
   cleanup=refused reason=unpushed-commits     Push with `ferrule pr push <slug>`
-  cleanup=refused reason=no-ci                No ci= logged; `ferrule ci wait`,
+  cleanup=refused reason=no-ci                No ci= logged. `ferrule ci wait`,
                                               or on the user's word only log
                                               ci-waived with a reason
   cleanup=refused reason=ci-red               The last ci= is not 0 and no later
                                               ci-waived line exists
   cleanup=refused reason=issue-open           A feature run opened no PR and its
-                                              issue is still open; finish the run or
+                                              issue is still open. Finish the run or
                                               close the issue
   cleanup=refused reason=issue-unreadable     A feature run opened no PR and its
-                                              issue's state could not be read;
-                                              on the user's word only, log
+                                              issue's state could not be read.
+                                              On the user's word only, log
                                               `issue-waived` with a reason
 CI is not asked of a request run (`kind=request`), an epic, or a run
-without a PR whose issue is not open (no issue, or a closed one); its metrics
+without a PR whose issue is not open (no issue, or a closed one). Its metrics
 line records ci=-. A run with a PR needs a green or waived CI result. A
 ci-waived line also lets through a run with no ci= (its metrics line records
-ci=-); a ci= logged after a waiver decides again.
-Refusals after it (the run is archived; rerun to finish):
+ci=-). A ci= logged after a waiver decides again.
+Refusals after it (the run is archived, rerun to finish):
   cleanup=refused reason=worktree-remove-failed
-                                              git could not remove the worktree;
-                                              ask the user (the shell guard
+                                              git could not remove the worktree.
+                                              Ask the user (the shell guard
                                               refuses `git worktree remove`)
   cleanup=refused reason=branch-delete-failed The local branch could not be
-                                              deleted; `git branch -D` it
+                                              deleted. `git branch -D` it
 The two git failures carry ` detail=\"<git's error>\"`. Refusals end in
 ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show cleanup";
 
 /// Shown after `ferrule run abandon --help`.
 const ABANDON_AFTER_LONG_HELP: &str = "\
 Output:
-  abandon=plan                     Without --confirm, nothing changed; one line
+  abandon=plan                     Without --confirm, nothing changed. One line
                                    per effect follows, in this order:
                                      uncommitted <path>
                                      unpushed <sha> <subject>
@@ -331,52 +331,52 @@ Output:
                                    unchanged
   abandon=done archive=<id> resumed
                                    An earlier abandon archived the run but failed
-                                   removing the worktree or branch; this one
+                                   removing the worktree or branch. This one
                                    finished those
-  abandon=already archive=<id>     The run is fully abandoned; nothing changed
-The user's word: give --confirm only when the user said to abandon the run;
-without it nothing changes.
+  abandon=already archive=<id>     The run is fully abandoned. Nothing changed
+The user's word: give --confirm only when the user said to abandon the run.
+Without it nothing changes.
 Refusals (nothing is changed):
   abandon=refused reason=card                No such run, or one already
                                              cleaned up
-  abandon=refused reason=epic                An epic's parent run; abandon its
+  abandon=refused reason=epic                An epic's parent run. Abandon its
                                              slice runs one by one
-  abandon=refused reason=merged pr=<n>       The PR is merged; end the run with
+  abandon=refused reason=merged pr=<n>       The PR is merged. End the run with
                                              `ferrule run cleanup`
   abandon=refused reason=pr-unreadable       The PR's state could not be read
-                                             (` detail=\"<host error>\"`); check
+                                             (` detail=\"<host error>\"`). Check
                                              the host login, then rerun
   abandon=refused reason=remote-unreadable branch=<branch>
-                                             Origin could not be asked; check it
+                                             Origin could not be asked. Check it
                                              is reachable, then rerun
-Refusals after a step was done (rerun; only the steps still missing are done):
-  abandon=refused reason=close-pr-failed         The PR could not be closed;
-                                                 close it by hand
+Refusals after a step was done (rerun, only the steps still missing are done):
+  abandon=refused reason=close-pr-failed         The PR could not be closed.
+                                                 Close it by hand
   abandon=refused reason=remote-delete-failed    The remote branch could not be
-                                                 deleted; ask the user
+                                                 deleted. Ask the user
   abandon=refused reason=worktree-remove-failed  The worktree could not be
-                                                 removed; ask the user
+                                                 removed. Ask the user
   abandon=refused reason=branch-delete-failed    The local branch could not be
-                                                 deleted; ask the user
+                                                 deleted. Ask the user
 The last four carry ` detail=\"<error>\"`. Refusals end in ` hint=<fix>`.
 Exit codes: 0 done or planned, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show cleanup";
 
 /// Shown after `ferrule run metrics --help`.
 const METRICS_AFTER_LONG_HELP: &str = "\
-Output, one line (recorded; a rerun replaces the run's line):
+Output, one line (recorded, a rerun replaces the run's line):
   <slug> start=<t> end=<t> first-red=<t|-> stages=<n> stops=<n> question=<n>
   approval=<n> stage=<n> blocked=<n> replans=<n> overturned=<n> reads=<n>
   comprehension=<n>/<n>/<n>/<n> zoom-out=<n>/<n>/<n>/<n>
   kind=<plain|epic|slice|request> reviews=plan:<n>,stage:<n>,batch:<n>,branch:<n>
   time=brief:<m>,arch:<m>,plan:<m>,stages:<m>,branch:<m>,pr:<m> ci=<code>
-    start, end       First logged event and now; first-red the first test-red
-    stops            `stop kind=` lines on the parent; question, approval,
+    start, end       First logged event and now. First-red the first test-red
+    stops            `stop kind=` lines on the parent. Question, approval,
                      stage and blocked count them by kind
-    replans          `replan from=` lines; overturned sums `count=` of the
-                     `overturned` lines; reads counts `read path=` lines
+    replans          `replan from=` lines. Overturned sums `count=` of the
+                     `overturned` lines. Reads counts `read path=` lines
     comprehension,   `design-check` lines of that scope as
     zoom-out         <checks>/<findings>/<changed>/<fixed>: findings, changed and
                      fixed summed, checks counting stop and round events
@@ -385,58 +385,58 @@ Output, one line (recorded; a rerun replaces the run's line):
                      stage, batch, anything else counts as branch
     time             whole minutes each phase took, from the end of the
                      previous phase (the run's start for the first), `-` for
-                     a phase the run did not have; ends: brief approved or
+                     a phase the run did not have. Ends: brief approved or
                      architect/planner spawned, arch approved, gate 2
                      approved, last stage commit, branch review clean or
                      resolved, last ci=
     ci               0, `waived`, or `-` for an epic, a request run, a run with no PR and no
                      open issue, a run with no PR and an issue-waived line,
                      an abandoned run, or a waiver with no ci=
-Without a slug: every recorded line, oldest run first (nothing if none);
+Without a slug: every recorded line, oldest run first (nothing if none).
 --last <n> keeps the latest n.
 Refusals:
-  metrics=refused reason=no-ci     No ci= logged; run `ferrule ci wait <slug>`,
+  metrics=refused reason=no-ci     No ci= logged. Run `ferrule ci wait <slug>`,
                                    or on the user's word only log ci-waived
   metrics=refused reason=ci-red    The last ci= is not 0 and no later
                                    ci-waived line exists
-  metrics=refused reason=card      No card for the slug; check it with
+  metrics=refused reason=card      No card for the slug. Check it with
                                    `ferrule board list`
 The reason lines end in ` hint=<fix>`.
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show cleanup";
 
 /// Shown after `ferrule run status --help`.
 const STATUS_AFTER_LONG_HELP: &str = "\
 Output, local only (no host call):
   run=<slug> state=<s> branch=<b> issue=<n> pr=<n> pr-state=<draft|ready> gates=<g,…>
-                                 The parent card: `-` for a field not set;
-                                 gates lists the set ones of gate1, arch,
+                                 The parent card: `-` for a field not set.
+                                 Gates lists the set ones of gate1, arch,
                                  no-arch and gate2.
   stage=s<n> state=<s> commit=<sha|-> title=<title>
-                                 One per stage card, in order; commit is its
+                                 One per stage card, in order. Commit is its
                                  last `commit=`.
   worktree=<path> head=<sha> ahead=<n> uncommitted=<n>
                                  Commits since main_branch and files with
-                                 uncommitted changes; `worktree=missing
+                                 uncommitted changes. `worktree=missing
                                  path=<path>` when it is not there.
   gauntlet=<pass|fail> ...       The parent's last gauntlet line, `-` if none
                                  or if a rebase= was logged after it.
   ci=<code|->                    The parent's last `ci=`.
-  last=<card> <at> <event> ...   The run's last logged line; left out when
+  last=<card> <at> <event> ...   The run's last logged line. Left out when
                                  the run has logged nothing.
 Refusals (exit 1):
   status=refused reason=card hint=check the slug with `ferrule board list`
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show resume";
 
 /// Shown after `ferrule run diff --help`.
 const DIFF_AFTER_LONG_HELP: &str = "\
 Output: what `git diff <base>...HEAD` prints in the run's worktree (three
-dots: the branch's own changes since it left base), whole; with --stat the
+dots: the branch's own changes since it left base), whole. With --stat the
 file list instead. --specs narrows to docs/specs, --path to any pathspec
 (repeat it). --uncommitted prints `git status --short`, then the diff of the
 tracked files' uncommitted changes against HEAD: untracked files are listed,
@@ -451,23 +451,23 @@ Examples:
   ferrule run diff <slug> --specs
   ferrule run diff <slug> --base <sha> --stat
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 /// Shown after `ferrule run log --help`.
 const LOG_AFTER_LONG_HELP: &str = "\
 Output: what `git log --oneline <base>..HEAD` prints in the run's worktree,
-newest first; with --stat each commit's files too. base is main_branch of
+newest first. With --stat each commit's files too. base is main_branch of
 ferrule.toml unless --base names another commit.
 Refusals (exit 1): the `log=refused reason=card|no-worktree|base hint=…` lines
 of `ferrule run diff --help`.
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 /// Shown after `ferrule run plan-diff --help`.
 const PLAN_DIFF_AFTER_LONG_HELP: &str = "\
 Output: a unified diff from plan.prev.md (plan.md as the last plan review
-saw it; gate 2's review round and `stage replan start` save it) to plan.md,
+saw it, gate 2's review round and `stage replan start` save it) to plan.md,
 both in the run's directory.
   plan-diff=same                 plan.md has not changed since.
 Refusals (exit 1):
@@ -481,12 +481,12 @@ Output:
   export=done archive=<id> path=<dir>
       The archive's cards/ and artifacts/ files are written below <dir>.
 Refusals:
-  export=refused reason=no-archive The run has no archive (or not <id>);
+  export=refused reason=no-archive The run has no archive (or not <id>).
                                    `ferrule run cleanup` creates one and
                                    prints its id. Ends in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show cleanup";
 
 #[derive(Debug, Subcommand)]
@@ -514,7 +514,7 @@ pub enum RunCommand {
     },
     /// Reconcile a run's cards with git and the host before resuming.
     ///
-    /// Prints one row per check; run it before an interrupted run goes on.
+    /// Prints one row per check. Run it before an interrupted run goes on.
     #[command(after_long_help = RECONCILE_AFTER_LONG_HELP)]
     Reconcile {
         /// The run's slug.
@@ -564,8 +564,8 @@ pub enum RunCommand {
     ///
     /// Without --confirm, lists what it would do and changes nothing. With
     /// it, comments on and closes the PR, deletes the remote and local
-    /// branches, removes the worktree and archives the cards as abandoned;
-    /// the issue stays open. Give --confirm only on the user's word.
+    /// branches, removes the worktree and archives the cards as abandoned.
+    /// The issue stays open. Give --confirm only on the user's word.
     #[command(after_long_help = ABANDON_AFTER_LONG_HELP)]
     Abandon {
         /// The run's slug.
@@ -592,7 +592,7 @@ pub enum RunCommand {
     /// Needs the run's CI green or waived. Without a slug, prints every line recorded.
     #[command(after_long_help = METRICS_AFTER_LONG_HELP)]
     Metrics {
-        /// The run's slug; without one, every line recorded.
+        /// The run's slug. Without one, every line recorded.
         slug: Option<Slug>,
         /// Without a slug: only the latest n lines recorded.
         #[arg(long, value_name = "N", conflicts_with = "slug")]
@@ -612,7 +612,7 @@ pub enum RunCommand {
         /// Only docs/specs: the run's spec as it stands on the branch.
         #[arg(long)]
         specs: bool,
-        /// Only files under this pathspec; repeat for several.
+        /// Only files under this pathspec. Repeat for several.
         #[arg(long, value_name = "PATH")]
         path: Vec<String>,
         /// Only the files changed and their line counts.

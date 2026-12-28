@@ -40,7 +40,7 @@ pub enum At {
     Gate4,
     /// `ci=<exit code of gh pr checks>`.
     Ci,
-    /// Both design checks' hand-offs; decided on the result files and the loop.
+    /// Both design checks' hand-offs. Decided on the result files and the loop.
     Checks,
 }
 
@@ -80,7 +80,7 @@ pub struct Status {
 
 impl Status {
     /// Reads `status=`, `count=`, `issue=`, `ci=`, `minors=`, `size=` from any number of
-    /// whitespace-separated words; other tokens are ignored.
+    /// whitespace-separated words. Other tokens are ignored.
     #[must_use]
     pub fn parse(words: &[String]) -> Self {
         let mut s = Status::default();
@@ -160,7 +160,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// The `run-next=refused` line of a refusal at `at`; `None` for usage
+    /// The `run-next=refused` line of a refusal at `at`. `None` for usage
     /// and internal errors.
     #[must_use]
     pub fn refusal(&self, at: At) -> Option<Refusal> {
@@ -340,12 +340,12 @@ fn is_replan(e: &Event) -> bool {
     matches!(e.typed(), Typed::Replan { from: Some(_) })
 }
 
-/// A status line's number; 0 when absent or unreadable.
+/// A status line's number. 0 when absent or unreadable.
 fn number(v: Option<&str>) -> u64 {
     v.and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// Decides the next step; returns the lines to print.
+/// Decides the next step. Returns the lines to print.
 pub fn next(
     db: &mut Board,
     layout: &Layout,
@@ -502,7 +502,7 @@ fn plan_ready(c: &mut Ctx, events: &[Event], after_findings: bool) -> Result<(),
 }
 
 /// A plan review's verdict: logged with its round. A third round, a clean
-/// review or one with no blocking finding ends the review; minors left go
+/// review or one with no blocking finding ends the review. Minors left go
 /// to the planner first.
 fn plan_review(
     c: &mut Ctx,
@@ -635,7 +635,7 @@ fn stage_clean(c: &mut Ctx, minors: u64) -> Result<(), Error> {
     Ok(())
 }
 
-/// The lines of a stage stop decision; `None` when no stage is open.
+/// The lines of a stage stop decision. `None` when no stage is open.
 fn stage_stop_lines(c: &mut Ctx, n: Option<u32>) {
     let slug = c.run.slug;
     let n = n.map_or_else(|| "s<n>".to_owned(), |n| format!("s{n}"));
@@ -715,7 +715,7 @@ fn ask_issue(c: &mut Ctx) {
 }
 
 /// The spec author's brief: an epic-sized one, or one whose size asks for
-/// separate early stops, stops; a small one goes to the architect, a
+/// separate early stops, stops. A small one goes to the architect, a
 /// one-entry one to the planner.
 fn gate1_decision(c: &mut Ctx, status: &Status) -> Result<(), Error> {
     let slug = c.run.slug;
@@ -754,7 +754,7 @@ fn gate1_decision(c: &mut Ctx, status: &Status) -> Result<(), Error> {
 
 /// Gate 2 stops when the brief asks for separate early stops, when no
 /// architecture stop was approved, when the plan stop was asked for, when a Needs user item is open or when
-/// the run reuses an issue; else it is a notice.
+/// the run reuses an issue, else it is a notice.
 fn gate2_decision(c: &mut Ctx, word: &str, status: &Status) -> rusqlite::Result<()> {
     let issue = status.issue.as_deref().unwrap_or("new");
     let reason = if stops::early_stops(c.run.layout, c.run.slug) == EarlyStops::Separate {
@@ -789,7 +789,7 @@ fn gate2_decision(c: &mut Ctx, word: &str, status: &Status) -> rusqlite::Result<
 }
 
 /// A re-plan asked at gate 4 goes on without stopping when nothing the
-/// user approved moved; else it stops.
+/// user approved moved, else it stops.
 fn replan_decision(c: &mut Ctx, events: &[Event]) -> Result<(), Error> {
     let mut from = "";
     let mut gate_before_replan = None;

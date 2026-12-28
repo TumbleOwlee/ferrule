@@ -10,7 +10,7 @@ use crate::spec::diff::SpecDiff;
 pub enum EarlyStops {
     /// No architecture step: the brief is approved at gate 2's stop.
     Gate2Only,
-    /// Brief and architecture in one stop; gate 2 a notice.
+    /// Brief and architecture in one stop. Gate 2 a notice.
     Combined,
     /// Brief, architecture and plan stops one by one.
     Separate,
@@ -59,9 +59,9 @@ pub fn arch_size(architecture: &str) -> usize {
     count
 }
 
-/// One entry or none: `Gate2Only`; up to three: `Combined`; more:
+/// One entry or none: `Gate2Only`. Up to three: `Combined`. More:
 /// `Separate`. Without a brief the architecture's components decide: up to
-/// three `Combined`, more `Separate`; without either `Gate2Only`.
+/// three `Combined`, more `Separate`. Without either `Gate2Only`.
 #[must_use]
 pub fn early_stops(layout: &Layout, slug: &str) -> EarlyStops {
     if let Some(brief) = layout.run(slug).text(Artifact::SpecDiff) {

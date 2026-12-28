@@ -21,13 +21,13 @@ pub const CLOSE_COMMENT: &str = "Run abandoned: this PR is closed unmerged. The 
 /// What a confirmed abandon would do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbandonPlan {
-    /// Paths of the worktree's uncommitted changes, plain unless they hold a control character; empty without a worktree.
+    /// Paths of the worktree's uncommitted changes, plain unless they hold a control character. Empty without a worktree.
     pub uncommitted: Vec<String>,
     /// `<short-sha> <subject>` of the local branch's commits on no origin branch.
     pub unpushed: Vec<String>,
-    /// The open PR to comment on and close; `None` without one or when closed.
+    /// The open PR to comment on and close. `None` without one or when closed.
     pub pr: Option<ItemRef>,
-    /// The branch on origin to delete; `None` when origin lacks it.
+    /// The branch on origin to delete. `None` when origin lacks it.
     pub remote_branch: Option<String>,
     /// The local branch to delete.
     pub local_branch: Option<String>,
@@ -61,9 +61,9 @@ pub struct Abandoned {
     pub archive: Option<i64>,
     /// The issue the run references, left open.
     pub issue: Option<ItemRef>,
-    /// An earlier abandon archived the run; this one finished its local steps.
+    /// An earlier abandon archived the run. This one finished its local steps.
     pub resumed: bool,
-    /// The run was already fully abandoned; nothing changed.
+    /// The run was already fully abandoned. Nothing changed.
     pub already: bool,
 }
 
@@ -74,7 +74,7 @@ pub enum AbandonRefused {
     Card,
     /// The run is an epic's parent.
     Epic,
-    /// The PR is merged; the hint names `ferrule run cleanup`.
+    /// The PR is merged. The hint names `ferrule run cleanup`.
     Merged(ItemRef),
     /// The PR's state could not be read.
     PrUnreadable(remote::Error),
@@ -261,7 +261,7 @@ fn planned(
     Ok(plan)
 }
 
-/// What a confirmed abandon would do; changes nothing. Refuses as `abandon`
+/// What a confirmed abandon would do. Changes nothing. Refuses as `abandon`
 /// does.
 ///
 /// A worktree with a rebase in progress is planned as any other: its
@@ -285,7 +285,7 @@ fn local(e: archive::Error) -> Result<AbandonRefused, archive::Error> {
 }
 
 /// Comments on and closes the PR, deletes the remote branch, archives as
-/// abandoned, removes the local state; each step only when still missing.
+/// abandoned, removes the local state. Each step only when still missing.
 /// The run's issue is never read or written.
 pub fn abandon(
     db: &mut Board,
@@ -354,7 +354,7 @@ pub fn abandon(
     }
 }
 
-/// The paths of a `git status --porcelain -z` stream, one per record; a
+/// The paths of a `git status --porcelain -z` stream, one per record. A
 /// rename or copy record drops the old path that follows it.
 fn uncommitted(z: &str) -> Vec<String> {
     let mut fields = z.split('\0').filter(|f| !f.is_empty());

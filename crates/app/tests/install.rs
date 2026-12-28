@@ -40,6 +40,7 @@ fn repo() -> tempfile::TempDir {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// GA-R-210 — install writes the adapters, the bootstrap skill with the writing rules, and changes nothing on a rerun.
 #[test]
 fn it_install_writes_the_adapters_and_is_idempotent() {
     let dir = repo();
@@ -85,6 +86,8 @@ fn it_install_writes_the_adapters_and_is_idempotent() {
     assert!(
         read(root, ".claude/skills/fe-feature/SKILL.md").starts_with("---\nname: fe-feature\n")
     );
+    let bootstrap = read(root, ".claude/skills/fe-bootstrap/SKILL.md");
+    assert!(bootstrap.contains("## Text for people\n"), "{bootstrap}");
     let agents = read(root, "AGENTS.md");
     assert!(
         agents.starts_with("<!-- ferrule:begin -->\n## Workflow — ferrule\n"),

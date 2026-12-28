@@ -26,7 +26,7 @@ Scope `plan` or `plan from s<n>`: `ferrule guide show reviewer-plan` replaces th
 
 <!-- include: id-citation -->
 
-**Docs currency** — top-level docs the diff's behavior touches still match: README.md (flags, config keys, protocols/modes, setup), ARCHITECTURE.md (crate graph, data flow, concurrency), PRD.md (scope), CONTRIBUTING.md (workflow). Scoped to what this change affects, not a full audit. Stale doc = finding.
+**Docs currency** — top-level docs the diff's behavior touches still match: README.md (flags, config keys, protocols/modes, setup), ARCHITECTURE.md (crate graph, data flow, concurrency), PRD.md (scope), CONTRIBUTING.md (workflow). Scoped to what this change affects, not a full audit. Stale doc = finding. Text for people the diff adds or changes, `docs/specs/` and help texts included, follows `## Text for people`; a violation is a minor, naming the passage and its fix.
 
 ## Spec changes
 
@@ -44,5 +44,7 @@ Every change to `docs/specs/` after `s0` — `ferrule run diff {slug} --base <ba
 <!-- include: reviewer-follow-up-end -->
 
 Never re-raise an item a `(user)` line of `decisions.md` settles. Resumed with `recheck <sha>`: read only `ferrule run diff {slug} --base <sha>` and `ferrule run diff {slug} --uncommitted` (the applied answer is uncommitted) and review that change alone. Resumed with `settle` and the user's answers: re-read nothing, review nothing; rewrite `review.verdict.md` with each answered item moved off `Needs user` (`Needs user` → `- none` when all are answered), the status line `user=` counting only unanswered items.
+
+<!-- include: human-text -->
 
 <!-- include: reviewer-output -->

@@ -21,31 +21,31 @@ Levels (--level, default full):
   push    the steps whose `at` names push
   review  the steps whose `at` names review
   full    every step
-A step runs at full always and at the levels its `at = [..]` lists; a step
+A step runs at full always and at the levels its `at = [..]` lists. A step
 with no `at` runs only at full. `{crates}` in a step's `cmd` expands to
 `--workspace`, at review to `-p <crate>` for each crate the diff since the
 review point's base touches, at push with --stage to `-p <crate>` for each
 crate the stage's diff touches, and is dropped when `stack` is not rust.
 --stage s<n> also runs the tests the stage's diff adds or rewrites, all of
 one test command's tests in one call when its `run` holds a repeat group or
-join, else one call per test, whatever the stack; for a stage that
+join, else one call per test, whatever the stack. For a stage that
 commits before any review (batched or skipped) also the review-level steps,
 when its diff touches a crate (`stack = \"rust\"` only).
 Output (the steps' own output goes to .ferrule/runs/<slug>/gauntlet.log):
   gauntlet=pass cov=<pct> sha=<sha> [steps=none] [cached] [dirty]
-      Every step passed; `cov` is the line coverage of the step marked
+      Every step passed. `cov` is the line coverage of the step marked
       `coverage = \"llvm-cov\"`, `?` when none is. `cached`: this exact tree
-      passed before with the same steps and nothing ran; --force runs it
+      passed before with the same steps and nothing ran. --force runs it
       anyway. A failing run forgets the cached pass. `dirty`: the worktree
-      holds changes beyond HEAD, so the pass is not of the commit; it is
+      holds changes beyond HEAD, so the pass is not of the commit. It is
       never cached, and `ferrule pr push` refuses it. At level full on a
       clean worktree, logs `gauntlet=pass|fail` on the run card.
       `steps=none`: the push or review level selected no `[[gauntlet.step]]`
-      (none names that level in `at`), so no configured step ran; still a
+      (none names that level in `at`), so no configured step ran. Still a
       pass. Never at level full.
 Failures:
   gauntlet=fail step=<name> sha=<sha> log=<path>
-      The step exited non-zero; read the log, fix, rerun.
+      The step exited non-zero. Read the log, fix, rerun.
   gauntlet=fail step=<name> sha=<sha> reason=timeout log=<path>
       The step ran past its timeout and was killed.
   gauntlet=fail step=test:<name>[,test:<name>...] sha=<sha> [reason=timeout] log=<path>
@@ -53,14 +53,14 @@ Failures:
       every test of the call when it names none or timed out.
 Refusals (nothing ran):
   gauntlet=refused reason=card hint=check the slug with `ferrule board list`
-      There is no board yet, so no run; nothing is created.
+      There is no board yet, so no run. Nothing is created.
   gauntlet=refused reason=no-worktree hint=<fix>
-      The run has no worktree; `ferrule gate approve <slug> gate2` adds it.
+      The run has no worktree. `ferrule gate approve <slug> gate2` adds it.
   gauntlet=refused reason=no-steps hint=<fix>
-      ferrule.toml has no [[gauntlet.step]]; add the project's checks.
+      ferrule.toml has no [[gauntlet.step]]. Add the project's checks.
 Exit codes: 0 pass, 1 fail, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show verify";
 
 /// Shown after `ferrule ci wait --help`.
@@ -70,15 +70,15 @@ Output:
                                    when red, the comma-separated failed jobs
   <error line>...                  When red: the failed run's error lines
   next=, run:, do:, guide: lines   The next step, as `ferrule gate next <slug>
-                                   ci ci=<code>` prints it; see its help
+                                   ci ci=<code>` prints it. See its help
 The output of the wait is saved in .ferrule/runs/<slug>/ci.log.
 Refusals:
-  ci=refused reason=card           No such run; check the slug with
+  ci=refused reason=card           No such run. Check the slug with
                                    `ferrule board list`
-  ci=refused reason=no-pr          The run has no PR recorded; open it with
+  ci=refused reason=no-pr          The run has no PR recorded. Open it with
                                    `ferrule pr open <slug>`
   ci=refused reason=no-checks      The PR reports no checks (CI has not started
-                                   or the repo has none); nothing is logged,
+                                   or the repo has none). Nothing is logged,
                                    rerun once checks appear
   ci=refused reason=host|credentials|not-found|ref detail=\"<error>\"
                                    The host failed: no answer or an
@@ -88,12 +88,12 @@ Refusals:
 The ci=refused lines end in ` hint=<fix>`.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show gate4";
 
 const FAILED_AFTER_LONG_HELP: &str = "\
 Output (stdout): the error lines of the failed job's log, one per line, each
-followed by `--context` lines; nothing when the log has none. Exit 0.
+followed by `--context` lines. Nothing when the log has none. Exit 0.
 Refusals (stdout):
   ci=refused reason=detached hint=HEAD is on no branch; name it: ferrule ci failed <branch>
       No branch was named and HEAD is detached.
@@ -116,7 +116,7 @@ pub enum CiCommand {
     /// Run the gauntlet in the run's worktree.
     ///
     /// The steps are `[[gauntlet.step]]` of `ferrule.toml`. Prints one
-    /// status line; the output goes to the run's gauntlet.log.
+    /// status line. The output goes to the run's gauntlet.log.
     #[command(after_long_help = GAUNTLET_AFTER_LONG_HELP)]
     Gauntlet {
         /// The run's slug.
@@ -133,7 +133,7 @@ pub enum CiCommand {
     },
     /// Wait for the PR's checks and print the next step.
     ///
-    /// Logs `ci=`; on red, also prints the failed run's error lines.
+    /// Logs `ci=`. On red, also prints the failed run's error lines.
     #[command(after_long_help = WAIT_AFTER_LONG_HELP)]
     Wait {
         /// The run's slug.

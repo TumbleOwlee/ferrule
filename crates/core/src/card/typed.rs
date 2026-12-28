@@ -545,7 +545,7 @@ impl Typed<'_> {
 }
 
 impl Event {
-    /// `key=` of this line as event `name` reads it; a key `name` does not
+    /// `key=` of this line as event `name` reads it. A key `name` does not
     /// list is a bug the vocabulary test catches.
     fn key(&self, name: Name, key: &str) -> Option<&str> {
         debug_assert!(name.keys().contains(&key), "{key} not read by {name:?}");

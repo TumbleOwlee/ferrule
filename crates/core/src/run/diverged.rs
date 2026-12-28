@@ -98,7 +98,7 @@ fn is_diverged(result: &Result<String, GitError>) -> bool {
 }
 
 /// Stdout of a git command that exits zero before `deadline`, run with
-/// the credential prompt off in its own process group; `None` on any
+/// the credential prompt off in its own process group. `None` on any
 /// failure or when waiting or reading passes the deadline (the group is
 /// then killed).
 fn bounded(dir: &Path, args: &[&str], deadline: Instant) -> Option<String> {

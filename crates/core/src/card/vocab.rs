@@ -54,7 +54,7 @@ pub enum Text {
 pub enum Owner {
     /// An agent, through `ferrule board log`.
     Agent,
-    /// Only a ferrule command, which logs it itself; the command that does.
+    /// Only a ferrule command, which logs it itself. The command that does.
     Ferrule(&'static str),
 }
 
@@ -75,7 +75,7 @@ pub struct Event {
     pub text: Text,
     /// Who writes it.
     pub owner: Owner,
-    /// The line counts against [`MAX_LINE`]; false only for `test-replaced`.
+    /// The line counts against [`MAX_LINE`]. False only for `test-replaced`.
     pub bounded: bool,
 }
 
@@ -552,7 +552,7 @@ pub struct Context {
 /// the value unquoted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arg {
-    /// The key; `None` for a positional word.
+    /// The key. `None` for a positional word.
     pub key: Option<&'static str>,
     /// The value, unquoted.
     pub value: String,
@@ -795,7 +795,7 @@ pub fn check(event: &str, args: &[String], ctx: Context) -> Result<Line, Reject>
 }
 
 /// A value at the start of `s`, `"…"`-quoted or up to the next space, and
-/// what follows its separating space; `None` for an empty value or an
+/// what follows its separating space. `None` for an empty value or an
 /// unclosed or run-on quote.
 fn take_value(s: &str) -> Option<(&str, &str)> {
     let (v, after) = match s.strip_prefix('"') {
@@ -894,7 +894,7 @@ pub fn table() -> String {
 }
 
 /// The vocabulary table cut to one event (its name with or without `=`)
-/// and to the events one card kind takes (`Both` counts for either); `None`
+/// and to the events one card kind takes (`Both` counts for either). `None`
 /// when no event matches.
 #[must_use]
 pub fn table_for(event: Option<&str>, kind: Option<Scope>) -> Option<String> {

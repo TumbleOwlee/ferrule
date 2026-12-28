@@ -28,7 +28,7 @@ use clap::Parser;
 use cli::{Cli, Command, Format};
 use ferrule_core::term::Style;
 
-/// The terminal style documents print in; `None` prints markdown.
+/// The terminal style documents print in. `None` prints markdown.
 fn style(format: Format) -> Option<Style> {
     let styled = match format {
         Format::Auto => io::stdout().is_terminal(),

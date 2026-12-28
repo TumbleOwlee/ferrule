@@ -284,7 +284,7 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
 pub enum Stop {
     /// The review left a decision to the user.
     NeedsUser,
-    /// A verification failed; what it was.
+    /// A verification failed. What it was.
     Verification(String),
     /// The PR has this many open review threads.
     PrThreads(u32),
@@ -340,7 +340,7 @@ pub(crate) fn diff_size(wt: &Path, base: &str) -> Option<(usize, usize)> {
 }
 
 /// The commit a stage's diff starts from: the newest `commit=` of a stage
-/// before `me`, else the branch point with `main`; the run's newest merge
+/// before `me`, else the branch point with `main`. The run's newest merge
 /// head instead when it follows that base on the branch and `me` has no
 /// commit at or before it. `None` when none names a commit.
 pub fn stage_base(
@@ -372,7 +372,7 @@ pub fn stage_base(
     Ok(base)
 }
 
-/// Whether a green stage reviewed on its own, once clean, stops for approval;
+/// Whether a green stage reviewed on its own, once clean, stops for approval.
 /// `None` means it auto-continues. s0 never stops.
 fn decide(
     r: &Reader<'_>,

@@ -31,7 +31,7 @@ impl ReadLimits {
 }
 
 /// The refusal for a `cat` whose files together pass `limits`, or `None`.
-/// What is no readable text file adds nothing; stdin is never counted.
+/// What is no readable text file adds nothing. Stdin is never counted.
 pub(super) fn cat_over(args: &[String], cwd: &Path, limits: ReadLimits) -> Option<String> {
     let (mut lines, mut words) = (0, 0);
     for a in args.iter().filter(|a| !a.starts_with('-')) {
@@ -210,7 +210,7 @@ pub fn shell(command: &str, cwd: &Path, policy: Policy) -> Option<String> {
 /// Where the guard takes a session to stand after `cd -` or `popd`.
 const UNKNOWN_CWD: &str = "/.ferrule";
 
-/// How deep `sh -c` and `eval` strings are followed; deeper is refused.
+/// How deep `sh -c` and `eval` strings are followed. Deeper is refused.
 const MAX_DEPTH: usize = 8;
 
 const DEEP_REASON: &str = "Shell code nested more than 8 levels deep (sh -c, eval) is more than the guard follows. Run the inner commands directly.";
@@ -531,7 +531,7 @@ fn unseen(word: &str) -> bool {
 
 /// A program, or a git/gh subcommand, the guard cannot read: as program
 /// (also a glob, `/usr/bin/gi?`), a word alone or one that would be a
-/// replaced git or gh call; a git or gh call whose subcommand is unseen
+/// replaced git or gh call. A git or gh call whose subcommand is unseen
 /// or, under xargs, missing.
 fn hidden(words: &[String], name: &str, args: &[String], policy: Policy) -> Option<String> {
     let globbed_name = name.contains(['*', '?']) || (name.contains('[') && !name.starts_with('['));
@@ -751,7 +751,7 @@ fn owned_clean(name: &str, args: &[String], cwd: &Path) -> Option<String> {
 const CONFIG_REFUSED: &[&str] = &["core.hookspath"];
 
 /// A setting of [`CONFIG_REFUSED`], given to one call (`-c`,
-/// `--config-env`) or written with `git config`; reading one stays open.
+/// `--config-env`) or written with `git config`. Reading one stays open.
 fn git_config(name: &str, args: &[String]) -> Option<String> {
     if name != "git" {
         return None;
@@ -816,7 +816,7 @@ fn guard_code(code: &str, cwd: &Path, policy: Policy, depth: usize) -> Option<St
 /// The command lines git settings and variables hand to git, checked as
 /// commands of their own: `GIT_SSH_COMMAND=…`, `-c core.pager=…`,
 /// `git config diff.external …`, `rebase -x`, `bisect run`, `submodule
-/// foreach`; settings from the environment and `help.autocorrect` are
+/// foreach`. Settings from the environment and `help.autocorrect` are
 /// refused, `git pull` without `--ff-only`, and an alias from the git
 /// configuration that runs a shell or a replaced call.
 fn git_settings(
@@ -1146,7 +1146,7 @@ const REBASING_REASON: &str = "A rebase is in progress in this worktree: only gi
 
 const MERGING_REASON: &str = "A merge is in progress in this worktree: only git add, git rm, git merge --abort and read-only git run until it is concluded or aborted. Resolve the conflicts, stage them, then run the same ferrule run merge <slug> again; it concludes and records the merge.";
 
-/// Git subcommands that only read; with [`classify::readonly_git`] for the
+/// Git subcommands that only read. With [`classify::readonly_git`] for the
 /// ones whose arguments decide.
 const REBASING_READS: &[&str] = &[
     "status",
@@ -1417,7 +1417,7 @@ fn replaced(name: &str, args: &[String], policy: Policy) -> Option<String> {
 
 /// A git alias set with `-c alias.<x>=…` or `git config alias.<x> …`, or a
 /// gh alias set with `gh alias set|import`, that runs a shell command or
-/// expands to a replaced call; and a call of such a `-c` alias with its
+/// expands to a replaced call, and a call of such a `-c` alias with its
 /// arguments.
 fn alias(name: &str, args: &[String], policy: Policy) -> Option<String> {
     let deny = || Some(ALIAS_REASON.to_owned());

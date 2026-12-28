@@ -259,7 +259,7 @@ pub(super) fn awk_runs(args: &[String]) -> bool {
 }
 
 /// The files a `sed` or `awk` call loads as code, before any `--`: the
-/// value of `-f` and `--file`; for `awk`, `gawk`, `mawk` and `nawk` also of `-E`,
+/// value of `-f` and `--file`. For `awk`, `gawk`, `mawk` and `nawk` also of `-E`,
 /// `-i`, `-l`, `--exec`, `--include`, `--load` and the name quoted after
 /// an `@include` or `@load`.
 pub(super) fn file_scripts<'a>(name: &str, args: &'a [String]) -> Vec<&'a str> {
@@ -371,7 +371,7 @@ pub(super) fn find_writes(args: &[String]) -> bool {
     )
 }
 
-/// Whether git, sed, awk or find runs in a form that only reads; any
+/// Whether git, sed, awk or find runs in a form that only reads. Any
 /// other program is not judged here.
 pub(super) fn reads(name: &str, args: &[String]) -> bool {
     match name {

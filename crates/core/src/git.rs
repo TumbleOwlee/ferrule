@@ -26,7 +26,7 @@ fn command<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Command {
 pub struct GitError {
     /// The arguments git was called with.
     pub args: Vec<String>,
-    /// The exit code; `None` when git was killed or did not start.
+    /// The exit code. `None` when git was killed or did not start.
     pub code: Option<i32>,
     /// What git printed on stderr.
     pub stderr: String,
@@ -49,8 +49,8 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
-/// Stdout, trailing newline trimmed, of a git command that succeeded;
-/// the exit code and stderr of one that did not.
+/// Stdout, trailing newline trimmed, of a git command that succeeded.
+/// The exit code and stderr of one that did not.
 ///
 /// # Errors
 /// [`GitError`] when git did not start or exited non-zero.
@@ -137,7 +137,7 @@ pub fn is_ancestor(dir: &Path, rev: &str, of: &str) -> bool {
     ok(dir, &["merge-base", "--is-ancestor", rev, of])
 }
 
-/// The branch checked out at `dir`; `None` when the head is detached.
+/// The branch checked out at `dir`. `None` when the head is detached.
 #[must_use]
 pub fn branch(dir: &Path) -> Option<String> {
     out(dir, &["symbolic-ref", "--short", "-q", "HEAD"])
@@ -173,7 +173,7 @@ fn git_dir(dir: &Path) -> Option<PathBuf> {
     Some(dir.join(path))
 }
 
-/// Whether a rebase is stopped in the checkout at `dir`; a `dir` that is no
+/// Whether a rebase is stopped in the checkout at `dir`. A `dir` that is no
 /// checkout is not.
 #[must_use]
 pub fn rebase_in_progress(dir: &Path) -> bool {
@@ -190,7 +190,7 @@ pub enum Underway {
 }
 
 /// `Rebase` per [`rebase_in_progress`], else `Merge` when the git dir holds
-/// `MERGE_HEAD`; a `dir` that is no checkout has neither.
+/// `MERGE_HEAD`. A `dir` that is no checkout has neither.
 #[must_use]
 pub fn underway(dir: &Path) -> Option<Underway> {
     if rebase_in_progress(dir) {

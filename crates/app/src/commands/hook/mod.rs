@@ -26,8 +26,8 @@ const SHELL_AFTER_LONG_HELP: &str = "\
 Called by Claude Code's settings (a `PreToolUse` hook on Bash), not by hand.
 Reads the hook payload as JSON on stdin: tool_name, tool_input.command, cwd.
 Output:
-  (nothing)            exit 0; the call is allowed (also any tool but Bash)
-  one JSON line        exit 0; permissionDecision \"deny\" with a reason that
+  (nothing)            exit 0. The call is allowed (also any tool but Bash)
+  one JSON line        exit 0. PermissionDecision \"deny\" with a reason that
                        names the ferrule command to run instead
 Refuses:
   a write to a file only ferrule writes (state.db, ferrule.lock, ...) or
@@ -35,13 +35,13 @@ Refuses:
                        .claude/settings.json, .claude/settings.local.json),
                        by any glob, brace or case form, and removing or
                        moving .ferrule itself or a tree holding it (rm -rf .,
-                       \"$PWD\", find -delete); git clean -x over it from
-                       anywhere, git stash --all; setting core.hooksPath;
-                       after cd - or popd the guard takes the directory as
+                       \"$PWD\", find -delete). git clean -x over it from
+                       anywhere, git stash --all. Setting core.hooksPath.
+                       After cd - or popd the guard takes the directory as
                        .ferrule
   a flood: a cat over [guard] cat_max_lines or cat_max_words (200, 1500), unfiltered git diff/show,
                        unfiltered find -type, a raw CI log
-  a git or gh call a ferrule command replaces; the reason names it
+  a git or gh call a ferrule command replaces. The reason names it
                        (`[guard] allow` in ferrule.toml lets one through).
                        Commit-making calls count: merge, cherry-pick,
                        revert, am, commit-tree, send-pack, update-ref on a
@@ -50,7 +50,7 @@ Refuses:
                        eval strings, by absolute path, behind gh -R, and
                        in git -c / git config / gh alias definitions, and in
                        interpreter code (python -c, perl -e, node -e, awk
-                       system(), sed e, a heredoc fed to one); in the
+                       system(), sed e, a heredoc fed to one). In the
                        command lines git settings hand to git (-c and git
                        config values, GIT_SSH_COMMAND and the other command
                        variables, rebase -x, bisect run, submodule foreach)
@@ -67,33 +67,33 @@ Refuses:
   every call but `ferrule setup install` while the binary and the project's pin
                        or lock disagree: `ferrule=refused reason=version ... hint=<fix>`
 Errors (stderr):
-  ferrule hook: unreadable PreToolUse payload (...); refusing the call
-                       exit 2, which blocks the call; fix the hook command
+  ferrule hook: unreadable PreToolUse payload (...). Refusing the call
+                       exit 2, which blocks the call. Fix the hook command
 Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
 failing guard refuses the call).
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 /// Shown after `ferrule hook attribution --help`.
 const ATTRIBUTION_AFTER_LONG_HELP: &str = "\
 Called by Claude Code's settings (a `PreToolUse` hook on Bash), not by hand.
 Reads the hook payload as JSON on stdin: tool_name, tool_input.command, cwd.
 Output:
-  (nothing)            exit 0; the command carries no attribution trailer
-  one JSON line        exit 0; updatedInput is the command with the
+  (nothing)            exit 0. The command carries no attribution trailer
+  one JSON line        exit 0. UpdatedInput is the command with the
                        Co-Authored-By / \"Generated with\" lines dropped
-                       (every other tool_input field kept); a `$(cat <<EOF …)`
+                       (every other tool_input field kept). A `$(cat <<EOF …)`
                        message body counts, as do gh release and git tag
 Refuses:
   a command that commits or posts from a file carrying such a trailer:
-                       deny with the file's path; remove those lines from
+                       deny with the file's path. Remove those lines from
                        the file and retry
   a message word carrying such a trailer next to a $ or backtick
                        expansion (\"$VERSION\", $(date)): deny, since the
-                       rewrite would quote the expansion; drop the trailer
+                       rewrite would quote the expansion. Drop the trailer
                        lines and retry
 Errors (stderr):
-  ferrule hook: unreadable PreToolUse payload (...); refusing the call
+  ferrule hook: unreadable PreToolUse payload (...). Refusing the call
                        exit 2, which blocks the call
 Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
 failing guard refuses the call).";
@@ -104,22 +104,22 @@ Called by Claude Code's settings (a `PreToolUse` hook on Bash for the
 fe-reviewer agent), not by hand.
 Reads the hook payload as JSON on stdin: tool_name, tool_input.command, cwd.
 Output:
-  (nothing)            exit 0; the call is read-only, or only appends to
+  (nothing)            exit 0. The call is read-only, or only appends to
                        review.md or rewrites review.verdict.md
-  one JSON line        exit 0; permissionDecision \"deny\" with the reason
+  one JSON line        exit 0. PermissionDecision \"deny\" with the reason
 Refuses:
   any command off the read-only allowlist: ls cat head tail wc grep rg find
                        (no -exec/-delete/-fprint) sed -n (no w/e commands)
                        awk (no redirection, system, pipes) diff cmp file stat
                        tree pwd echo printf sort uniq cut tr nl basename
-                       dirname realpath jq date (no -s/--set) sha256sum;
-                       rtk bypass rg; gh api graphql (queries only) and
-                       gh <command> --help; git log|show|diff (no --output,
+                       dirname realpath jq date (no -s/--set) sha256sum.
+                       Rtk bypass rg. gh api graphql (queries only) and
+                       gh <command> --help. git log|show|diff (no --output,
                        --ext-diff)|status|blame|grep|rev-parse|ls-files|
                        ls-tree|cat-file|merge-base|describe|shortlog, branch
-                       and tag only to list; cargo test|check|clippy|tree|
+                       and tag only to list. cargo test|check|clippy|tree|
                        metadata, fmt --check (no --print-config,
-                       --config); ferrule's read-only commands (board
+                       --config). Ferrule's read-only commands (board
                        show|list|field|events|vocab|dump, run
                        status|diff|log|plan-diff, stage verify, file, spec,
                        issue view|search|request|body|milestones, pr
@@ -130,14 +130,14 @@ Refuses:
                        review.verdict.md, or, for a ferrule read command,
                        goes into the system temp directory
   the `[hook.readonly] allow` prefixes of ferrule.toml extend the allowlist
-                       (`make check`); `mutating` prefixes are refused even
-                       then; record what you needed to probe as a finding
+                       (`make check`). `mutating` prefixes are refused even
+                       then. Record what you needed to probe as a finding
                        instead
   every call but `ferrule setup install` while the binary and the project's pin
                        or lock disagree: `ferrule=refused reason=version ... hint=<fix>`
   deny when ferrule.toml cannot be read: ferrule hook reviewer: <error>
 Errors (stderr):
-  ferrule hook: unreadable PreToolUse payload (...); refusing the call
+  ferrule hook: unreadable PreToolUse payload (...). Refusing the call
                        exit 2, which blocks the call
 Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
 failing guard refuses the call).";
@@ -148,22 +148,22 @@ Called by Claude Code's settings (a `PreToolUse` hook on Bash for the
 fe-checker agent), not by hand.
 Reads the hook payload as JSON on stdin: tool_name, tool_input.command, cwd.
 Output:
-  (nothing)            exit 0; the call is read-only, or only rewrites
+  (nothing)            exit 0. The call is read-only, or only rewrites
                        check-comprehension.md or check-zoom-out.md
-  one JSON line        exit 0; permissionDecision \"deny\" with the reason
+  one JSON line        exit 0. PermissionDecision \"deny\" with the reason
 Refuses:
   any command off the read-only allowlist: ls cat head tail wc grep rg find
                        (no -exec/-delete/-fprint) sed -n (no w/e commands)
                        awk (no redirection, system, pipes) diff cmp file stat
                        tree pwd echo printf sort uniq cut tr nl basename
-                       dirname realpath jq date (no -s/--set) sha256sum;
-                       rtk bypass rg; gh api graphql (queries only) and
-                       gh <command> --help; git log|show|diff (no --output,
+                       dirname realpath jq date (no -s/--set) sha256sum.
+                       Rtk bypass rg. gh api graphql (queries only) and
+                       gh <command> --help. git log|show|diff (no --output,
                        --ext-diff)|status|blame|grep|rev-parse|ls-files|
                        ls-tree|cat-file|merge-base|describe|shortlog, branch
-                       and tag only to list; cargo test|check|clippy|tree|
+                       and tag only to list. cargo test|check|clippy|tree|
                        metadata, fmt --check (no --print-config,
-                       --config); ferrule's read-only commands (board
+                       --config). Ferrule's read-only commands (board
                        show|list|field|events|vocab|dump, run
                        status|diff|log|plan-diff, stage verify, file, spec,
                        issue view|search|request|body|milestones, pr
@@ -174,14 +174,14 @@ Refuses:
                        check-zoom-out.md, or, for a ferrule read command,
                        goes into the system temp directory
   the `[hook.readonly] allow` prefixes of ferrule.toml extend the allowlist
-                       (`make check`); `mutating` prefixes are refused even
-                       then; record what you needed to probe as a finding
+                       (`make check`). `mutating` prefixes are refused even
+                       then. Record what you needed to probe as a finding
                        instead
   every call but `ferrule setup install` while the binary and the project's pin
                        or lock disagree: `ferrule=refused reason=version ... hint=<fix>`
   deny when ferrule.toml cannot be read: ferrule hook checker: <error>
 Errors (stderr):
-  ferrule hook: unreadable PreToolUse payload (...); refusing the call
+  ferrule hook: unreadable PreToolUse payload (...). Refusing the call
                        exit 2, which blocks the call
 Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
 failing guard refuses the call).";
@@ -192,8 +192,8 @@ Called by Claude Code's settings (a `SessionStart` hook), not by hand. Reads
 no input.
 Output (stdout, added to the session's context):
   [ferrule] <version message>
-                       the binary and the project's pin or lock disagree;
-                       follow the message
+                       the binary and the project's pin or lock disagree.
+                       Follow the message
   [ferrule] unfinished cards — a run was interrupted:
   <card> <state>       one line per card in inprogress or inreview
   Ask to resume: reconcile every card against git before acting on it
@@ -201,7 +201,7 @@ Output (stdout, added to the session's context):
 Prints nothing when there is no board or no unfinished card.
 Exit codes: 0 ok, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show resume";
 
 #[derive(Debug, Subcommand)]
@@ -233,7 +233,7 @@ pub enum HookCommand {
     SessionStart,
     /// Run a git hook (`pre-commit`, `commit-msg`, `pre-push`).
     ///
-    /// `pre-commit` and `pre-push` refuse the main branch; `commit-msg`
+    /// `pre-commit` and `pre-push` refuse the main branch. `commit-msg`
     /// strips attribution trailers from the message file.
     #[command(after_long_help = GIT_AFTER_LONG_HELP)]
     Git {
@@ -254,7 +254,7 @@ struct Payload {
     cwd: Option<PathBuf>,
 }
 
-/// Exit 2 blocks the tool call with stderr as the reason; Claude Code lets
+/// Exit 2 blocks the tool call with stderr as the reason. Claude Code lets
 /// a call through on any other non-zero exit, so a `PreToolUse` guard that
 /// cannot read its payload, fails or panics refuses with 2 instead.
 pub fn run(command: &HookCommand, input: &mut impl Read, out: &mut impl Write) -> io::Result<u8> {
@@ -343,8 +343,8 @@ enum Verdict {
     Rewrite(Value),
 }
 
-/// The read-only guard of `hook` with the project's extra mutating commands;
-/// a config it cannot read refuses the call rather than guess.
+/// The read-only guard of `hook` with the project's extra mutating commands.
+/// A config it cannot read refuses the call rather than guess.
 fn read_only(cmd: &str, cwd: &Path, hook: &str, writes: readonly::Writes) -> Option<Verdict> {
     match Config::load(&project::main_checkout()) {
         Ok(config) => readonly::readonly(
@@ -370,7 +370,7 @@ fn limits(config: &Config) -> guard::ReadLimits {
     }
 }
 
-/// The command guard with the project's `[guard] allow`; a config it
+/// The command guard with the project's `[guard] allow`. A config it
 /// cannot read refuses the call rather than guess.
 fn shell(cmd: &str, cwd: &Path) -> Option<Verdict> {
     match Config::load(&project::main_checkout()) {

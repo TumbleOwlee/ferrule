@@ -8,6 +8,8 @@
 
 <!-- include: questions -->
 
+<!-- include: human-text -->
+
 ## Decision lines
 
 <!-- include: decisions -->

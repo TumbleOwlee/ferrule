@@ -1,6 +1,6 @@
 //! The gauntlet: the project's build, lint and test steps from
 //! `ferrule.toml`, run in a run's worktree. Everything they print goes to
-//! the run's `gauntlet.log`; the caller reads one status line. A pass is
+//! the run's `gauntlet.log`. The caller reads one status line. A pass is
 //! cached under the worktree's tree and the configured steps, so the same
 //! tree passes again without running anything. A worktree with changes
 //! beyond `HEAD` is dirty: its pass is never cached.
@@ -28,7 +28,7 @@ use crate::store::{Board, Reader, Writer};
 pub enum Outcome {
     /// Every step passed.
     Pass {
-        /// The line coverage; `?` when no step measures it.
+        /// The line coverage. `?` when no step measures it.
         cov: String,
         /// The commit the worktree is on.
         sha: String,
@@ -39,7 +39,7 @@ pub enum Outcome {
         /// The level selected no configured step.
         no_step: bool,
     },
-    /// A step failed; the ones after it did not run.
+    /// A step failed. The ones after it did not run.
     Fail {
         /// The step's name.
         step: String,
@@ -58,7 +58,7 @@ pub enum Outcome {
 
 impl Outcome {
     /// The `<verb>=refused` line when nothing could run: no worktree or no
-    /// steps; `None` for a pass or a failed step.
+    /// steps. `None` for a pass or a failed step.
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Option<Refusal> {
         match self {
@@ -194,7 +194,7 @@ pub(crate) enum StepResult {
     TimedOut,
 }
 
-/// Kills the step's whole process group; the child leads its own.
+/// Kills the step's whole process group. The child leads its own.
 #[cfg(unix)]
 pub(crate) fn kill_group(child: &std::process::Child) {
     let _ = Command::new("kill")
@@ -272,7 +272,7 @@ pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<St
 /// Which gauntlet run: its level, with what decides its base and checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
-    /// Before a push; with `stage`, that stage's checks.
+    /// Before a push. With `stage`, that stage's checks.
     Push {
         /// The stage whose checks also run.
         stage: Option<u32>,
@@ -298,7 +298,7 @@ struct Steps<'a> {
     pub stack: Option<&'a str>,
     /// The stage commits before any review (batched or skipped):
     /// at push with `stage_tests`, the review-level steps run too, `{crates}` as
-    /// the crates the stage's diff since `base` touches; none when it
+    /// the crates the stage's diff since `base` touches. None when it
     /// touches no crate or the stack is not Rust.
     pub unreviewed: bool,
     /// The `[test]` table the stage's new tests run with.
@@ -407,7 +407,7 @@ fn selected(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
 /// One stage-check call of one test command.
 #[derive(Debug, Clone)]
 pub(crate) struct TestCall {
-    /// `name` = `test:<name>` entries comma-joined; `cmd` = all names expanded.
+    /// `name` = `test:<name>` entries comma-joined. `cmd` = all names expanded.
     pub step: Step,
     /// Full names, prefix included, in call order.
     pub names: Vec<String>,
@@ -443,7 +443,7 @@ impl TestCall {
         }
     }
 
-    /// Runs the call once, never split; a start the system refuses (length
+    /// Runs the call once, never split. A start the system refuses (length
     /// included) is `Failed` from `run_step`, so every test is named. A
     /// timeout names every test of the call.
     pub(crate) fn run(&self, wt: &Path, log: &Path) -> std::io::Result<Option<CallFailed>> {
@@ -482,9 +482,9 @@ impl TestCall {
 }
 
 /// The calls that run the tests the stage's diff since `base` adds or
-/// rewrites: commands in `ferrule.toml` order, names sorted within a command;
-/// a command that batches takes all its tests in one call, any other one call
-/// per test; commands without test detection add none. A call's step has
+/// rewrites: commands in `ferrule.toml` order, names sorted within a command.
+/// A command that batches takes all its tests in one call, any other one call
+/// per test. Commands without test detection add none. A call's step has
 /// `coverage: None`, `at: []` and its command's timeout.
 fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
     let (true, Some(base)) = (steps.stage_tests, steps.base) else {
@@ -583,7 +583,7 @@ fn base(
 }
 
 /// Whether `stage` commits before any review: its effective tier is batched
-/// or skipped. The tier is read now; a later
+/// or skipped. The tier is read now. A later
 /// promotion does not rerun the checks.
 ///
 /// # Errors
@@ -629,7 +629,7 @@ fn derive(
 }
 
 /// Runs the gauntlet of `scope` in run `slug`'s worktree, its log at the run
-/// directory's `gauntlet.log`; at the full level on a clean worktree the
+/// directory's `gauntlet.log`. At the full level on a clean worktree the
 /// result is logged on the run card.
 ///
 /// # Errors

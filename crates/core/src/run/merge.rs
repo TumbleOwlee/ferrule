@@ -35,7 +35,7 @@ pub enum Merged {
         /// The head, short sha.
         head: String,
     },
-    /// Git stopped on a conflict; the merge stays in progress.
+    /// Git stopped on a conflict. The merge stays in progress.
     Conflict {
         /// The number of conflicted paths.
         paths: usize,
@@ -132,7 +132,7 @@ fn conflicted_paths(wt: &Path) -> usize {
 }
 
 /// Merges `base` (default `origin/<main branch>`, fetched first) into run
-/// `slug`'s branch and logs `merge=` on the run card; a resolved merge in
+/// `slug`'s branch and logs `merge=` on the run card. A resolved merge in
 /// progress is concluded first, and a merge made by hand is recorded.
 ///
 /// # Errors

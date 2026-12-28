@@ -155,7 +155,7 @@ impl std::fmt::Display for Pushed {
 
 impl Run<'_> {
     /// After a rebase: `None` when origin's branch head is an ancestor of
-    /// HEAD (no force needed); otherwise the head ferrule last pushed (full
+    /// HEAD (no force needed). Otherwise the head ferrule last pushed (full
     /// sha, empty when none), once origin's branch is still at it or the
     /// check cannot complete.
     fn lease(&self, wt: &Path, branch: &str) -> Result<Result<Option<String>, PushRefused>, Error> {

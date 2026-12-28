@@ -30,7 +30,7 @@ fn log(
     Ok(Ok(()))
 }
 
-/// Logs `live-check=open`; the named repository.
+/// Logs `live-check=open`. The named repository.
 ///
 /// # Errors
 /// The board failed or rejected the line.
@@ -66,7 +66,7 @@ pub fn end(db: &mut Board, slug: &str, now: &str) -> Result<Result<(), LiveRefus
     log(db, slug, false, now)
 }
 
-/// `live-repo` of every run whose last `live-check=` is `open`; none when
+/// `live-repo` of every run whose last `live-check=` is `open`. None when
 /// the board cannot be read.
 #[must_use]
 pub fn open_repos(r: &Reader<'_>) -> Vec<String> {

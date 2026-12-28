@@ -1,6 +1,6 @@
 //! Markdown headings and sections, read line by line the way the workflow's
 //! files are written: a heading is `#`s plus a space or tab at the start of a
-//! line, and a fence of three or more backticks or tildes hides everything inside it;
+//! line, and a fence of three or more backticks or tildes hides everything inside it.
 //! `\n`, `\r\n` and `\r` all end a line.
 
 /// How a requested heading is compared with the file's headings.
@@ -10,9 +10,9 @@
 /// level: `## Status` finds only level-2 ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Match {
-    /// The heading text equals the request; every equal heading matches.
+    /// The heading text equals the request. Every equal heading matches.
     Exact,
-    /// The heading text starts with the request; only the first one matches,
+    /// The heading text starts with the request. Only the first one matches,
     /// so `Stage s2:` finds `Stage s2: <title>` and never `Stage s20:`.
     Prefix,
 }
@@ -109,7 +109,7 @@ fn fence_close(line: &str, ch: u8, len: usize) -> bool {
 
 /// Every line of `text` with its number and fence state. A fence opens on a
 /// line of three or more backticks or tildes and closes on one of the same
-/// character, at least as long; an unclosed fence runs to the end.
+/// character, at least as long. An unclosed fence runs to the end.
 pub fn classified(text: &str) -> impl Iterator<Item = Line<'_>> {
     let mut open: Option<(u8, usize)> = None;
     lines(text).enumerate().map(move |(i, text)| {

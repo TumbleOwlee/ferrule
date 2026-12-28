@@ -52,7 +52,7 @@
 
 ## Read limits
 
-**SG-R-018** — Each guard lets `cat` run on input of at most 200 lines and 1,500 words; SG-R-011 and SG-R-012 carry the limit to `rtk read`.
+**SG-R-018** — Each guard lets `cat` run on input of at most 200 lines and 1,500 words. SG-R-011 and SG-R-012 carry the limit to `rtk read`.
 
 **SG-R-019** — The limits of SG-R-018 are configurable in the `[guard]` table of ferrule's project configuration.
 

@@ -291,7 +291,7 @@ fn spec_entries(root: &Path, main: &str, branch: &str) -> Vec<String> {
     out
 }
 
-/// The run's slug from its branch `<prefix>/<slug>`; one that is no
+/// The run's slug from its branch `<prefix>/<slug>`. One that is no
 /// [`board::valid_slug`] is refused.
 fn slug_of(branch: &str) -> Result<String, Refused> {
     let slug = branch.split_once('/').map_or(branch, |(_, s)| s);

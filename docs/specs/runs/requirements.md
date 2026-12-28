@@ -70,7 +70,7 @@
 
 **RU-R-014** — The milestone description holds the epic's brief and skeleton architecture.
 
-**RU-R-015** — The milestone description lists no slices; the issues in the milestone are its slices.
+**RU-R-015** — The milestone description lists no slices. The issues in the milestone are its slices.
 
 **RU-R-016** — Every slice issue is filed in its epic's milestone.
 

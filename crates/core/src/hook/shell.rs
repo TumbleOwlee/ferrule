@@ -42,7 +42,7 @@ pub struct Redirect {
 pub struct Command {
     /// The program and its arguments, unquoted.
     pub words: Vec<String>,
-    /// Where each word sits in the source, in chars; empty for a command
+    /// Where each word sits in the source, in chars. Empty for a command
     /// inside backticks, whose source is the unescaped substitution.
     pub spans: Vec<Range<usize>>,
     /// Its redirections in source order.
@@ -110,7 +110,7 @@ struct Lexer {
     /// Heredocs whose bodies start after the next newline: id, delimiter,
     /// whether leading tabs are stripped (`<<-`).
     pending: Vec<(usize, String, bool)>,
-    /// Seen in the command being lexed; set on it when it ends.
+    /// Seen in the command being lexed. Set on it when it ends.
     opaque: Option<Opaque>,
 }
 
@@ -346,7 +346,7 @@ impl Lexer {
         }
     }
 
-    /// One word, quotes removed; commands substituted inside it go to
+    /// One word, quotes removed. Commands substituted inside it go to
     /// `inner`.
     fn word(&mut self, inner: &mut Vec<Command>) -> String {
         let mut out = String::new();
@@ -637,7 +637,7 @@ const WRAPPERS: &[Wrapper] = &[
 ];
 
 impl Wrapper {
-    /// How many of `rest` are the wrapper's options and operands; `None`
+    /// How many of `rest` are the wrapper's options and operands. `None`
     /// when an option stops it from wrapping.
     fn skip(&self, rest: &[String]) -> Option<usize> {
         let mut i = 0;
@@ -669,7 +669,7 @@ pub fn base(word: &str) -> &str {
 }
 
 /// Where the program sits in `words`, past `NAME=value` assignments, shell
-/// keywords and wrappers with their options; and whether `xargs` runs it.
+/// keywords and wrappers with their options, and whether `xargs` runs it.
 fn locate(words: &[String]) -> (usize, bool) {
     let mut i = 0;
     let mut xargs = false;
@@ -752,7 +752,7 @@ const RTK_LISTED: &[&str] = &[
     "git", "cargo", "grep", "rg", "find", "ls", "tree", "wc", "diff",
 ];
 
-/// A global flag `rtk` declares; none takes a value.
+/// A global flag `rtk` declares. None takes a value.
 fn rtk_global_flag(word: &str) -> bool {
     matches!(
         word,
@@ -915,7 +915,7 @@ pub struct Git<'a> {
     pub args: &'a [String],
 }
 
-/// Reads `args`, the words after `git`; `None` without a subcommand.
+/// Reads `args`, the words after `git`. `None` without a subcommand.
 #[must_use]
 pub fn git(args: &[String]) -> Option<Git<'_>> {
     let mut dir = None;

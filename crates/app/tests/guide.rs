@@ -2064,3 +2064,38 @@ fn it_guide_shows_the_default_worktree() {
     let (gate4, has) = handed_worktree(root, &path);
     assert!(has, "no field: {gate4}");
 }
+
+/// GA-R-209, GA-R-211, GA-R-212 — agents that write for people get the writing rules, the implementer keeps the docs current, and the reviewer checks the text.
+#[test]
+fn it_guides_state_the_rules_for_text_people_read() {
+    const RULE: &str = "Never join statements with `;` or a dash aside";
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let whole = |topic: &str| ok(root, &["guide", topic, "--slug", "demo"]);
+    for topic in [
+        "author",
+        "author-late",
+        "architect",
+        "architect-epic",
+        "planner",
+        "planner-replan",
+        "implementer",
+        "reviewer",
+        "reviewer-plan",
+    ] {
+        let text = whole(topic);
+        assert_eq!(text.matches("## Text for people\n").count(), 1, "{topic}");
+        assert!(text.contains(RULE), "{topic}: {text}");
+    }
+    let implementer = whole("implementer");
+    assert!(
+        implementer.contains("updates that doc in the same commit"),
+        "{implementer}"
+    );
+    let reviewer = whole("reviewer");
+    assert!(
+        reviewer.contains("follows `## Text for people`; a violation is a minor"),
+        "{reviewer}"
+    );
+}

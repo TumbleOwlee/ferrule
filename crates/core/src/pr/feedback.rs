@@ -3,7 +3,7 @@
 //! orchestrator holds only the one status line either side prints.
 //!
 //! The file, of which agents fill only the `reply:` block (bullets are
-//! two-space-indented `- ` lines directly under it; quoted lines are
+//! two-space-indented `- ` lines directly under it, quoted lines are
 //! reviewer text and never read as directives). Answering writes a
 //! `posted:` line right under a reply once it is posted (`replied`) and,
 //! for a fixed one, once its thread is resolved (`resolved`), so a rerun
@@ -91,7 +91,7 @@ pub struct Reply {
     pub kind: Kind,
     /// The reply's points, without their `- `.
     pub bullets: Vec<String>,
-    /// The `posted:` line under the reply; `None` while nothing is posted.
+    /// The `posted:` line under the reply. `None` while nothing is posted.
     pub posted: Option<Posted>,
 }
 
@@ -296,7 +296,7 @@ pub struct Answered {
 /// Why a threads file was not answered in full.
 #[derive(Debug)]
 pub enum AnswerError {
-    /// Replies that cannot be posted, one line each; nothing was posted.
+    /// Replies that cannot be posted, one line each. Nothing was posted.
     Problems(Vec<String>),
     /// A `fixed` reply is still to post and no stage and sha were given.
     NeedsStage,
@@ -325,7 +325,7 @@ impl From<crate::remote::Error> for Stopped {
 /// failure posts nothing twice. `stage` and `sha` sign the fixed replies.
 ///
 /// # Errors
-/// [`AnswerError`]; an unreadable file is an I/O error.
+/// [`AnswerError`]. An unreadable file is an I/O error.
 pub fn answer(
     host: &dyn crate::remote::CodeHost,
     pr: &crate::remote::ItemRef,

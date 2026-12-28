@@ -2,7 +2,7 @@
 
 ## Unpushed work
 
-**RU-E-001** — A run without a PR still gets the uncommitted-changes and unpushed-commits refusals; the CI exemption does not cover unpushed work.
+**RU-E-001** — A run without a PR still gets the uncommitted-changes and unpushed-commits refusals. The CI exemption does not cover unpushed work.
 
 ## Issue waiver
 
@@ -14,7 +14,7 @@
 
 ## Request runs
 
-**RU-E-003** — A run started with `ferrule run init --request` is a `/fe-request` run even when its `--issue` is a slice of an epic; it is not a slice run.
+**RU-E-003** — A run started with `ferrule run init --request` is a `/fe-request` run even when its `--issue` is a slice of an epic. It is not a slice run.
 
 ## Issue reference
 
@@ -32,13 +32,13 @@
 
 **RU-E-004** — An issue in a milestone not made by ferrule, such as a release milestone, runs as a slice with that milestone's description as its only epic context.
 
-**RU-E-005** — Two concurrent slice runs can overwrite each other's milestone description update; ferrule re-reads the description just before writing and the remaining window is accepted.
+**RU-E-005** — Two concurrent slice runs can overwrite each other's milestone description update. ferrule re-reads the description just before writing and the remaining window is accepted.
 
 **RU-E-006** — Filing an epic whose title matches a closed milestone is refused and names that milestone.
 
 **RU-E-007** — On a tracker with milestones, an issue carrying only the old `Part of epic` line and no milestone runs as a plain run.
 
-**RU-E-008** — Ferrule never closes a milestone; the user closes it.
+**RU-E-008** — Ferrule never closes a milestone. The user closes it.
 
 **RU-E-010** — A milestone description write GitHub rejects stops the filing, names GitHub's message and the text's length, and cuts nothing.
 

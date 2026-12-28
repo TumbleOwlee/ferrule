@@ -51,7 +51,7 @@ pub struct ReadonlyPolicy<'a> {
     pub writes: Writes,
 }
 
-/// Programs that read and never write, whatever their arguments; shell
+/// Programs that read and never write, whatever their arguments. Shell
 /// control words, whose commands the lexer lists on their own, included.
 const PLAIN: &[&str] = &[
     "ls",
@@ -184,7 +184,7 @@ fn git_reads(args: &[String]) -> bool {
     }
 }
 
-/// A cargo call that builds or inspects: no `--fix`, no `--config`; `fmt`
+/// A cargo call that builds or inspects: no `--fix`, no `--config`. `fmt`
 /// only with `--check`, never with `--print-config`.
 fn cargo_reads(args: &[String]) -> bool {
     let read = match args.first().map(String::as_str) {
@@ -293,7 +293,7 @@ fn sanctioned(w: Writes) -> String {
 
 /// The read-only guard: only the allowlisted read-only programs, and no
 /// write except those `policy.writes` names. `mutating` adds word prefixes to refuse
-/// (`cargo add`); `allow` adds word prefixes to let through (`make check`).
+/// (`cargo add`). `allow` adds word prefixes to let through (`make check`).
 #[must_use]
 pub fn readonly(command: &str, cwd: &Path, policy: ReadonlyPolicy) -> Option<String> {
     let ReadonlyPolicy {

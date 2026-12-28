@@ -73,7 +73,7 @@ Shared:
 |---|---|
 | `body`, `stage_list` | Assemble issue and PR bodies |
 | `remote` | Issue trackers and code hosts |
-| `git` | Runs git for the read-mostly questions of the other modules |
+| `git` | Runs git for the other modules |
 | `markdown`, `term` | Read markdown and style it for a terminal |
 | `refusal` | The one shape of a refused command |
 

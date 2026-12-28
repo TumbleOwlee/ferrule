@@ -6,6 +6,8 @@
 
 <!-- include: author-start -->
 
+<!-- include: human-text -->
+
 ## Grilling — gate 1
 
 Gate 1 is best effort: a shared understanding of what the feature does, not a finished spec. The architect and the planner refine every entry with the code in view, the implementer refines it again while building; detail anticipated now is detail rewritten later.

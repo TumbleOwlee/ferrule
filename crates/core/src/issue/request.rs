@@ -84,7 +84,7 @@ pub(crate) fn ferrule_wrote(body: &str) -> bool {
 }
 
 /// Where the request block's closing tag stands in `lines`, those below its
-/// first one; their count when the block runs to the end. The block ends at
+/// first one. Their count when the block runs to the end. The block ends at
 /// the last closing tag that closes no block inside it. When the tags do not
 /// pair up, it ends at the last closing tag, or with the text.
 pub(crate) fn block_end(lines: &[&str]) -> usize {
@@ -126,7 +126,7 @@ fn trimmed(body: &str) -> Vec<&str> {
 
 const MARK: &str = "**Part of epic** ";
 
-/// The epic a "Part of epic" line names; `None` for any other line. A number
+/// The epic a "Part of epic" line names. `None` for any other line. A number
 /// needs the bold marks. A Jira key is read without them too, since Jira
 /// returns bold text without its marks.
 fn epic_line(line: &str) -> Option<ItemRef> {
@@ -146,7 +146,7 @@ fn epic_line(line: &str) -> Option<ItemRef> {
     }
 }
 
-/// `**Part of epic** #70` or `**Part of epic** KEY-1`; `#?` without an epic.
+/// `**Part of epic** #70` or `**Part of epic** KEY-1`. `#?` without an epic.
 #[must_use]
 pub fn epic_mark(epic: Option<&ItemRef>) -> String {
     format!(
@@ -161,7 +161,7 @@ pub fn epic_of(body: &str) -> Option<ItemRef> {
     trimmed(body).into_iter().find_map(epic_line)
 }
 
-/// The lines of `part`; none when the body holds no such part.
+/// The lines of `part`. None when the body holds no such part.
 #[must_use]
 pub fn part(body: &str, part: Part) -> Vec<String> {
     let lines = trimmed(body);

@@ -198,7 +198,7 @@ impl FakeTracker {
         self.0.borrow().calls.clone()
     }
 
-    /// Records the call; `Err` when the tracker is read-only.
+    /// Records the call. `Err` when the tracker is read-only.
     fn write(&self, op: &'static str, line: String) -> Result<(), Error> {
         let mut s = self.0.borrow_mut();
         s.calls.push(line);

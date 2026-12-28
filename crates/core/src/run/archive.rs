@@ -214,7 +214,7 @@ fn stops(events: &[Event], kind: &str) -> usize {
     )
 }
 
-/// The run's last `ci=` value; `waived` when a `ci-waived` line follows the
+/// The run's last `ci=` value. `waived` when a `ci-waived` line follows the
 /// last `ci=` line, `-` when a `ci-waived` line exists and no `ci=` line at all.
 fn ci(events: &[Event]) -> Result<String, CiRefusal> {
     let mut last = None;
@@ -243,7 +243,7 @@ fn ci(events: &[Event]) -> Result<String, CiRefusal> {
 pub enum CiCheck {
     /// The run's CI must be known green.
     Required,
-    /// The run needs no CI result; its line records `ci=-`.
+    /// The run needs no CI result. Its line records `ci=-`.
     Exempt,
 }
 
@@ -253,7 +253,7 @@ pub fn metrics(w: &Writer<'_>, slug: &str, now: &str) -> Result<String, Error> {
     record(w, slug, now, CiCheck::Required)
 }
 
-/// The run's metrics line as [`metrics`] records it; with `check` exempt the
+/// The run's metrics line as [`metrics`] records it. With `check` exempt the
 /// CI value is `-` and no CI result is needed.
 pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<String, Error> {
     if w.state(slug)?.is_none() {
@@ -357,7 +357,7 @@ fn reviews(parent: &[Event]) -> String {
 
 /// `brief:<m>,arch:<m>,plan:<m>,stages:<m>,branch:<m>,pr:<m>`: whole minutes
 /// each phase took, from the end of the previous present phase (the run's
-/// `start` for the first) to its own end, never below 0; `-` for a phase
+/// `start` for the first) to its own end, never below 0. `-` for a phase
 /// with no end.
 fn phase_times(parent: &[Event], stage_events: &[Event], start: &str) -> String {
     let minutes = |e: &Event| board::stamp_minutes(&e.at);
@@ -511,7 +511,7 @@ pub(crate) fn issue_ref(r: &Reader<'_>, slug: &str) -> rusqlite::Result<Option<I
     Ok(None)
 }
 
-/// What the board alone says of the run's CI result; `None` when the state
+/// What the board alone says of the run's CI result. `None` when the state
 /// of its issue decides.
 fn settled(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Option<CiCheck>, Error> {
     if matches!(
@@ -655,7 +655,7 @@ fn finish(db: &mut Board, layout: &Layout, slug: &str, todo: &Pending) -> Result
 }
 
 /// Cleans up a finished run: refuses while the worktree holds work its PR
-/// would not carry, or the run's CI is not green; a request run, an epic and
+/// would not carry, or the run's CI is not green. A request run, an epic and
 /// a run without a PR whose issue is not open need no CI result, and a run
 /// without a PR refuses while its issue is open or cannot be read, unless
 /// an `issue-waived` line is logged. Else, in one transaction,
@@ -706,7 +706,7 @@ pub fn cleanup(
     })
 }
 
-/// Finishes the latest archive's pending steps; its id when one was pending.
+/// Finishes the latest archive's pending steps. Its id when one was pending.
 pub(crate) fn resume(db: &mut Board, layout: &Layout, slug: &str) -> Result<Option<i64>, Error> {
     let Some(todo) = db.read(|r| pending(r, slug))? else {
         return Ok(None);
@@ -829,7 +829,7 @@ pub(crate) struct Seal {
 }
 
 /// One transaction: [design-check lines], [abandoned line], metrics, archive row with pending
-/// marks, cards deleted; then `finish`. `None` when nothing was archived.
+/// marks, cards deleted. Then `finish`. `None` when nothing was archived.
 pub(crate) fn seal(
     db: &mut Board,
     layout: &Layout,

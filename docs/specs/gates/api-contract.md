@@ -3,20 +3,20 @@
 ## ferrule gate approve flags
 
 - `gate2 --live-repo <owner/name>` names the live-check repository (GA-R-062)
-- `gate2 --tiers s<n>=<own|batched|skipped>,…` sets the tier of each stage named; lists only the overrides (GA-R-070)
-- `approve=refused reason=tier stage=s<n> risk=<host-writes|persisted-state|public-surface> hint=<fix>` — a skipped tier on a stage with a risk; nothing is written (GA-R-071)
-- `approve=refused reason=tier stage=s<n> risk=<word> hint=<fix>` — a plan Risk word that names no risk; nothing is written (GA-E-014)
+- `gate2 --tiers s<n>=<own|batched|skipped>,…` sets the tier of each stage named. Lists only the overrides (GA-R-070)
+- `approve=refused reason=tier stage=s<n> risk=<host-writes|persisted-state|public-surface> hint=<fix>` — a skipped tier on a stage with a risk. Nothing is written (GA-R-071)
+- `approve=refused reason=tier stage=s<n> risk=<word> hint=<fix>` — a plan Risk word that names no risk. Nothing is written (GA-E-014)
 - `arch --plan-stop` asks for gate 2's own stop (GA-R-129)
 - no `--lane` flag (GA-R-119)
-- no `gate3` gate; `ferrule prompt render` has no `gate3` kind (GA-R-143, GA-R-144)
-- no `delta` gate; `gate approve <slug> delta` is a usage error (exit 2) (GA-R-132, GA-E-023)
+- no `gate3` gate. `ferrule prompt render` has no `gate3` kind (GA-R-143, GA-R-144)
+- no `delta` gate. `gate approve <slug> delta` is a usage error (exit 2) (GA-R-132, GA-E-023)
 
 ## ferrule gate change
 
-- `ferrule gate change <slug> <arch|epic> -- <answer>` records a `change` answer; the answer words are joined with spaces (GA-R-168)
-- `change=done gate=<gate> comprehension=<findings>/<changed>|logged|- zoom-out=<findings>/<changed>|logged|-`; `logged` marks a result whose event an earlier `change` answer logged, `-` a check without a result; neither logs an event (GA-R-168, GA-R-167, GA-E-039)
+- `ferrule gate change <slug> <arch|epic> -- <answer>` records a `change` answer. The answer words are joined with spaces (GA-R-168)
+- `change=done gate=<gate> comprehension=<findings>/<changed>|logged|- zoom-out=<findings>/<changed>|logged|-`. `logged` marks a result whose event an earlier `change` answer logged, `-` a check without a result. Neither logs an event (GA-R-168, GA-R-167, GA-E-039)
 - `do: relay to the architect: <answer> · check results: <path>, <path>` (`· check results: none` without a result file), paths relative to the project root (GA-R-173)
-- `change=refused reason=card|order|state|answered … hint=<fix>`, exit 1; nothing is logged (GA-R-168, GA-E-037)
+- `change=refused reason=card|order|state|answered … hint=<fix>`, exit 1. Nothing is logged (GA-R-168, GA-E-037)
 - an unknown gate or a missing answer is a usage error (exit 2) (GA-R-168)
 
 ## ferrule gate ready
@@ -25,7 +25,7 @@
 - `ferrule gate ready <slug> <arch|epic> [--fixed <IDs>] [--needs-user <IDs>]`, IDs comma-separated, read only while a pass-back awaits (GA-R-178, GA-R-183)
 - `ready=done gate=<gate> removed=<0|1|2> run=<k>` (GA-R-174, GA-R-180)
 - an item of either list that is neither `-` nor `C<n>`/`Z<n>` (either case, no leading zero) is a usage error (exit 2) (GA-R-178, GA-R-183)
-- `ready=refused reason=card|order|state|answered … hint=<fix>`, exit 1; nothing is removed (GA-R-175)
+- `ready=refused reason=card|order|state|answered … hint=<fix>`, exit 1. Nothing is removed (GA-R-175)
 - an unknown gate is a usage error (exit 2) (GA-R-174)
 
 ## ferrule stage tier
@@ -34,7 +34,7 @@
 
 ## ferrule stage stop
 
-- `ferrule stage stop` prints `auto` or `stop=<1|2|3|5> reason=<needs-user|verification|pr-threads|plan-marked>`; `[thresholds] stage_stop_lines`, `stage_stop_files` and `stage_stop_checkpoint` are removed (GA-R-112, GA-R-113)
+- `ferrule stage stop` prints `auto` or `stop=<1|2|3|5> reason=<needs-user|verification|pr-threads|plan-marked>`. `[thresholds] stage_stop_lines`, `stage_stop_files` and `stage_stop_checkpoint` are removed (GA-R-112, GA-R-113)
 
 ## ferrule stage replan
 
@@ -43,9 +43,9 @@
 
 ## ferrule ci gauntlet
 
-- `--level <push|review|full>`, default full; `--stage s<n>` also runs the tests the stage's diff adds or rewrites, each with the test command its prefix picks and the timeout of `ferrule.toml [test]` (git-writes contract), all of one command's tests in one call when its `run` holds a repeat group or join, else one call per test, and for a stage that commits before its review the review-level steps, `{crates}` as the stage's crates; a failing stage-check call prints `gauntlet=fail step=test:<name>[,test:<name>…]`, naming the tests it failed (GA-R-082, GA-R-083, GA-R-084, GA-R-115, GA-R-176, GA-R-185–GA-R-189, GA-E-019, GA-E-040, GA-E-046–GA-E-048)
-- `[[gauntlet.step]] at = [<level>, …]` names the levels a step runs at besides full; `{crates}` in `cmd` expands per level (GA-R-091, GA-R-115, GA-E-009, GA-E-011)
-- `gauntlet=pass cov=<pct> sha=<sha> [steps=none] [cached] [dirty]`; `steps=none` — the push or review level selected no configured step, never at full (GA-R-190, GA-E-009)
+- `--level <push|review|full>`, default full. `--stage s<n>` also runs the tests the stage's diff adds or rewrites, each with the test command its prefix picks and the timeout of `ferrule.toml [test]` (git-writes contract), all of one command's tests in one call when its `run` holds a repeat group or join, else one call per test, and for a stage that commits before its review the review-level steps, `{crates}` as the stage's crates. A failing stage-check call prints `gauntlet=fail step=test:<name>[,test:<name>…]`, naming the tests it failed (GA-R-082, GA-R-083, GA-R-084, GA-R-115, GA-R-176, GA-R-185–GA-R-189, GA-E-019, GA-E-040, GA-E-046–GA-E-048)
+- `[[gauntlet.step]] at = [<level>, …]` names the levels a step runs at besides full. `{crates}` in `cmd` expands per level (GA-R-091, GA-R-115, GA-E-009, GA-E-011)
+- `gauntlet=pass cov=<pct> sha=<sha> [steps=none] [cached] [dirty]`. `steps=none` — the push or review level selected no configured step, never at full (GA-R-190, GA-E-009)
 
 ## ferrule prompt show
 
@@ -60,18 +60,29 @@
 
 ## ferrule prompt render
 
-- no `--recommend` flag; the gate 1 stop offers no lane (GA-R-130)
+- no `--recommend` flag. The gate 1 stop offers no lane (GA-R-130)
 - `Minors fixed after the review, not re-reviewed: <n>` on the gate 2 and re-plan stops, ` · minors fixed <n>` in the gate 2 and re-plan notice headers (GA-R-142, GA-R-137)
-- no `delta` kind; `prompt render <slug> delta` is a usage error (exit 2) (GA-R-133, GA-E-025)
-- the arch and epic stops carry a `Design checks:` block: per check `- <comprehension|zoom-out>: <n> finding|findings · <path>`, `- <check>: none found · <path>` or `- <check>: did not run`; each per-check line, `did not run` included, ends ` · runs <k>, fixed <n>`, then ` · cap reached` when the third run ended the loop with a finding; then `- C<n> <finding>` and `- Z<n> <finding>` lines; the marked findings as `- C<n> (needs user) <finding>` after the last run's (GA-R-152, GA-R-153, GA-R-157, GA-R-159, GA-R-182, GA-R-179)
+- no `delta` kind. `prompt render <slug> delta` is a usage error (exit 2) (GA-R-133, GA-E-025)
+- the arch and epic stops carry a `Design checks:` block (GA-R-152, GA-R-153, GA-R-157, GA-R-159, GA-R-182, GA-R-179):
+  - One line per check: `- <comprehension|zoom-out>: <n> finding|findings · <path>`, `- <check>: none found · <path>` or `- <check>: did not run`.
+  - Each per-check line, `did not run` included, ends ` · runs <k>, fixed <n>`.
+  - ` · cap reached` follows when the third run ended the loop with a finding.
+  - Then come `- C<n> <finding>` and `- Z<n> <finding>` lines, with the marked findings as `- C<n> (needs user) <finding>` after the last run's.
 
 ## Run files
 
-- a `decisions.md` line supersedes an earlier one when it has the same `[spec <ID>]` tag or its why starts `supersedes "<earlier choice>"`; a superseded line is left out of `Confirm:` (GA-R-111)
+- a `decisions.md` line supersedes an earlier one when it has the same `[spec <ID>]` tag or its why starts `supersedes "<earlier choice>"`. A superseded line is left out of `Confirm:` (GA-R-111)
 - `check-comprehension.md` and `check-zoom-out.md` in the run directory, each with a `Checked: spec-diff.md rev <n>, architecture.md rev <m>` line (`rev -` without `spec-diff.md`) and a `Findings:` list (GA-R-156, GA-E-029)
-- `check-comprehension.md` and `check-zoom-out.md` are removed once `ferrule gate approve` answers the stop or `ferrule gate ready` runs; `ferrule gate change` keeps them; a confirmed abandon archives them (GA-R-170, GA-R-171, GA-R-174)
-- a result file whose event `ferrule gate change` has logged ends with a `Logged: change` line and logs no event again; a checker's rewrite drops it (GA-E-039)
-- `check-loop.md`: `Run: <k>`, `Passed back: <k|->`, `Results: comprehension <n|->, zoom-out <n|->`, `Passed:` list of `- C<n> <finding>` / `- Z<n> <finding>` (the passed-back findings; read by `ferrule gate ready` and an abandon, since the architect's revision makes the result files stale), `Fixed: comprehension <n>, zoom-out <n>`, `Needs user:` list of `- <C|Z> <finding>`; written by `ferrule gate ready` and `ferrule gate next … checks`, removed by `ferrule gate approve`, reset by a `ready` without a pending pass-back, archived on abandon (GA-R-179, GA-R-180, GA-R-182, GA-R-183, GA-E-042)
+- `check-comprehension.md` and `check-zoom-out.md` are removed once `ferrule gate approve` answers the stop or `ferrule gate ready` runs. `ferrule gate change` keeps them. A confirmed abandon archives them (GA-R-170, GA-R-171, GA-R-174)
+- a result file whose event `ferrule gate change` has logged ends with a `Logged: change` line and logs no event again. A checker's rewrite drops it (GA-E-039)
+- `check-loop.md` holds the state of the check loop (GA-R-179, GA-R-180, GA-R-182, GA-R-183, GA-E-042):
+  - `Run: <k>`
+  - `Passed back: <k|->`
+  - `Results: comprehension <n|->, zoom-out <n|->`
+  - `Passed:`, a list of the passed-back findings as `- C<n> <finding>` / `- Z<n> <finding>`. `ferrule gate ready` and an abandon read it, because the architect's revision makes the result files stale.
+  - `Fixed: comprehension <n>, zoom-out <n>`
+  - `Needs user:`, a list of `- <C|Z> <finding>`
+  - `ferrule gate ready` and `ferrule gate next … checks` write it. `ferrule gate approve` removes it. A `ready` without a pending pass-back resets it. An abandon archives it.
 
 ## Reviewer status line
 
@@ -88,7 +99,7 @@
 - position `gate1` takes the spec author's status line and prints `next=stop` (gate 1 stop), `next=arch` (architecture, no stop) or `next=plan` (architecture skipped, no stop) (GA-R-116, GA-R-117, GA-R-118)
 - gate 2's stop for a brief of more than 3 entries carries `reason=size` (GA-R-117)
 - gate 2's stop carries `reason=plan-stop` when the combined stop asked for it (GA-R-129)
-- position `checks` takes the checkers' hand-off lines (`status=none` when neither returned one) and prints `next=pass-back run=<k>` with `do: relay to the architect: … · check results: <paths>`, or `next=stop` with `run: ferrule prompt render <slug> <arch|epic>`; both followed by `guide: ferrule guide show <architecture|epic> --slug <slug>`, `epic` on a run of kind `epic` (GA-R-177, GA-R-181)
+- position `checks` takes the checkers' hand-off lines (`status=none` when neither returned one) and prints `next=pass-back run=<k>` with `do: relay to the architect: … · check results: <paths>`, or `next=stop` with `run: ferrule prompt render <slug> <arch|epic>`. Both followed by `guide: ferrule guide show <architecture|epic> --slug <slug>`, `epic` on a run of kind `epic` (GA-R-177, GA-R-181)
 
 ## Card events
 
@@ -97,9 +108,9 @@
 - `review=clean scope=<stage|batch> [minors=<n>]`, `review=clean [minors=<n>]` and `review=<n>-resolved [minors=<n>]` on the run card, logged by `ferrule gate next` (GA-R-101, GA-R-103)
 - `plan-review=clean round=<k> [minors=<n>]` and `plan-review=findings count=0 round=<k> [minors=<n>]` on the run card, logged by `ferrule gate next` (GA-R-140, GA-R-135)
 - `review=<n>-open scope=<stage|batch> round=<k>` on the run card, logged by `ferrule gate next` (RU-R-074)
-- `spawn agent=architect|planner` on the run card, logged by `ferrule gate next <slug> gate1` when gate 1 passes without a stop; the brief phase ends there (RU-R-075)
+- `spawn agent=architect|planner` on the run card, logged by `ferrule gate next <slug> gate1` when gate 1 passes without a stop. The brief phase ends there (RU-R-075)
 - `design-check scope=<comprehension|zoom-out> findings=<n> changed=<n>` on the run card, logged by `ferrule gate approve <slug> arch|epic`, `ferrule gate change` and `ferrule run abandon <slug> --confirm` (GA-R-165, GA-R-168, GA-R-169)
-- `design-check scope=<comprehension|zoom-out> findings=<n> fixed=<n> round=<k>` on the run card, logged by `ferrule gate ready`; `round=` marks a round event (GA-R-183)
+- `design-check scope=<comprehension|zoom-out> findings=<n> fixed=<n> round=<k>` on the run card, logged by `ferrule gate ready`. `round=` marks a round event (GA-R-183)
 
 ## ferrule hook checker
 

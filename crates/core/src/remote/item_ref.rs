@@ -63,7 +63,7 @@ fn number(s: &str) -> Option<u64> {
 impl ItemRef {
     /// Parses `42`, `#42`, `KEY-1`, or an `http(s)://` URL whose last
     /// path segment is a number (`…/pull/42`) or a Jira key
-    /// (`…/browse/KEY-1`, kept as the key); refuses anything else.
+    /// (`…/browse/KEY-1`, kept as the key). Refuses anything else.
     pub fn parse(input: &str) -> Result<Self, Error> {
         let s = input.trim();
         if let Some(n) = number(s.strip_prefix('#').unwrap_or(s)) {
@@ -106,7 +106,7 @@ impl ItemRef {
         }
     }
 
-    /// The pull request number; a Jira key names no pull request.
+    /// The pull request number. A Jira key names no pull request.
     pub fn pr_number(&self) -> Result<u64, Error> {
         self.number()
             .ok_or_else(|| Error::Ref(format!("{self} is a Jira key, not a pull request")))
@@ -148,7 +148,7 @@ impl ItemRef {
     }
 }
 
-/// A card's `[71, KEY-2]` as references; an item that is none is skipped.
+/// A card's `[71, KEY-2]` as references. An item that is none is skipped.
 #[must_use]
 pub fn refs(list: Option<&str>) -> Vec<ItemRef> {
     slots(list).into_iter().flatten().collect()

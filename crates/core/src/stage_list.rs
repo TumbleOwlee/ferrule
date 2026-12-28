@@ -2,7 +2,7 @@
 //! reads it back.
 //!
 //! A line ends in the marker `<!-- s<n> [blocked-by <list>] [tier <t>] [stop] -->`,
-//! e.g. `<!-- s2 blocked-by s1 tier batched -->`; `tier` and `stop` appear only
+//! e.g. `<!-- s2 blocked-by s1 tier batched -->`. `tier` and `stop` appear only
 //! for a non-own tier and a stop. A ticked line is a landed stage with its
 //! commit in parentheses.
 
@@ -22,7 +22,7 @@ pub struct StageLine {
     pub status: Status,
     /// The ids of the stages it waits for.
     pub blocked_by: Vec<String>,
-    /// The tier word as written; `None` for own.
+    /// The tier word as written. `None` for own.
     pub tier: Option<String>,
     /// The plan marks the stage to stop for the user.
     pub stop: bool,
@@ -76,7 +76,7 @@ impl Word {
 const ITEM: &str = "  - beyond unit tests: ";
 const SUB: &str = "    - ";
 
-/// The marker of a stage line; `own` writes no tier word.
+/// The marker of a stage line. `own` writes no tier word.
 fn stage_mark(sid: &str, blockers: &[String], tier: Option<&str>, stop: bool) -> String {
     let mut mark = format!("<!-- {sid}");
     if !blockers.is_empty() {
@@ -166,7 +166,7 @@ fn unticked(text: &str) -> (&str, Status) {
     (title, Status::Open(None))
 }
 
-/// A stage line; `None` without a checkbox or a marker.
+/// A stage line. `None` without a checkbox or a marker.
 fn stage_line(line: &str) -> Option<StageLine> {
     let (ticked_box, rest) = match line.strip_prefix("- [x] ") {
         Some(rest) => (true, rest),
@@ -221,7 +221,7 @@ pub(crate) fn closing_line(line: &str) -> bool {
         )
 }
 
-/// The `## Stages` list of a PR body; a line without a stage marker is skipped.
+/// The `## Stages` list of a PR body. A line without a stage marker is skipped.
 #[must_use]
 pub fn parse(pr_body: &str) -> Vec<StageLine> {
     let lines = pr_body

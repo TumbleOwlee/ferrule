@@ -1,10 +1,10 @@
 //! A test command's `run`, parsed once.
 //!
-//! Grammar, per argument: `{test}` alone is the test's name; an argument that
+//! Grammar, per argument: `{test}` alone is the test's name. An argument that
 //! starts with `{`, ends with `}` and holds `{test}` between those braces is a
-//! repeat group, its whitespace-separated words expanded once per name;
+//! repeat group, its whitespace-separated words expanded once per name.
 //! `{test<sep>}` (`<sep>` the non-empty text up to the next `}`) is a join of
-//! all names by `<sep>`; anything else is literal text. Names enter through
+//! all names by `<sep>`. Anything else is literal text. Names enter through
 //! `Escape`, which never touches the template's own text.
 
 use std::borrow::Cow;
@@ -15,7 +15,7 @@ pub(crate) enum Escape {
     /// The name as given.
     #[default]
     AsGiven,
-    /// Each regex metacharacter backslash-escaped; a `/` stays.
+    /// Each regex metacharacter backslash-escaped. A `/` stays.
     Regex,
 }
 

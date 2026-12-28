@@ -41,7 +41,7 @@ pub enum CommitRefused {
     Merging,
     /// `git commit` failed.
     Git,
-    /// `--add`: git cannot stage this path, the first such; nothing was staged.
+    /// `--add`: git cannot stage this path, the first such. Nothing was staged.
     Add {
         /// The path as given.
         path: String,
@@ -55,7 +55,7 @@ pub enum CommitRefused {
     },
     /// `--adopt`: the worktree holds changes.
     Dirty,
-    /// `--adopt`: the sha is not HEAD; HEAD's short sha.
+    /// `--adopt`: the sha is not HEAD. HEAD's short sha.
     NotHead {
         /// The short sha of HEAD.
         head: String,
@@ -92,7 +92,7 @@ pub enum CommitRefused {
 }
 
 impl CommitRefused {
-    /// The `commit=refused` line; `card` is the stage card asked for.
+    /// The `commit=refused` line. `card` is the stage card asked for.
     #[must_use]
     pub fn refusal(&self, card: Option<&str>) -> Refusal {
         match self {
@@ -191,11 +191,11 @@ pub struct Committed {
 
 /// Commits the staged changes in `here` with `message` (attribution
 /// lines stripped). With `card`, the card must be a stage in review on a
-/// board and HEAD the run's branch; `commit=<sha>` is then logged on it.
+/// board and HEAD the run's branch. `commit=<sha>` is then logged on it.
 ///
 /// # Errors
-/// The board could not be read, or would reject one of the commit's lines;
-/// nothing is committed then.
+/// The board could not be read, or would reject one of the commit's lines.
+/// Nothing is committed then.
 pub fn commit(
     db: Option<&mut Board>,
     here: &Path,
@@ -326,8 +326,8 @@ fn check_tests(
         .map(|()| skipped))
 }
 
-/// The paths of the NUL-separated `touched` outside the card's `files` list;
-/// none when the card has no `files` field.
+/// The paths of the NUL-separated `touched` outside the card's `files` list.
+/// None when the card has no `files` field.
 fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<String>> {
     let id = board::CardId::parse(card);
     let Some(n) = id.stage.and_then(|s| s.parse().ok()) else {
@@ -417,10 +417,10 @@ fn stage_checks<'a>(
 }
 
 /// Logs `sha`, HEAD of the run's branch committed outside ferrule, as
-/// `card`'s `commit=` after the `--adopt` checks; creates no commit.
+/// `card`'s `commit=` after the `--adopt` checks. Creates no commit.
 ///
 /// # Errors
-/// The board could not be read or rejects one of the lines; none is logged
+/// The board could not be read or rejects one of the lines. None is logged
 /// then.
 pub fn adopt(
     db: Option<&mut Board>,

@@ -99,7 +99,7 @@ pub enum GateRefusal {
     Blocked {
         /// The issue the run was to start on.
         issue: String,
-        /// The open blockers' cites; none when only hidden ones are open.
+        /// The open blockers' cites. None when only hidden ones are open.
         blockers: Vec<String>,
         /// Open blockers the host counts but does not show.
         unreadable: u32,
@@ -332,7 +332,7 @@ pub struct Init<'a> {
 const BLOCKER_TEXT: usize = 100;
 
 /// The open blockers as the card logs them: the cites joined by `, `, then
-/// the unreadable count; cites are dropped from the end, a `+<j> more`
+/// the unreadable count. Cites are dropped from the end, a `+<j> more`
 /// standing for them, until the text fits.
 fn blocker_text(cites: &[String], unreadable: u32) -> String {
     let unread = |lead: bool| match (unreadable, lead) {
@@ -487,7 +487,7 @@ impl Gate {
         }
     }
 
-    /// The parent card field the approval dates; `None` for the stops
+    /// The parent card field the approval dates. `None` for the stops
     /// that recur.
     #[must_use]
     pub fn field(self) -> Option<&'static str> {
@@ -548,7 +548,7 @@ pub struct PlanStage {
     pub files: Vec<String>,
     /// The stages it waits for, `s<n>` each.
     pub blocked_by: Vec<String>,
-    /// The tier the plan proposes; `None` reads as own.
+    /// The tier the plan proposes. `None` reads as own.
     pub tier: Option<Tier>,
     /// What forbids the skipped tier.
     pub risk: Vec<Risk>,
@@ -1089,7 +1089,7 @@ pub struct Ready {
 /// Advances the design-check loop and removes the stop's check result files
 /// before the checks rerun: refused as `change` is. With a pass-back pending
 /// it logs one round event per check with a result and keeps the findings the
-/// `verdict` marks for the user; otherwise the loop restarts and the verdict
+/// `verdict` marks for the user. Otherwise the loop restarts and the verdict
 /// is ignored.
 ///
 /// # Errors
@@ -1171,7 +1171,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
 /// The re-plan approved: the uncommitted stage cards from `from` on are
 /// replaced by the new plan's, their `spec-delta … added` lines re-logged on
 /// the parent so the IDs stay retired, and `replan=approved` logged. A table
-/// that adds no stage retires them and returns `(from, 0)`; refused when no
+/// that adds no stage retires them and returns `(from, 0)`. Refused when no
 /// stage would remain.
 pub fn replan_approve(
     db: &mut Board,

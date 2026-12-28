@@ -23,23 +23,23 @@ use crate::cli::stage_id;
 /// Shown after `ferrule prompt render --help`.
 const RENDER_AFTER_LONG_HELP: &str = "\
 Output:
-  The whole message, line by line, to relay verbatim; compose nothing. By
-  kind:
+  The whole message, line by line, to relay verbatim. Compose nothing.
+  By kind:
   gate1 arch epic gate2 stage replan gate4
-                       `<title> · <slug> · <files with rev>` header; a
-                       `Viewer:` note when the files did not open; the quoted
-                       lines (Goal:, Entries:, Plan:, Confirm: ...);
-                       `Approving will:`; `Options:`; `Answer: ...`
+                       `<title> · <slug> · <files with rev>` header, a
+                       `Viewer:` note when the files did not open, the quoted
+                       lines (Goal:, Entries:, Plan:, Confirm: ...),
+                       `Approving will:`, `Options:` and `Answer: ...`
   question             `Question · <slug> · <where> · <agent> · <n> decisions`,
                        question.md verbatim, `Answer: <1: a · 2: b · ...>`
-  blocked              a one-decision question: a) answer, b) re-plan, c) stop;
-                       with `--local <sha> --remote <sha>` (a diverged push
+  blocked              a one-decision question: a) answer, b) re-plan, c) stop.
+                       With `--local <sha> --remote <sha>` (a diverged push
                        refusal's `local=` and `remote=`) a question naming no
                        stage, saying to rebase or merge through ferrule, or
                        resolve it outside ferrule and record it with the
                        rebase or merge command, never force-push by hand:
                        a) rebase through ferrule, b) merge through ferrule,
-                       c) resolved outside ferrule, push again, d) stop; with
+                       c) resolved outside ferrule, push again, d) stop. With
                        `--mismatch <why>` (a sha push refusal's `mismatch=`) a
                        question naming no stage, saying the push stays refused
                        until a stage commit lands on top and a merge of the
@@ -47,9 +47,9 @@ Output:
                        <slug>`, then pushed again: a) continue with the next
                        stage, push after its commit (only while a stage is left),
                        b) fixed outside ferrule, push again, c) stop
-  auto                 `Landed <stage> · ... · next: <s<n>|gate 4>`; no log
+  auto                 `Landed <stage> · ... · next: <s<n>|gate 4>`. No log
   gate2-notice, replan-notice
-                       one header line, then the Confirm: block; no log
+                       one header line, then the Confirm: block. No log
   approved             approved [spec-rev=<n>] [arch-rev=<n>]
                        [decisions-seen=<n>]
 Files the stop shows are opened in the viewer and recorded as the approval
@@ -58,7 +58,7 @@ marker (see `ferrule prompt show`).
 Flags each kind needs:
   auto                 --stage
   replan-notice        --from
-  The others read their flags when given; a missing required flag is a
+  The others read their flags when given. A missing required flag is a
   usage error.
 
 Logged on the card:
@@ -73,15 +73,15 @@ Logged on the card:
 
 Refusals:
   render=refused reason=card hint=check the slug with `ferrule board list`
-                       exit 1; the run has no card; ferrule run init <slug>
+                       exit 1. The run has no card. ferrule run init <slug>
                        or fix the slug
-  prompt render: a flag this kind needs is missing; see --help
-                       exit 2; add --stage (auto) or --from (replan-notice)
-  prompt show: ...     the viewer step refused; see `ferrule prompt show`
+  prompt render: a flag this kind needs is missing. See --help
+                       exit 2. Add --stage (auto) or --from (replan-notice)
+  prompt show: ...     the viewer step refused. See `ferrule prompt show`
 Exit codes: 0 ok, 1 refused (a shown file is not readable), 2 usage,
 3 content (a shown summary is over its cap), 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show approval";
 
 /// Shown after `ferrule prompt lines --help`.
@@ -96,7 +96,7 @@ Output:
                        when the files confirm and nothing is flagged
 Errors (stderr):
   prompt lines: not readable: <file>
-                       exit 1; the other files still print; fix the path
+                       exit 1. The other files still print. Fix the path
 Exit codes: 0 ok, 1 refused (a file not readable), 2 usage, 4 internal error.
 See: ferrule guide show approval";
 
@@ -104,33 +104,33 @@ See: ferrule guide show approval";
 const SHOW_AFTER_LONG_HELP: &str = "\
 Output, one block per file:
   prompt show: opened with <viewer>: <path> [(approval marker: <slug>)]
-                       the viewer opened it; then the file's quoted lines
+                       the viewer opened it. Then the file's quoted lines
                        unless --no-lines
   prompt show: stdout: <path> [(approval marker: <slug>)]
-                       no viewer is configured, or it cannot be started; the whole file follows
+                       no viewer is configured, or it cannot be started. The whole file follows
   prompt show: viewer failed: <path> [(approval marker: <slug>)]
-                       the viewer exited non-zero; exit 1; open it by hand
+                       the viewer exited non-zero. Exit 1. Open it by hand
 The files of a run replace that run's approval marker, so the approval that
 follows records exactly these revisions.
 Errors (stderr):
   prompt show: not readable: <file>
-                       exit 1; nothing is shown; fix the path
+                       exit 1. Nothing is shown. Fix the path
   prompt show: refused: <file> is <n> lines / <b> bytes, cap is ...
-                       exit 3; only *.summary.md and *.verdict.md are capped
+                       exit 3. Only *.summary.md and *.verdict.md are capped
                        (`[thresholds]`), and the stage table of
-                       plan.summary.md does not count; have the agent that
+                       plan.summary.md does not count. Have the agent that
                        wrote it trim it, never show the full file instead
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content (summary over its cap),
 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show approval";
 
 #[derive(Debug, Subcommand)]
 pub enum PromptCommand {
     /// Print a stop's whole message and log the stop.
     ///
-    /// Built from the run's files and cards; opens the files the user
+    /// Built from the run's files and cards. Opens the files the user
     /// reviews in the viewer.
     #[command(after_long_help = RENDER_AFTER_LONG_HELP)]
     Render(Box<PromptRenderArgs>),
@@ -194,7 +194,7 @@ pub enum PromptKind {
 pub struct PromptRenderArgs {
     /// The run's slug.
     pub slug: Slug,
-    /// The stop to render; each flag below names the kinds it applies to.
+    /// The stop to render. Each flag below names the kinds it applies to.
     pub kind: PromptKind,
     /// stage, auto, blocked: the stage, `s<n>`.
     #[arg(long, value_parser = stage_id, value_name = "STAGE")]
@@ -217,13 +217,13 @@ pub struct PromptRenderArgs {
     /// gate4: the PR number.
     #[arg(long)]
     pub pr: Option<String>,
-    /// blocked: the local head of a diverged branch; needs `--remote`.
+    /// blocked: the local head of a diverged branch. Needs `--remote`.
     #[arg(long, requires = "remote", value_name = "SHA")]
     pub local: Option<String>,
-    /// blocked: the remote head of a diverged branch; needs `--local`.
+    /// blocked: the remote head of a diverged branch. Needs `--local`.
     #[arg(long, requires = "local", value_name = "SHA")]
     pub remote: Option<String>,
-    /// blocked: a sha push refusal's `mismatch=`; renders the sha stop.
+    /// blocked: a sha push refusal's `mismatch=`. Renders the sha stop.
     #[arg(long, conflicts_with_all = ["local", "remote"], value_name = "WHY")]
     pub mismatch: Option<String>,
     /// question: where the run is, a gate or `s<n>`.
@@ -269,8 +269,8 @@ pub enum Shown {
     Failed(String),
 }
 
-/// Runs the viewer on `path` with its output kept out of the caller's;
-/// when it fails, the last line it wrote to stderr says why.
+/// Runs the viewer on `path` with its output kept out of the caller's.
+/// When it fails, the last line it wrote to stderr says why.
 fn view(viewer: &[String], path: &Path) -> Shown {
     let Some((program, args)) = viewer.split_first() else {
         return Shown::Stdout;
@@ -307,7 +307,7 @@ fn view(viewer: &[String], path: &Path) -> Shown {
 /// A file shown, how, and the run whose approval marker it joined.
 pub type ShownFile = (PathBuf, Shown, Option<String>);
 
-/// Validates, records (with `record`) and opens `files`; the shown line
+/// Validates, records (with `record`) and opens `files`. The shown line
 /// per file. Refuses everything when one file is unreadable (exit 1) or a
 /// summary is over its cap (exit 3), its message under `label`.
 pub fn open(
@@ -445,7 +445,7 @@ fn request(args: &PromptRenderArgs) -> Request {
     }
 }
 
-/// Who holds an epic and its links on the configured tracker; the issue text
+/// Who holds an epic and its links on the configured tracker. The issue text
 /// when the configuration does not load.
 fn metadata(layout: &Layout) -> Metadata {
     Config::load(&layout.root).map_or(Metadata::Prose, |c| {

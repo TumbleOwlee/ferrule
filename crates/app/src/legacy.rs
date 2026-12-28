@@ -1,7 +1,7 @@
 //! The command names before the topic restructure, which came after v0.1.0:
 //! [`rewrite`] turns an old command path into its new one before clap parses
 //! the arguments, so old calls run and help shows only the new names. The
-//! release after v0.1.0 keeps them; delete this module, its call in main
+//! release after v0.1.0 keeps them. Delete this module, its call in main
 //! and the old `ferrule install` in `install::is_update` in the release
 //! after that.
 
@@ -24,10 +24,10 @@ const PATHS: &[(&[&str], &[&str])] = &[
     (&["uninstall"], &["setup", "uninstall"]),
 ];
 
-/// Subcommands of `guide`; any other word after it is a topic.
+/// Subcommands of `guide`. Any other word after it is a topic.
 const GUIDE: &[&str] = &["show", "list", "check", "help"];
 
-/// The arguments with an old command path replaced by its new one; new
+/// The arguments with an old command path replaced by its new one. New
 /// paths pass through unchanged.
 #[must_use]
 pub fn rewrite(args: Vec<String>) -> Vec<String> {
@@ -75,7 +75,7 @@ fn rewrite_path(rest: &[String]) -> Vec<String> {
     }
 }
 
-/// `guide <topic>` is `guide show <topic>`; `--list` and `--check` are the
+/// `guide <topic>` is `guide show <topic>`. `--list` and `--check` are the
 /// `list` and `check` subcommands.
 fn guide(tail: &[&str]) -> Vec<String> {
     for (flag, sub) in [("--list", "list"), ("--check", "check")] {

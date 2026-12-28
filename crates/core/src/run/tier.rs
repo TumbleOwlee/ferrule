@@ -156,7 +156,7 @@ pub struct StageTier {
 pub enum ReviewPoint {
     /// This stage is reviewed alone.
     Stage(u32),
-    /// A batch closes here; its stages, oldest first.
+    /// A batch closes here. Its stages, oldest first.
     Batch(Vec<u32>),
     /// No review before gate 3.
     None,
@@ -190,7 +190,7 @@ pub fn parse_overrides(v: &str) -> Result<Vec<(u32, Tier)>, TierRefused> {
 }
 
 /// Each stage's tier: the plan's (`own` when it names none), then the
-/// overrides in order, the last one winning; an override naming no stage of
+/// overrides in order, the last one winning. An override naming no stage of
 /// the plan is ignored.
 ///
 /// # Errors
@@ -326,7 +326,7 @@ pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Sta
 }
 
 /// Whether the worktree changes `docs/specs` since `base` (`HEAD` when
-/// `None`), untracked files included; never for stage 0, which lands the
+/// `None`), untracked files included, never for stage 0, which lands the
 /// brief's spec text.
 #[must_use]
 pub fn spec_changed(wt: &Path, stage: u32, base: Option<&str>) -> bool {

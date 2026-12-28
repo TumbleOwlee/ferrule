@@ -120,7 +120,7 @@ pub enum Rewrite {
     Clean,
     /// The command with every attribution line and `--trailer` dropped.
     Stripped(String),
-    /// The attribution sits in a file the command reads; the file has to
+    /// The attribution sits in a file the command reads. The file has to
     /// change, which a guard must not do.
     InFile(String),
     /// The attribution sits in a word holding a `$` or backtick expansion:

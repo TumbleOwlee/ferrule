@@ -6,7 +6,7 @@ use crate::card::entry::Entry;
 
 impl Run<'_> {
     /// Opens the draft PR from the rendered draft body unless the card has
-    /// one; its number and whether it was opened (or adopted) now. An open
+    /// one. Its number and whether it was opened (or adopted) now. An open
     /// PR of the branch, one a crash left unrecorded, is adopted and its
     /// body synced, never opened twice.
     pub fn open_pr(&mut self) -> Result<(u64, bool), Error> {
@@ -52,7 +52,7 @@ impl Run<'_> {
     }
 
     /// Re-renders the PR body, full form once `pr=ready` is logged, draft
-    /// form before, and pushes it when it differs from the PR's; `None`
+    /// form before, and pushes it when it differs from the PR's. `None`
     /// while the run has no PR.
     pub fn sync_body(&mut self) -> Result<Option<Sync>, Error> {
         let Some(n) = self.run.read(|r| r.pr())? else {

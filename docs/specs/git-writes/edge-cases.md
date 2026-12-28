@@ -10,7 +10,7 @@
 
 **GW-E-018** — A test moved to another file of the same command with its body unchanged counts as neither new nor removed.
 
-**GW-E-023** — An existing test counts as rewritten only when its body loses or changes a line, whitespace ignored; a test that only gains lines is not rewritten.
+**GW-E-023** — An existing test counts as rewritten only when its body loses or changes a line, whitespace ignored. A test that only gains lines is not rewritten.
 
 **GW-E-029** — On any project with no configured test command, `ferrule stage red` and `ferrule stage pins` refuse with `reason=no-command`.
 
@@ -56,7 +56,7 @@
 
 **GW-E-003** — No command adopts a merge commit made outside ferrule as a stage's `commit=`, so a stage whose changes were committed that way stays blocked.
 
-**GW-E-004** — Outside a run (`ferrule stage commit --no-run`), a merge in progress whose index equals HEAD gets no nothing-staged refusal; `git commit` concludes it as before.
+**GW-E-004** — Outside a run (`ferrule stage commit --no-run`), a merge in progress whose index equals HEAD gets no nothing-staged refusal. `git commit` concludes it as before.
 
 **GW-E-006** — A retry after the failed push of GW-E-001 gets the diverged refusal.
 
@@ -70,7 +70,7 @@
 
 **GW-E-011** — `--adopt` refuses a HEAD already logged as `commit=` on any of the run's cards.
 
-**GW-E-013** — A rebase whose conflict resolution changed a stage's content is accepted when the commit messages match, and no review sees the resolution; only the fast checks, CI and a gate 3 still ahead check it.
+**GW-E-013** — A rebase whose conflict resolution changed a stage's content is accepted when the commit messages match, and no review sees the resolution. Only the fast checks, CI and a gate 3 still ahead check it.
 
 **GW-E-014** — A rebase that rewords a stage commit's message is refused, even when the content is unchanged.
 
@@ -80,11 +80,11 @@
 
 **GW-E-030** — A non-zero exit of a test command that declares no failure pattern is recorded as the named test's red whatever its cause, a failure of the environment it needs included.
 
-**GW-E-033** — With a configured test command, a test marked ignored runs only when that command's own arguments include ignored tests; ferrule adds none.
+**GW-E-033** — With a configured test command, a test marked ignored runs only when that command's own arguments include ignored tests. ferrule adds none.
 
-**GW-E-035** — For a test command that declares no test detection, the `test-red` it records is read by no check: `ferrule stage commit` applies no test check (GW-E-017) and the stage checks run no new tests (GA-E-010); it stays on the card as the proof a reviewer reads.
+**GW-E-035** — For a test command that declares no test detection, the `test-red` it records is read by no check: `ferrule stage commit` applies no test check (GW-E-017) and the stage checks run no new tests (GA-E-010). It stays on the card as the proof a reviewer reads.
 
-**GW-E-036** — Done-move verification checks ancestry against the logged sha in the local repository, not the remote branch; a remote changed outside ferrule after the push is not noticed.
+**GW-E-036** — Done-move verification checks ancestry against the logged sha in the local repository, not the remote branch. A remote changed outside ferrule after the push is not noticed.
 
 **GW-E-038** — A helper or fixture between two tests in one file of no supported language counts as part of the earlier test's body, so changing it rewrites that test.
 
@@ -92,9 +92,9 @@
 
 **GW-E-045** — Lines of an enclosing test after a nested test's declaration belong to no test's body.
 
-**GW-E-046** — `ferrule stage commit --add` refused after staging (`reason=test-unproven`, `reason=test-unreplaced`, `reason=git`; see GW-R-069, GW-R-070) leaves the paths staged.
+**GW-E-046** — `ferrule stage commit --add` refused after staging (`reason=test-unproven`, `reason=test-unreplaced`, `reason=git`, see GW-R-069, GW-R-070) leaves the paths staged.
 
-**GW-E-056** — A merge whose conflict resolution changed a stage's content is recorded, and no review sees the resolution; only the gauntlet steps run at push, CI and a gate 3 (the whole-branch review before the PR is proposed) still ahead check it.
+**GW-E-056** — A merge whose conflict resolution changed a stage's content is recorded, and no review sees the resolution. Only the gauntlet steps run at push, CI and a gate 3 (the whole-branch review before the PR is proposed) still ahead check it.
 
 **GW-E-057** — The merge command records a merge made by hand whenever the base is contained in HEAD, whatever else that merge brought in.
 
@@ -118,7 +118,7 @@
 
 ## Ready PR body
 
-**GW-E-026** — A published PR whose run reopens stages through the PR feedback route or a replan keeps the full body; it is never returned to the draft body.
+**GW-E-026** — A published PR whose run reopens stages through the PR feedback route or a replan keeps the full body. It is never returned to the draft body.
 
 **GW-E-027** — A PR marked ready outside ferrule before `ferrule pr publish` has run keeps receiving the draft body from every body sync.
 

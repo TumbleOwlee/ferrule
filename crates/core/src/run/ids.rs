@@ -53,7 +53,7 @@ impl IdsRefused {
 pub struct Ids {
     /// The free IDs, in order.
     pub next: Vec<String>,
-    /// The highest ID taken; `-` when none is.
+    /// The highest ID taken. `-` when none is.
     pub last: String,
 }
 
@@ -121,7 +121,7 @@ pub fn next(
     }))
 }
 
-/// The texts run `slug` holds IDs in; `None` without its card.
+/// The texts run `slug` holds IDs in. `None` without its card.
 fn run_texts(db: &Board, layout: &Layout, slug: &str) -> std::io::Result<Option<Vec<String>>> {
     let read = db.read(|r| {
         if r.state(slug)?.is_none() {

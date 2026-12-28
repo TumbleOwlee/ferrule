@@ -41,7 +41,7 @@ pub struct Entry {
     /// The entry's ID, local before gate 2 and fixed after.
     pub id: String,
     /// The word after `—` in the heading (`new`, `changed`, `dropped`,
-    /// `violated`, …); `new` when the heading has none.
+    /// `violated`, …). `new` when the heading has none.
     pub kind: String,
     /// `Change:` lines, each a note on the kind.
     pub changes: Vec<String>,
@@ -77,7 +77,7 @@ pub struct SpecDiff {
     pub deferred: Vec<String>,
 }
 
-/// The `n`th blank-separated word of a line (0-based); a heading keeps its
+/// The `n`th blank-separated word of a line (0-based). A heading keeps its
 /// ID in word 1.
 fn word(line: &str, n: usize) -> &str {
     line.split([' ', '\t'])
@@ -105,7 +105,7 @@ fn was_suffix(line: &str) -> Option<&str> {
 }
 
 /// `- rev <n> (<date>) — <items> (<who>)`, with `who` one of user, review,
-/// impl; other revision lines carry no decision and are skipped.
+/// impl. Other revision lines carry no decision and are skipped.
 fn revision(line: &str) -> Option<Revision> {
     let rest = line.strip_prefix("- rev ")?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();

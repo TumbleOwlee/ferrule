@@ -33,7 +33,7 @@
 
 ## ferrule run live-check
 
-- `ferrule run live-check <slug> start|end` — both take the run's slug; `start` refuses with `reason=no-repo` (RU-R-043, RU-R-044, RU-E-019)
+- `ferrule run live-check <slug> start|end` — both take the run's slug. `start` refuses with `reason=no-repo` (RU-R-043, RU-R-044, RU-E-019)
 - `start` also refuses with `live-check=refused reason=open-stage stage=s<n> hint=<fix>`, naming the first stage with no logged commit (RU-E-038)
 
 ## ferrule run abandon
@@ -49,7 +49,7 @@
 ## ferrule run abandon refusals
 
 - `abandon=refused reason=card` (RU-E-029), `reason=merged pr=<n> hint=…ferrule run cleanup…` (RU-E-023), `reason=epic` (RU-E-024), `reason=pr-unreadable detail="<host error>"` (RU-E-027), `reason=remote-unreadable branch=<branch>` (RU-E-028)
-- `abandon=refused reason=close-pr-failed`, `reason=remote-delete-failed`, `reason=worktree-remove-failed`, `reason=branch-delete-failed`, each with ` detail="<error>"`; a rerun performs only the steps still missing (RU-E-021)
+- `abandon=refused reason=close-pr-failed`, `reason=remote-delete-failed`, `reason=worktree-remove-failed`, `reason=branch-delete-failed`, each with ` detail="<error>"`. A rerun performs only the steps still missing (RU-E-021)
 
 ## ferrule run metrics output
 
@@ -76,12 +76,12 @@
 
 ## Card fields
 
-- `named-issue` — the issue `ferrule run init --issue` named; set only by ferrule, `ferrule board set` refuses it (RU-R-006)
+- `named-issue` — the issue `ferrule run init --issue` named. Set only by ferrule, `ferrule board set` refuses it (RU-R-006)
 - `kind=request` — a `/fe-request` run, set by `ferrule run init --request` (RU-R-001)
-- `milestone` — the number of the run's milestone; set only by ferrule (RU-R-016)
-- `slice` — a slice run's rank in its milestone; set only by ferrule (RU-R-017)
-- `live-repo` — the repository named at gate 2; set only by ferrule, `ferrule board set` refuses a value (GA-R-062, RU-E-018)
-- `plan-stop: yes` — set by `ferrule gate approve <slug> arch --plan-stop`; only ferrule sets it (GA-R-129)
+- `milestone` — the number of the run's milestone. Set only by ferrule (RU-R-016)
+- `slice` — a slice run's rank in its milestone. Set only by ferrule (RU-R-017)
+- `live-repo` — the repository named at gate 2. Set only by ferrule, `ferrule board set` refuses a value (GA-R-062, RU-E-018)
+- `plan-stop: yes` — set by `ferrule gate approve <slug> arch --plan-stop`. Only ferrule sets it (GA-R-129)
 
 ## Card events
 
@@ -107,7 +107,7 @@
 
 ## ferrule issue milestones
 
-- `ferrule issue milestones` lists open milestones as `#<n> <title>`; `--view <n>` prints one description (RU-R-028, RU-R-039)
+- `ferrule issue milestones` lists open milestones as `#<n> <title>`. `--view <n>` prints one description (RU-R-028, RU-R-039)
 
 ## Issue draft lines
 

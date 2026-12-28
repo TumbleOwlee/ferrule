@@ -91,7 +91,7 @@ pub enum Entry {
     Pr(PrState),
     /// `gauntlet=pass`: the full gauntlet passed.
     GauntletPass {
-        /// The line coverage; `?` when no step measures it.
+        /// The line coverage. `?` when no step measures it.
         cov: String,
         /// The commit it ran on.
         sha: String,
@@ -146,7 +146,7 @@ pub enum Entry {
     ReplanApproved(Grant),
     /// `findings`: `None` for a clean review.
     PlanReview {
-        /// The number of blocking findings; `None` for a clean review.
+        /// The number of blocking findings. `None` for a clean review.
         findings: Option<u64>,
         /// Which plan review this is, from 1.
         round: usize,
@@ -183,7 +183,7 @@ pub enum Entry {
     },
     /// `ci=`: what the PR's checks came to.
     Ci {
-        /// The host's exit code; `0` is green.
+        /// The host's exit code. `0` is green.
         code: String,
     },
     /// `blocked-start`: the user approved a slice with open blockers.
@@ -209,7 +209,7 @@ pub enum Entry {
 
 impl Entry {
     /// The event and its arguments, in the vocabulary's order, as the board
-    /// checks them; `--` leads a free text.
+    /// checks them. `--` leads a free text.
     #[allow(clippy::too_many_lines)]
     pub(super) fn words(&self) -> (String, Vec<String>) {
         let bare = |name: Name| (name.stored().to_owned(), Vec::new());
@@ -385,7 +385,7 @@ fn pair(key: &str, value: &str) -> String {
     [key, value].join("=")
 }
 
-/// A valued event without arguments; `name` ends in its `=`.
+/// A valued event without arguments. `name` ends in its `=`.
 fn valued(name: &str, value: impl fmt::Display) -> (String, Vec<String>) {
     (format!("{name}{value}"), Vec::new())
 }

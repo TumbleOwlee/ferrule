@@ -46,12 +46,12 @@ pub struct TestCheck<'a> {
 pub enum Skipped {
     /// No test command is configured.
     NoCommand,
-    /// Commands declaring no test files and pattern; their prefixes, empty
+    /// Commands declaring no test files and pattern. Their prefixes, empty
     /// when unprefixed.
     NoDetection(Vec<String>),
 }
 
-/// Refuses unproven new tests and unreplaced removals or rewrites; proofs
+/// Refuses unproven new tests and unreplaced removals or rewrites. Proofs
 /// are read from `card` only.
 ///
 /// # Errors
@@ -127,7 +127,7 @@ fn gate(db: &Board, card: &str) -> rusqlite::Result<Result<(), ProofRefused>> {
 }
 
 /// Runs the tests matching `test` in `wt` with the test command its prefix
-/// picks; logs one `test-red` for the named test when the run failed it.
+/// picks. Logs one `test-red` for the named test when the run failed it.
 ///
 /// # Errors
 ///
@@ -243,7 +243,7 @@ pub struct TestCommand {
     /// Source of the failure pattern, `{test}` still in it.
     failed: Option<String>,
     escape: Escape,
-    /// How its tests are found in a diff; `None` when the settings do not say.
+    /// How its tests are found in a diff. `None` when the settings do not say.
     pub detect: Option<Detector>,
     /// How long one call may take.
     pub timeout: Duration,
@@ -258,7 +258,7 @@ impl TestCommand {
 
     /// The template expanded with the test names `bare`: `{test}` takes the
     /// first, a repeat group repeats per name, a join joins them all. With
-    /// regex escaping each name is escaped first; the template's own text never.
+    /// regex escaping each name is escaped first. The template's own text never.
     #[must_use]
     pub fn argv(&self, bare: &[&str]) -> Vec<String> {
         let names: Vec<_> = bare.iter().map(|n| self.escape.apply(n)).collect();
@@ -272,7 +272,7 @@ impl TestCommand {
         self.template.batches()
     }
 
-    /// The indices of `bare` a call failed: none when it passed; else those
+    /// The indices of `bare` a call failed: none when it passed, else those
     /// the failure pattern names, every index when it names none.
     #[must_use]
     pub(crate) fn failures(
@@ -295,7 +295,7 @@ impl TestCommand {
     }
 
     /// Whether the run failed the test `bare`: with a failure pattern, any
-    /// output line matches it; without, the command exited non-zero.
+    /// output line matches it. Without, the command exited non-zero.
     #[must_use]
     pub(crate) fn judge(&self, bare: &str, result: gauntlet::StepResult, output: &str) -> bool {
         match &self.failed {
@@ -311,9 +311,9 @@ impl TestCommand {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(try_from = "RawTest")]
 pub struct TestCommands {
-    /// The tables as configured; only the config tests read them.
+    /// The tables as configured. Only the config tests read them.
     pub(crate) command: Vec<TestCommandConfig>,
-    /// Shared by every command; only the config tests read it here, each
+    /// Shared by every command. Only the config tests read it here, each
     /// command holds its own copy.
     pub(crate) timeout: Duration,
     commands: Vec<TestCommand>,
@@ -362,7 +362,7 @@ impl TestCommands {
     /// beside a repeat group or join, one of several without a prefix,
     /// a prefix starting another, a pattern that is no regular expression, a
     /// declaration pattern without a `name` group, or `files` and `declare`
-    /// not set together, or an `escape` other than `regex`; the message names
+    /// not set together, or an `escape` other than `regex`. The message names
     /// the command.
     pub(crate) fn from_config(test: &RawTest) -> Result<TestCommands, String> {
         let several = test.command.len() > 1;
@@ -432,8 +432,8 @@ impl TestCommands {
         })
     }
 
-    /// The command whose prefix `name` starts with, and the name without it;
-    /// a lone unprefixed command takes the name as given.
+    /// The command whose prefix `name` starts with, and the name without it.
+    /// A lone unprefixed command takes the name as given.
     #[must_use]
     pub fn pick<'a>(&'a self, name: &'a str) -> Pick<'a> {
         if self.commands.is_empty() {

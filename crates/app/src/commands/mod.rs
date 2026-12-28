@@ -47,7 +47,7 @@ pub fn refuse(out: &mut impl Write, refusal: &Refusal) -> io::Result<u8> {
 }
 
 /// An internal failure (the state database, git, the filesystem,
-/// ferrule.toml), not a refusal. A command returns it as `Err`; `main`
+/// ferrule.toml), not a refusal. A command returns it as `Err`. `main`
 /// prints `ferrule: <error>` and exits [`exit::INTERNAL`]. A refusal is an
 /// answer: the command prints it and returns `Ok` with its exit code.
 pub fn internal(e: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {

@@ -20,16 +20,16 @@ use super::{config, internal, refuse};
 const ISSUE_SEARCH_AFTER_LONG_HELP: &str = "\
 Output:
   #<n> [<STATE>] <title>         One line per issue whose title or body
-                                 mentions every keyword, newest first; quote
+                                 mentions every keyword, newest first. Quote
                                  a keyword with spaces to match it as a
                                  phrase.
 No match:
-  issue-search=none              Nothing matches (exit 1); try fewer or
+  issue-search=none              Nothing matches (exit 1). Try fewer or
                                  other keywords.
 Refusals:
   issue-search=too-many max=<m> hint=rerun with more or more specific keywords
                                  More than `search_max` issues ([thresholds]
-                                 of ferrule.toml, default 40) match; none is
+                                 of ferrule.toml, default 40) match. None is
                                  printed (exit 1). No count=: only max+1 are
                                  fetched.
   issue-search=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
@@ -45,7 +45,7 @@ Example:
 See: ferrule guide show issue";
 
 const ISSUE_VIEW_AFTER_LONG_HELP: &str = "\
-Output (stdout; compact text, styled on a terminal):
+Output (stdout, compact text, styled on a terminal):
   #<n> <title> [<STATE>]         Line 1: the head (`KEY-1 <summary> [<status>]`
                                  for Jira), then the URL when the host has
                                  one and `by <author>`
@@ -63,11 +63,11 @@ Filters (the head line, URL and author always print):
   --body                         Only the body, no index
   --comments                     Every comment in full instead of the index:
                                  `--- <n> comment(s) ---`, then each as
-                                 `[#<i> <author> @ <time>]` and its text;
-                                 with --body, the body too
+                                 `[#<i> <author> @ <time>]` and its text.
+                                 With --body, the body too
   --comment <spec>               Only these comments in full, as --comments
-                                 prints them: `3`, `2-4`, `5-`, `-2`;
-                                 repeatable and comma-separated (`1,4-5`).
+                                 prints them: `3`, `2-4`, `5-`, `-2`.
+                                 Repeatable and comma-separated (`1,4-5`).
                                  Numbers are the index's, whatever the other
                                  filters keep.
   --last <n>                     The latest n of the comments kept, in full
@@ -84,7 +84,7 @@ Examples:
 Refusals (stdout, exit 1):
   issue=refused reason=pull-request pr=<n> hint=#<n> is a pull request: ferrule pr view <n>
                                  The number names a pull request (GitHub
-                                 serves PRs as issues); view it with pr view.
+                                 serves PRs as issues). View it with pr view.
   issue=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
       The host or tracker failed: `host` it did not answer or answered
       unreadably (auth, network), `credentials` its credentials are
@@ -117,12 +117,12 @@ See: ferrule guide show epic";
 
 const ISSUE_BODY_AFTER_LONG_HELP: &str = "\
 Output (stdout): the body, line 1 `# <title>`, nothing else. Reads the run's
-files and cards; posts nothing.
+files and cards. Posts nothing.
 Refusals:
   body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
-      The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...);
-      only backticked spans holding `.` or `/` are exempt. Exit 3. Fix: have
-      the agent that wrote the source file reword it; never edit the body.
+      The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...).
+      Only backticked spans holding `.` or `/` are exempt. Exit 3. Fix: have
+      the agent that wrote the source file reword it, never edit the body.
   body=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent. Exit 1. Fix: run the step that
       writes it.
@@ -132,12 +132,12 @@ Refusals:
       The body would be empty. Exit 1.
 Exit codes: 0 ok, 1 refused, 3 content (stage-ref), 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show issue";
 
 const ISSUE_MILESTONES_AFTER_LONG_HELP: &str = "\
 Output (stdout): `#<n> <title>` for each open milestone, or with `--view <n>`
-the milestone's description, nothing else. Reads the tracker; writes nothing.
+the milestone's description, nothing else. Reads the tracker. Writes nothing.
 Refusals (stdout):
   milestones=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
       The configured tracker has no milestones (Jira). Fix: do it on the
@@ -153,7 +153,7 @@ Backend: GitHub (`gh`).";
 const ISSUE_POST_AFTER_LONG_HELP: &str = "\
 Output:
   issue=<n> action=<action>
-      Filed or updated issue <n>; the card's `issue:` (or `slices:` /
+      Filed or updated issue <n>. The card's `issue:` (or `slices:` /
       `split:`) records it. `--slice <n>` records it at position n of
       `slices:` (`[71, -, 73]`, `-` for a slice not filed yet), whatever
       order the slices are filed in. <action> is one of:
@@ -187,7 +187,7 @@ Output:
                    as issue <n>
         posted=split issue=<n> sum=<hash>
                    `--split` filed this split-issue.md (by its hash) as issue
-                   <n>; a rerun of the same text answers `recorded`
+                   <n>. A rerun of the same text answers `recorded`
 Refusals (stdout, exit 1):
   post=refused reason=card hint=check the slug with `ferrule board list`
       No card for the slug.
@@ -224,24 +224,24 @@ Refusals (stdout, exit 1):
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
-Backend: writes are GitHub-only (`gh`); with another tracker configured the
+Backend: writes are GitHub-only (`gh`). With another tracker configured the
 command refuses (reason=unsupported).
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show issue";
 
-/// What `issue view` and `pr view` print; without a flag, the body and an
+/// What `issue view` and `pr view` print. Without a flag, the body and an
 /// index of the comments.
 #[derive(Debug, Clone, Args)]
 pub struct ViewArgs {
-    /// Print only the body; with `--comments` or `--comment`, both. The
+    /// Print only the body. With `--comments` or `--comment`, both. The
     /// head line, URL and author always print.
     #[arg(long)]
     pub body: bool,
     /// Print every comment in full.
     #[arg(long)]
     pub comments: bool,
-    /// Print these comments in full: `3`, `2-4`, `5-`, `-2`; repeatable
+    /// Print these comments in full: `3`, `2-4`, `5-`, `-2`. Repeatable
     /// and comma-separated.
     #[arg(
         long,
@@ -282,7 +282,7 @@ pub enum IssueCommand {
     /// List issues whose title or body mention every keyword.
     #[command(after_long_help = ISSUE_SEARCH_AFTER_LONG_HELP)]
     Search {
-        /// Keywords; an issue must mention every one.
+        /// Keywords. An issue must mention every one.
         #[arg(required = true, value_name = "KEYWORD")]
         keywords: Vec<String>,
         /// Which issues to search.
@@ -326,7 +326,7 @@ pub enum IssueCommand {
         #[arg(long, value_name = "N")]
         view: Option<u64>,
     },
-    /// Post the run's issue, a related one or a comment; record its number.
+    /// Post the run's issue, a related one or a comment. Record its number.
     ///
     /// An open issue with the same title is adopted, never filed twice.
     #[command(after_long_help = ISSUE_POST_AFTER_LONG_HELP)]
@@ -345,11 +345,11 @@ pub enum IssueCommand {
 #[derive(Debug, Clone, Copy, clap::Args)]
 #[group(multiple = false)]
 pub struct FileTarget {
-    /// File slice n of slices.md (from 1); recorded at position n of the
+    /// File slice n of slices.md (from 1). Recorded at position n of the
     /// card's `slices:`.
     #[arg(long, value_name = "N")]
     pub slice: Option<u32>,
-    /// File split-issue.md; appended to the card's `split:`.
+    /// File split-issue.md. Appended to the card's `split:`.
     #[arg(long)]
     pub split: bool,
     /// File follow-up-k.md.
@@ -435,7 +435,7 @@ fn tracker() -> io::Result<Box<dyn IssueTracker>> {
 const PIPED_WIDTH: usize = 100;
 
 /// Prints an issue or PR (`kind` `issue` or `pr`, named `at`): compact
-/// text, or styled with its body and comments rendered; or the refusal of
+/// text, or styled with its body and comments rendered, or the refusal of
 /// a `--comment` it lacks. Its exit code.
 pub fn print_item(
     item: &remote::Item,
@@ -591,7 +591,7 @@ fn body(
 }
 
 /// Prints the `<verb>=refused` line of a failed post, or what went wrong
-/// on stderr; its exit code.
+/// on stderr. Its exit code.
 pub fn post_failed(e: publish::Error, verb: &'static str, out: &mut impl Write) -> io::Result<u8> {
     if let Some(r) = e.refusal(verb) {
         return refuse(out, &r);

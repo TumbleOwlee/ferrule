@@ -45,7 +45,7 @@ pub struct RunEntry {
 pub struct CardEntry {
     /// The card's id, `<slug>` or `<slug>.s<n>`.
     pub id: String,
-    /// `s<n>` on a stage card; absent from the run card's JSON.
+    /// `s<n>` on a stage card. Absent from the run card's JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     /// The card's state word.
@@ -65,7 +65,7 @@ pub struct EventEntry {
     pub name: String,
     /// The value after the name's `=`.
     pub value: Option<String>,
-    /// Keyed args in logged order; a repeated key keeps its last value.
+    /// Keyed args in logged order. A repeated key keeps its last value.
     pub args: serde_json::Map<String, serde_json::Value>,
     /// The arguments without a key, in logged order.
     pub positional: Vec<String>,
@@ -119,7 +119,7 @@ fn event_entry(e: &Event) -> EventEntry {
 
 /// The run's last `stop` when no later event answers it, matched through
 /// `Event::typed()`: an approval stop with a gate by a later `approved=`
-/// of that gate, without a gate by any later `approved=`; any other stop
+/// of that gate, without a gate by any later `approved=`. Any other stop
 /// by any later event.
 #[must_use]
 pub fn waiting(events: &[Event]) -> Option<&Event> {

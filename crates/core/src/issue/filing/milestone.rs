@@ -22,7 +22,7 @@ fn epic_id(number: u64) -> EpicId {
     }
 }
 
-/// The milestone `epic` names; `None` for another tracker's epic.
+/// The milestone `epic` names. `None` for another tracker's epic.
 fn number_of(epic: Option<&EpicId>) -> Option<u64> {
     epic.filter(|e| e.key == KEY).and_then(|e| e.id.number())
 }
@@ -113,7 +113,7 @@ impl<'a> MilestoneFiling<'a> {
     }
 
     /// Adopts the open issue titled `title` (inside `milestone` when given),
-    /// else files it, labelled; an adopted one is edited only when its text
+    /// else files it, labelled. An adopted one is edited only when its text
     /// differs and gets only the labels it lacks.
     fn file_linked(
         &self,

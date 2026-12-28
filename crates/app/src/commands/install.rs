@@ -15,40 +15,40 @@ use crate::commands::hook::HookCommand;
 const INSTALL_AFTER_LONG_HELP: &str = "\
 Output:
   install=done version=<v> stack=<s> viewer=<glow|stdout> hooks=<k> written=<n> kept=<n>
-      Summary. stack is `unknown` when the existing ferrule.toml names none;
-      hooks is lefthook, git or manual.
+      Summary. stack is `unknown` when the existing ferrule.toml names none.
+      Hooks is lefthook, git or manual.
   written=<path>
       One line per file created or replaced.
       Not listed: `.ferrule/ferrule.lock` (the hashes of everything install
       wrote, always written or updated) and the git hooks (written into
-      .git/hooks, or into the lefthook file; reported only as `hooks=<k>` of
-      the summary). `.ferrule/state.db` is not created by install; it appears
+      .git/hooks, or into the lefthook file, reported only as `hooks=<k>` of
+      the summary). `.ferrule/state.db` is not created by install. It appears
       on first board use (`ferrule run init`, `ferrule board new`).
   kept=<path> new=<path>.ferrule-new diff=+<a>/-<b>
-      A file someone edited was kept; the new version is beside it. Merge
+      A file someone edited was kept. The new version is beside it. Merge
       it in, then delete the .ferrule-new file.
   hint=<text>
       What to do by hand: hint=run lefthook install; hint=add
-      .ferrule/lefthook.yml to the extends list of the lefthook file;
+      .ferrule/lefthook.yml to the extends list of the lefthook file.
       hint=add … to .husky/<hook>; hint=kept your .git/hooks/<hook> (call
-      ferrule's hook from it); hint=not a git repository;
+      ferrule's hook from it). hint=not a git repository;
       hint=core.hooksPath points outside the repository (a shared hooks
-      directory: no hook written, call ferrule's from yours); hint=no viewer
+      directory: no hook written, call ferrule's from yours). hint=no viewer
       (install glow and rerun).
 Refusals (stdout):
   install=refused reason=foreign path=<file> hint=--force overwrites it
-      A generated path holds a file ferrule never wrote; nothing was
+      A generated path holds a file ferrule never wrote. Nothing was
       written. Move it away or rerun with --force.
   install=refused reason=<r> detail=\"<error>\" hint=fix the file the detail names, then rerun
       reason=settings: .claude/settings.json is not valid, or its `hooks`
       or `permissions` hold a value of the wrong type (detail=
-      \".claude/settings.json: hooks is not an object\"); reason=lock: the
-      lock is not valid; reason=config: ferrule.toml does not load;
+      \".claude/settings.json: hooks is not an object\"). reason=lock: the
+      lock is not valid. reason=config: ferrule.toml does not load.
       reason=io: a file could not be read or written. All but io are found
-      before anything is written; the file is left as it was.
+      before anything is written. The file is left as it was.
   install=refused reason=markers path=<file> detail=\"<what>\" hint=leave one begin and one end marker in the file, then rerun
       The file's ferrule:begin/ferrule:end markers are unpaired, out of
-      order or repeated; nothing was written.
+      order or repeated. Nothing was written.
 Version mismatch (stderr of every other command):
   ferrule=refused reason=version pinned=<v> binary=<v> hint=<fix>
   ferrule=refused reason=version locked=<v> binary=<v> hint=<fix>
@@ -88,7 +88,7 @@ pub enum SetupCommand {
     Install(InstallArgs),
     /// Check the generated files against the lock and this binary.
     ///
-    /// Writes nothing; fails when a file drifted.
+    /// Writes nothing. Fails when a file drifted.
     #[command(after_long_help = CHECK_AFTER_LONG_HELP)]
     Check,
     /// Remove what `setup install` added.
@@ -117,7 +117,7 @@ pub struct InstallArgs {
 
 /// Refuses every command but `setup` when the project pins another
 /// version or its generated files come from one. A git hook refuses with
-/// exit 2, the code that blocks it; the Claude Code hooks check for
+/// exit 2, the code that blocks it. The Claude Code hooks check for
 /// themselves, so that the update they ask for can still run.
 pub fn pinned(command: &Command) -> Option<u8> {
     if matches!(command, Command::Setup(_)) {

@@ -18,7 +18,7 @@ Docs — <what is stale>
 Not checked — <what you could not verify, and why> | nothing
 
 Minors (fixed before commit)
-- <axis> — <package> <file> `<name>`: <problem, ≤ 12 words>; <fix, ≤ 8 words>
+- <axis> — <package> <file> `<name>`: <problem, ≤ 12 words>. Fix: <≤ 8 words>
 
 Needs user
 - <question, one line>

@@ -8,6 +8,8 @@ Read by `fe-author` when resumed for a split or for gate 4.
 
 <!-- include: author-start -->
 
+<!-- include: human-text -->
+
 ## Split issue — `split-issue.md`
 
 Resumed for a split: the brief carries the reason and the entry it narrows.

@@ -29,7 +29,7 @@ pub enum Rebased {
         /// The head, short sha.
         head: String,
     },
-    /// Git stopped on a conflict; the rebase stays in progress.
+    /// Git stopped on a conflict. The rebase stays in progress.
     Conflict {
         /// The number of conflicted paths.
         paths: usize,
@@ -216,7 +216,7 @@ impl From<Pre> for RebaseRefused {
 
 /// The checks every base-moving command shares, in order: the card, the
 /// worktree, a rebase or merge in progress, the branch, uncommitted changes,
-/// an `inprogress` stage; then the base, named or `origin/<main branch>`
+/// an `inprogress` stage. Then the base, named or `origin/<main branch>`
 /// after a fetch.
 ///
 /// `concludable` is the merge command's flag: a merge in progress with no

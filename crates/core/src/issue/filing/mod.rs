@@ -31,7 +31,7 @@ pub enum Action {
     Adopted,
     /// A comment was added.
     Commented,
-    /// The card already names the issue; nothing posted.
+    /// The card already names the issue. Nothing posted.
     Recorded,
 }
 
@@ -51,7 +51,7 @@ impl Action {
 
 /// Filing issues and epics on one tracker.
 pub trait IssueFiling {
-    /// How issue bodies and stops word epics and links; callers only pass
+    /// How issue bodies and stops word epics and links. Callers only pass
     /// it on.
     fn metadata(&self) -> Metadata;
 
@@ -61,7 +61,7 @@ pub trait IssueFiling {
     /// A host failure, or what `draft` names that the tracker cannot take.
     fn file(&self, draft: &Draft<'_>) -> Result<(ItemRef, Action), Error>;
 
-    /// Adds the links a filed issue lacks; safe to repeat.
+    /// Adds the links a filed issue lacks. Safe to repeat.
     ///
     /// # Errors
     /// A host failure.
@@ -73,13 +73,13 @@ pub trait IssueFiling {
     /// A host failure, or a closed epic.
     fn file_epic(&self, draft: &EpicDraft<'_>) -> Result<(EpicId, Action), Error>;
 
-    /// Closes the issue the epic replaces; the issue the card then records.
+    /// Closes the issue the epic replaces. The issue the card then records.
     ///
     /// # Errors
     /// A host failure.
     fn retire(&self, draft: &EpicDraft<'_>, epic: &EpicId) -> Result<Option<ItemRef>, Error>;
 
-    /// Writes a kept change into the epic's text; `None` when comments carry
+    /// Writes a kept change into the epic's text. `None` when comments carry
     /// it.
     ///
     /// # Errors
@@ -144,7 +144,7 @@ pub enum Purpose<'a> {
     Slice {
         /// The slice to file.
         slice: Option<&'a crate::artifacts::Slice>,
-        /// The issue of each slice in order; `None` where none is filed yet.
+        /// The issue of each slice in order. `None` where none is filed yet.
         filed: &'a [Option<ItemRef>],
         /// The epic the slice belongs to.
         epic: Option<&'a EpicId>,
@@ -188,7 +188,7 @@ pub struct EpicDraft<'a> {
 pub struct SliceOrigin {
     /// The epic.
     pub epic: EpicId,
-    /// The slice's position in the epic, from 1; `None` where the tracker has no order.
+    /// The slice's position in the epic, from 1. `None` where the tracker has no order.
     pub rank: Option<u32>,
     /// epic.md
     pub text: String,

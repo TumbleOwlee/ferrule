@@ -14,17 +14,17 @@ pub const GIT_AFTER_LONG_HELP: &str = "\
 Called by the git hooks `ferrule setup install` writes, not by hand. The main
 branch is `main_branch` of ferrule.toml (default main).
 Per hook (git passes its arguments and stdin):
-  pre-commit           no input; refuses a commit while HEAD is the main
+  pre-commit           no input. Refuses a commit while HEAD is the main
                        branch: `ferrule: commit on '<main>' refused: branch
-                       off it, never commit to it.` (stderr, exit 1); create
+                       off it, never commit to it.` (stderr, exit 1). Create
                        a branch and commit there
-  commit-msg <file>    the message file git passes; drops attribution
+  commit-msg <file>    the message file git passes. Drops attribution
                        trailers in place and says so on stderr: `ferrule:
                        dropped a tool-attribution trailer from the commit
                        message.` (exit 0). Without <file>: `ferrule hook git
                        commit-msg: the message file is missing` (exit 2)
   pre-push             reads git's `<ref> <sha> <remote ref> <sha>` lines on
-                       stdin; refuses a push to the main branch: `ferrule:
+                       stdin. Refuses a push to the main branch: `ferrule:
                        push to '<main>' refused: merge to it by pull request
                        only.` (stderr, exit 1)
 pre-commit and pre-push refuse while ferrule.toml cannot be read:

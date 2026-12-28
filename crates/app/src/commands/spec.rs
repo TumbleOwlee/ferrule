@@ -25,7 +25,7 @@ Refusals (stderr, exit 1):
                                  docs/specs.
   No spec entry found for ID(s): <ids> (searched <dir>)
                                  Matched IDs still print. Check the ID's
-                                 spelling, e.g. MB-R-012; `ferrule spec
+                                 spelling, e.g. MB-R-012. `ferrule spec
                                  related` finds IDs by keyword.
 Exit codes: 0 every ID found, 1 refused, 2 usage, 4 internal error.";
 
@@ -36,19 +36,19 @@ Output:
                                  One line per requirement or edge case under
                                  docs/specs whose text contains every
                                  keyword (for any of them, run once per
-                                 keyword), with the entry's full text; the
+                                 keyword), with the entry's full text. The
                                  heading part is left out when the entry
                                  has none.
 No match:
   related=none
                                  No entry matches (stdout, exit 1). Nothing
-                                 to cite; try fewer or other nouns, or go on
+                                 to cite. Try fewer or other nouns, or go on
                                  when none fits.
 Too many matches:
   related=too-many count=<n> max=<m> hint=rerun with more or more specific keywords
                                  More than `search_max` entries (in
                                  [thresholds] of ferrule.toml, default 40)
-                                 match; none is printed. Every keyword must
+                                 match. None is printed. Every keyword must
                                  match, so add one or make one narrower
                                  (exit 1).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.";
@@ -60,7 +60,7 @@ Output:
                                  defines too.
 Refusals:
   ids=collide <id>,… hint=renumber these IDs on the branch
-                                 Another run landed these IDs first; resume
+                                 Another run landed these IDs first. Resume
                                  the implementer to renumber them on the
                                  branch (spec, test citations, spec-delta
                                  log), then check again.
@@ -75,7 +75,7 @@ See: ferrule guide show gate4";
 const NEXT_AFTER_LONG_HELP: &str = "\
 Output, one line:
   next=<ID>[,<ID>…] last=<ID|->  The next free fixed ID(s) of the prefix and
-                                 series, one above the highest found; last
+                                 series, one above the highest found. Last
                                  is that highest, `-` when there is none.
 Where it looks: every `<PREFIX>-R-<n>` (or `-E-` with --edge) written as a
 whole word under docs/specs on REF (default: main_branch of ferrule.toml), never the working
@@ -93,15 +93,15 @@ Examples:
   ferrule spec next MB --count 3
   ferrule spec next MB --edge --run <slug>
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 /// Shown after `ferrule spec refs --help`.
 const REFS_AFTER_LONG_HELP: &str = "\
 Output:
   <path>:<line>:<text>           Every tracked line citing one of the IDs as a
-                                 whole word, in git grep order; whole lines.
+                                 whole word, in git grep order. Whole lines.
 Where it looks: the current checkout's tracked files (the worktree when run
-inside it), or REF with --ref; --path narrows to pathspecs (repeat it), e.g.
+inside it), or REF with --ref. --path narrows to pathspecs (repeat it), e.g.
 `--path docs/specs --path tests`.
 No match:
   refs=none                      Nothing cites any of the IDs (exit 1). Before
@@ -109,7 +109,7 @@ No match:
 Refusals:
   refs=too-many count=<n> max=<m> hint=pass fewer IDs or narrow with --path
                                  More than `search_max` lines ([thresholds]
-                                 of ferrule.toml, default 40); none printed.
+                                 of ferrule.toml, default 40). None printed.
   refs=refused reason=id id=<word> hint=a fixed ID looks like MB-R-001
                                  A word is not a fixed ID (exit 2).
   refs=refused reason=ref hint=fetch REF or pass another --ref
@@ -130,7 +130,7 @@ Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Example:
   ferrule spec render .ferrule/runs/<slug>/spec-diff.md entries --only 'R1 R3'
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 #[derive(Debug, Subcommand)]
 pub enum SpecCommand {
@@ -180,7 +180,7 @@ pub struct RefsArgs {
     /// Fixed IDs, e.g. `MB-R-001`.
     #[arg(required = true, value_name = "ID")]
     pub ids: Vec<String>,
-    /// Only files under this pathspec; repeat for several.
+    /// Only files under this pathspec. Repeat for several.
     #[arg(long, value_name = "PATH")]
     pub path: Vec<String>,
     /// Search this ref instead of the checkout, e.g. `main`.
@@ -193,7 +193,7 @@ pub struct SectionArgs {
     /// Match the first heading that starts with each given text.
     #[arg(long)]
     pub prefix: bool,
-    /// Heading texts, e.g. `Status`, ignoring case; a leading `## ` also
+    /// Heading texts, e.g. `Status`, ignoring case. A leading `## ` also
     /// pins the level.
     #[arg(required = true, num_args = 1.., value_name = "HEADING")]
     pub headings: Vec<String>,
@@ -223,7 +223,7 @@ pub struct IdArgs {
 
 #[derive(Debug, Args)]
 pub struct RelatedArgs {
-    /// Keywords, matched as case-insensitive substrings; an entry is
+    /// Keywords, matched as case-insensitive substrings. An entry is
     /// listed when it contains every one of them.
     #[arg(required = true, value_name = "KEYWORD")]
     pub keywords: Vec<String>,
@@ -270,7 +270,7 @@ pub struct RenderArgs {
     /// The PR's form of the entries table: an Issue column, and the
     /// requirements reworded after filing.
     ///
-    /// Read from the run's cards; the run is the spec diff's directory name.
+    /// Read from the run's cards. The run is the spec diff's directory name.
     #[arg(long)]
     pub issue_ids: bool,
 }
@@ -310,7 +310,7 @@ fn next(args: &NextArgs, out: &mut impl Write) -> io::Result<u8> {
 }
 
 /// The run's worktree specs, spec-diff.md and the IDs of its
-/// `spec-delta <ID> added` lines; `None` when the run has no card.
+/// `spec-delta <ID> added` lines. `None` when the run has no card.
 fn refs(args: &RefsArgs, out: &mut impl Write) -> io::Result<u8> {
     if let Some(bad) = args.ids.iter().find(|id| !spec::is_fixed_id(id)) {
         let r = Refusal::new("refs", "id")

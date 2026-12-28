@@ -1,5 +1,5 @@
 //! The tracking issue's and the pull request's bodies, assembled from a
-//! run's artifacts and cards. The issue holds what the user gets; the PR
+//! run's artifacts and cards. The issue holds what the user gets. The PR
 //! holds how it is built. Line 1 of either is `# <title>`.
 //!
 //! Neither body may name a stage (`s3`) or an agent in its visible text:
@@ -43,7 +43,7 @@ pub enum Error {
 impl Error {
     /// The `<verb>=refused` line: `stage-ref` (exit 3) for a body that
     /// names a stage or an agent, `missing` or `no-slice` for an input it
-    /// lacks; `None` for an empty body and the state database.
+    /// lacks. `None` for an empty body and the state database.
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Option<Refusal> {
         match self {
@@ -260,7 +260,7 @@ fn first_line(text: &str) -> &str {
 }
 
 /// `[71, -, KEY-3]` → its n-th item, 1-based, as a body cites it (`#71`,
-/// `KEY-3`); `None` for `-`.
+/// `KEY-3`). `None` for `-`.
 fn nth(list: Option<&str>, n: usize) -> Option<String> {
     remote::slots(list)
         .get(n.checked_sub(1)?)
@@ -310,7 +310,7 @@ fn decide(summary: &str) -> &str {
 }
 
 /// The lines under every `## <name>` heading, up to the next heading of
-/// the same or a shallower level; headings in fenced blocks are text.
+/// the same or a shallower level. Headings in fenced blocks are text.
 fn md_section<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     let heading = format!("## {name}");
     markdown::section_lines(text, &heading, markdown::Match::Exact)
@@ -477,7 +477,7 @@ pub enum Form {
     /// Until `ferrule pr publish`: progress, rendered again on every body
     /// sync.
     Draft,
-    /// From `ferrule pr publish` on, from pr.md; rendered again on every
+    /// From `ferrule pr publish` on, from pr.md. Rendered again on every
     /// body sync.
     Full,
 }

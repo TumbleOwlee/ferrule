@@ -1,6 +1,6 @@
 //! The issues a run files and the comments it posts: the tracking issue,
 //! slice, split-off and follow-up issues, and issue comments. The tracker's
-//! [`IssueFiling`] does the filing; this module keeps the card's record of it.
+//! [`IssueFiling`] does the filing. This module keeps the card's record of it.
 
 use crate::artifacts::{Artifact, Slice};
 use crate::card::entry::Entry;
@@ -23,7 +23,7 @@ pub enum Filed {
 }
 
 impl Run<'_> {
-    /// Posts `target`, `reuse` naming an issue to file it into; what was
+    /// Posts `target`, `reuse` naming an issue to file it into. What was
     /// filed and what happened.
     ///
     /// # Errors
@@ -46,7 +46,7 @@ impl Run<'_> {
     }
 
     /// The run's tracking issue: `reuse`, or an epic's recorded one, gets
-    /// the run's text; a recorded one of another run is left alone.
+    /// the run's text. A recorded one of another run is left alone.
     ///
     /// # Errors
     /// A missing artifact or a host failure.
@@ -165,7 +165,7 @@ impl Run<'_> {
     ///
     /// # Errors
     /// `Missing` (milestone-change.md absent or unreadable on a slice run in
-    /// a milestone), `MilestoneStale`, a host failure; each before any write
+    /// a milestone), `MilestoneStale`, a host failure. Each before any write
     /// when raised by the epic step.
     fn comment(&mut self) -> Result<Commented, Error> {
         let hosts = self.hosts;
@@ -249,7 +249,7 @@ impl Run<'_> {
         )
     }
 
-    /// Slice `n` of slices.md; one it no longer holds depends on nothing.
+    /// Slice `n` of slices.md. One it no longer holds depends on nothing.
     fn slice(&self, n: u32) -> Result<Slice, std::path::PathBuf> {
         let all = self.run.layout.run(self.run.slug).slices()?;
         Ok(all.into_iter().find(|s| s.n == n).unwrap_or_else(|| Slice {

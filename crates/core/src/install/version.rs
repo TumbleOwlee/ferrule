@@ -17,7 +17,7 @@ pub enum Mismatch {
     Locked(String),
 }
 
-/// `a` is a later `x.y.z` than `b`; false when either does not parse.
+/// `a` is a later `x.y.z` than `b`. False when either does not parse.
 fn later(a: &str, b: &str) -> bool {
     let parse = |v: &str| -> Option<Vec<u64>> { v.split('.').map(|n| n.parse().ok()).collect() };
     matches!((parse(a), parse(b)), (Some(a), Some(b)) if a > b)
@@ -51,7 +51,7 @@ impl Mismatch {
 pub const REPO: &str = "https://github.com/TumbleOwlee/ferrule";
 
 /// The version the project pins or its generated files were written by,
-/// when this binary is not it; the pin is named first.
+/// when this binary is not it. The pin is named first.
 #[must_use]
 pub fn version_mismatch(root: &Path) -> Option<Mismatch> {
     if let Some(pinned) = config::Config::load(root).ok().and_then(|c| c.version)

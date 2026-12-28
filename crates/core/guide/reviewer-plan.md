@@ -38,4 +38,6 @@ Check `plan.md` against `spec-diff.md`, spec-fidelity axis only:
 - `ferrule run plan-diff {slug}` (and the `spec-diff.md` sections the revision touched). Every changed section gets every check of this guide, not only the lines your findings named.
 <!-- include: reviewer-follow-up-end -->
 
+<!-- include: human-text -->
+
 <!-- include: reviewer-output -->

@@ -405,7 +405,7 @@ pub fn deny_rules(allow: &[String]) -> Vec<String> {
 }
 
 /// The ferrule commands that replace a denied git or GitHub write and that
-/// `ferrule setup install` allows; `run cleanup` and `gate approve` are left out.
+/// `ferrule setup install` allows. `run cleanup` and `gate approve` are left out.
 pub const ALLOWED: &[&str] = &[
     "ferrule stage commit",
     "ferrule pr push",

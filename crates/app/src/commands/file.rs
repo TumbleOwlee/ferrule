@@ -14,7 +14,7 @@ Output:
   more than one FILE, each list follows a `== <file> ==` line. --depth <n>
   keeps the headings of level n and above (`--depth 2`: `#` and `##`).
 Refusals (stderr, exit 1):
-  cannot read <file>: <error>    The file is missing or unreadable; the other
+  cannot read <file>: <error>    The file is missing or unreadable. The other
                                  files still list.
 Exit codes: 0 ok, 1 a file could not be read, 2 usage, 4 internal error.";
 
@@ -25,7 +25,7 @@ Output:
   the headings were given, trailing blank lines dropped. No status line.
 Refusals (stderr, exit 1):
   no section matched:            Followed by the unmatched HEADING texts, one
-                                 per line; matched sections still print. List
+                                 per line. Matched sections still print. List
                                  the file's headings with `ferrule file
                                  headings FILE`, or add --prefix.
   cannot read <file>: <error>    The file is missing or unreadable.
@@ -33,7 +33,7 @@ Exit codes: 0 every heading matched, 1 refused, 2 usage, 4 internal error.
 Examples:
   ferrule file section Status Scope docs/specs/mb/requirements.md
   ferrule file section Status 'Open questions' docs/specs/x.md
-  (headings first, the file last; quote a heading that has spaces)";
+  (headings first, the file last, quote a heading that has spaces)";
 
 #[derive(Debug, Subcommand)]
 pub enum FileCommand {

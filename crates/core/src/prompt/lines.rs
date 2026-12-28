@@ -192,7 +192,7 @@ fn plan(text: &str, out: &mut Vec<String>) {
 }
 
 /// The agents' decisions below line `seen`, as
-/// `- [<ID> — ]<choice>[ — <why>][ (<agent>)]`; the user's are settled.
+/// `- [<ID> — ]<choice>[ — <why>][ (<agent>)]`. The user's are settled.
 fn decisions(text: &str, seen: usize, confirm: &mut Vec<String>) {
     for d in artifacts::current(text, seen) {
         if d.by != artifacts::By::Chosen {

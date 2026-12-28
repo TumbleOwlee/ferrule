@@ -108,7 +108,7 @@ enum Step {
     Rust(fn(&Connection) -> Result<(), Error>),
 }
 
-/// Schema migrations, append-only; the database's `user_version` counts
+/// Schema migrations, append-only. The database's `user_version` counts
 /// those applied.
 const MIGRATIONS: &[Step] = &[
     Step::Sql(
@@ -262,7 +262,7 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    /// The database file at `path`, migrated to the current schema; created
+    /// The database file at `path`, migrated to the current schema. Created
     /// first (with its directory) when `create` is set.
     pub fn open(path: &Path, create: bool) -> Result<Self, OpenError> {
         if !path.exists() {
@@ -299,11 +299,11 @@ pub struct Board {
 }
 
 impl Board {
-    /// The board `site` resolves to; `None` when there is none, which
+    /// The board `site` resolves to. `None` when there is none, which
     /// reads as an empty board. Never creates one. A release build uses the
     /// shared board. A dev build uses its copy when it has one, else the
     /// shared board when its schema equals the build's, else takes a copy
-    /// of an older one; a newer one is refused.
+    /// of an older one. A newer one is refused.
     pub fn open_existing(site: &Site) -> Result<Option<Self>, OpenError> {
         resolve(site, false)
     }
@@ -389,7 +389,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Writes inside [`Board::write`]; it reads through [`Reader`]'s methods.
+/// Writes inside [`Board::write`]. It reads through [`Reader`]'s methods.
 pub struct Writer<'a> {
     reader: Reader<'a>,
 }
@@ -453,7 +453,7 @@ fn open_plain(path: &Path) -> Result<Connection, OpenError> {
     Ok(conn)
 }
 
-/// The schema version of the database at `path`; `None` when absent.
+/// The schema version of the database at `path`. `None` when absent.
 fn schema(path: &Path) -> Result<Option<u32>, OpenError> {
     if !path.exists() {
         return Ok(None);

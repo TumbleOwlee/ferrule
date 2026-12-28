@@ -36,7 +36,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// The `ci=refused` line of a refusal; `None` for other failures.
+    /// The `ci=refused` line of a refusal. `None` for other failures.
     #[must_use]
     pub fn refusal(&self, slug: &str) -> Option<Refusal> {
         match self {

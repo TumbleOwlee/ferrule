@@ -38,7 +38,7 @@ struct ShowPart<'a> {
 }
 
 impl ShowPart<'_> {
-    /// `text`, a card as `board::show` renders it, cut to this part; `log`
+    /// `text`, a card as `board::show` renders it, cut to this part. `log`
     /// is its log as `(at, body)`, already cut to the part's event.
     fn cut(&self, text: &str, mut log: Vec<(String, String)>) -> String {
         let fields = text.split("---\n").nth(1).unwrap_or("");
@@ -77,7 +77,7 @@ Output:
                              they were logged. Nothing when no line
                              matches.
 Filters: --event <name> keeps that event's lines (`follow-up`, `spec-delta`,
-`commit`, ...); --last <n> the latest n of them.
+`commit`, ...). --last <n> the latest n of them.
 Refusals:
   events=refused reason=card hint=check the slug with `ferrule board list`
                              No such run (exit 1).
@@ -86,15 +86,15 @@ Examples:
   ferrule board events <slug> --event follow-up
   ferrule board events <slug> --event spec-delta --last 5
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const BOARD_AFTER_LONG_HELP: &str = "\
 Output:
-  <state> <id>  <title>      One line per card, parents before their stages;
-                             the title is the card's `title` field, if any.
+  <state> <id>  <title>      One line per card, parents before their stages.
+                             The title is the card's `title` field, if any.
                              Nothing when there is no board yet.
-Filters: --state keeps the cards in that state (repeat for several);
+Filters: --state keeps the cards in that state (repeat for several).
 --run <slug> keeps that run's parent and its stages. Both together keep the
 cards that match both.
 Exit codes: 0 ok, 4 internal error.
@@ -102,7 +102,7 @@ Examples:
   ferrule board list --state inprogress --state inreview
   ferrule board list --run <slug>
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const DUMP_AFTER_LONG_HELP: &str = "\
@@ -111,8 +111,8 @@ Output:
   cards, events, `waiting` stop and `archived` marker. A board with no run
   prints `{\"version\":1,\"runs\":[]}`. The global `--format` option is
   ignored: the output is always JSON.
-Filters: --run <slug> keeps that run; --state keeps the runs whose card is in
-that state (repeat for several), each with all its stage cards; --archived
+Filters: --run <slug> keeps that run. --state keeps the runs whose card is in
+that state (repeat for several), each with all its stage cards. --archived
 adds the archived runs after the live ones.
 Exit codes: 0 ok, 4 internal error.
 Examples:
@@ -120,7 +120,7 @@ Examples:
   ferrule board dump --state inreview --state inprogress
   ferrule board dump --run <slug> --archived
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const SHOW_AFTER_LONG_HELP: &str = "\
@@ -129,20 +129,20 @@ Output:
   id: <id>                   parent for a stage card, state, then the fields),
   state: <state>             then one `<UTC minute> <event> ...` line per log
   ---                        entry, oldest first.
-Filters: --fields prints only the frontmatter; --log only the log lines.
+Filters: --fields prints only the frontmatter. --log only the log lines.
 --event <name> keeps the log lines of that event (`commit`, `gauntlet`,
-`test-red`, ...), --last <n> the latest n of them; either one still prints
+`test-red`, ...), --last <n> the latest n of them. Either one still prints
 the frontmatter unless --log is given.
 Examples:
   ferrule board show <slug>.s1 --log --last 5
   ferrule board show <slug>.s1 --event commit
 Refusals:
   card-show=refused reason=card
-                             No such card; check it with
+                             No such card. Check it with
                              `ferrule board list` (hint= says so)
 Exit codes: 0 ok, 1 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const FIELD_AFTER_LONG_HELP: &str = "\
@@ -154,7 +154,7 @@ Fields:
   state                      open, inprogress, inreview or done
   log:<key>                  The value last logged under <key>: a `<key>=`
                              event's or a `<key>=` on any line, so
-                             `log:commit` is the last `commit=<sha>`; a
+                             `log:commit` is the last `commit=<sha>`. A
                              line's free text never counts
   pass-sha                   The `sha=` of the last `gauntlet=pass` line
 
@@ -164,26 +164,26 @@ Examples:
   ferrule board field <slug>.s1 pass-sha
 Exit codes: 0 ok, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const NEW_AFTER_LONG_HELP: &str = "\
 Output:
-  (nothing)                      The card was created; exit 0.
+  (nothing)                      The card was created. Exit 0.
 Refusals:
-  card-new=refused reason=exists The card exists already; pick another id, or
+  card-new=refused reason=exists The card exists already. Pick another id, or
                                  change it with `ferrule board set`
   card-new=reject reason=key key=<k>
-                                 <k> is not a field of this kind of card; the
+                                 <k> is not a field of this kind of card. The
                                  hint lists the allowed ones (see Fields)
   card-new=reject reason=arg arg=<a>
-                                 A field argument without `=`; write key=value
+                                 A field argument without `=`. Write key=value
   card-new=reject reason=owned key=<k>
                                  Only a ferrule command sets <k> (gate2,
-                                 gate4, branch, worktree, issue, pr);
-                                 the hint names it
+                                 gate4, branch, worktree, issue, pr).
+                                 The hint names it
   card-new=reject reason=state state=done
-                                 A stage card cannot start done; create it
+                                 A stage card cannot start done. Create it
                                  open and move it once its commit is verified
 Every refusal ends in `hint=<fix>`. Nothing is created on a refusal.
 Fields (`ferrule board set` takes the same):
@@ -200,61 +200,61 @@ Fields (`ferrule board set` takes the same):
                                  (approve gate2), kind and epic (`run init`
                                  of a slice, `gate approve gate1 --epic`),
                                  issue, slices and split (`ferrule issue
-                                 file`; gate2 files the issue too), pr
+                                 file`, gate2 files the issue too), pr
                                  (`ferrule pr open`, or the first `pr push`).
 Exit codes: 0 ok, 1 refused (exists), 2 rejected input, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const SET_AFTER_LONG_HELP: &str = "\
 Output:
   (nothing)                      The fields were written, all in one
-                                 transaction; exit 0.
+                                 transaction. Exit 0.
 Refusals:
-  card-set=refused reason=card   No such card; check it with
+  card-set=refused reason=card   No such card. Check it with
                                  `ferrule board list`
   card-set=reject reason=key key=<k>
-                                 <k> is not a field of this kind of card; the
+                                 <k> is not a field of this kind of card. The
                                  hint lists the allowed ones, also under
                                  Fields in `ferrule board new --help` (do not
                                  hand-set the ones the workflow commands
                                  write: gate1, arch, gate2, gate4,
-                                 branch, issue, pr, slices, split);
-                                 every key is checked first, so nothing is
+                                 branch, issue, pr, slices, split).
+                                 Every key is checked first, so nothing is
                                  written
   card-set=reject reason=arg arg=<a>
-                                 A field argument without `=`; write key=value;
-                                 nothing is written
+                                 A field argument without `=`. Write key=value.
+                                 Nothing is written
   card-set=reject reason=owned key=<k>
                                  Only a ferrule command gives <k> a value
                                  (gate2, gate4, branch, worktree,
-                                 issue, pr); the hint names it. `<k>=`
-                                 clears one; nothing is written
+                                 issue, pr). The hint names it. `<k>=`
+                                 clears one. Nothing is written
 Every refusal ends in `hint=<fix>`.
 Exit codes: 0 ok, 1 refused (card), 2 rejected input, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const MOVE_AFTER_LONG_HELP: &str = "\
 Output:
   (nothing)                      Moved, and `moved=<state>` logged on the card.
                                  Moving to the card's own state is a no-op.
-  pr-body=pushed                 The run has a PR; its body was
+  pr-body=pushed                 The run has a PR. Its body was
                                  re-rendered and pushed.
-  pr-body=unchanged              The run has a PR; the body did not change.
+  pr-body=unchanged              The run has a PR. The body did not change.
   pr-body=refused reason=stage-ref stage-ref=<t> hint=<fix>
                                  The body names a stage <t> that does not exist.
-  pr-body=failed                 The host could not be reached; the move
+  pr-body=failed                 The host could not be reached. The move
                                  stands (details on stderr).
 Refusals:
-  card-move=refused reason=card  No such card; check it with
+  card-move=refused reason=card  No such card. Check it with
                                  `ferrule board list`
   card-move=refused reason=<r> from=<s> to=<s> hint=<fix>
-                                 The board forbids the move; nothing changes.
+                                 The board forbids the move. Nothing changes.
 Reasons:
-  transition                     Not an allowed move for this kind of card; the
+  transition                     Not an allowed move for this kind of card. The
                                  hint names the moves allowed from its state:
                                    stage:  open -> inprogress
                                            inprogress -> inreview
@@ -267,30 +267,30 @@ Reasons:
   blocked-by                     A stage moved to inprogress while a card in its
                                  `blocked-by` is not done
   commit                         A stage moved to done with no `commit=` in its
-                                 log; commit it with `ferrule stage commit`
+                                 log. Commit it with `ferrule stage commit`
   unverified                     A stage moved to done whose `commit=` sha no
-                                 run `pushed=` or `gauntlet=pass` covers;
+                                 run `pushed=` or `gauntlet=pass` covers.
                                  `ferrule pr push` logs the `pushed=` that does
   gate2                          The parent moved to inprogress before its
-                                 `gate2` field is set; `ferrule gate approve`
+                                 `gate2` field is set. `ferrule gate approve`
 Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason),
 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const LOG_AFTER_LONG_HELP: &str = "\
 Output:
   (nothing)                      The line was appended, stamped with the UTC
-                                 minute; exit 0.
+                                 minute. Exit 0.
 Refusals:
-  card-log=refused reason=card   No such card; check it with
+  card-log=refused reason=card   No such card. Check it with
                                  `ferrule board list`
   card-log=reject reason=<r> event=<e> hint=<fix>
-                                 The vocabulary refuses the line; nothing is
+                                 The vocabulary refuses the line. Nothing is
                                  appended. <e> is the event without its `=`.
 Reasons:
-  event                          Not an event; `ferrule board vocab` lists them
+  event                          Not an event. `ferrule board vocab` lists them
   key                            A `key=value` the event does not take (a
                                  `stop` also needs `kind=`)
   scope                          The event is for the other card kind (stage
@@ -303,19 +303,19 @@ Reasons:
   length                         The line, timestamp included, is over 160
                                  characters
   budget                         The stage card has used its `read` budget
-                                 (3, or `read_budget` of `ferrule.toml`); never
+                                 (3, or `read_budget` of `ferrule.toml`), never
                                  read past it: stop with status=blocked
-  reason=typed                   A `note` that starts with an event's name;
+  reason=typed                   A `note` that starts with an event's name.
                                  `use=<event>` names the event to log instead
-  reason=inprogress              `commit=` on a card still in `inprogress`;
+  reason=inprogress              `commit=` on a card still in `inprogress`.
                                  `move=inreview` says to move it first
   reason=owner                   An event only a ferrule command writes (the
                                  `owner` column of `board vocab` says
-                                 `ferrule`), e.g. `gauntlet=`; the hint names
+                                 `ferrule`), e.g. `gauntlet=`. The hint names
                                  the command that logs it
   The `hint=` of `reason=value` and `reason=key` names what that event
   takes, e.g. the one-of set (`checks=` takes pass|fail), required keys
-  (`stop` needs `kind=question|approval|stage|blocked`; `spec-delta` needs
+  (`stop` needs `kind=question|approval|stage|blocked`, `spec-delta` needs
   `origin=user|review|impl`) and whether `-- text` is required, optional or
   not allowed.
   `[ids]` in a hint or in `board vocab` is an optional list of fixed spec IDs
@@ -323,7 +323,7 @@ Reasons:
   The hint of a value refusal names what that event takes.
 Exit codes: 0 ok, 1 refused (no such card), 2 rejected line, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board
 
 Examples:
@@ -335,21 +335,21 @@ const VOCAB_AFTER_LONG_HELP: &str = "\
 Output:
   A table, one event per line, with the columns
   scope       stage, parent or both: the cards the event may be logged on
-  event       The name; a trailing `=` means the value follows it (`commit=`)
+  event       The name. A trailing `=` means the value follows it (`commit=`)
   values      For a valued event: `any` or the allowed values, `|`-separated
   positional  Words before the keys: `id,kind` (a spec ID, then added,
               changed or dropped) or `[ids]` (optional fixed spec IDs like MB-R-001, comma-separated
               without spaces if several)
   keys        The `key=value` arguments the event accepts
   text        Whether `-- <free text>` is no, yes or required
-  owner       `agent` for an event `board log` takes; `ferrule` for one only a
+  owner       `agent` for an event `board log` takes. `ferrule` for one only a
               ferrule command logs (`board log` refuses it, reason=owner)
-Filters: --event <name> keeps that event (with or without its `=`); --kind
+Filters: --event <name> keeps that event (with or without its `=`). --kind
 stage|parent keeps the events that card kind takes (`both` events count for
 either).
 Refusals:
   vocab=none hint=no such event for this card kind; ferrule board vocab lists them all
-              No event matches the filters; exit 1.
+              No event matches the filters. Exit 1.
 Exit codes: 0 ok, 1 nothing matched, 4 internal error.
 See: ferrule guide show board";
 
@@ -371,7 +371,7 @@ Refusals:
                                  again.
 Exit codes: 0 ok, 2 refused, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show board";
 
 const HINT_KEY_VALUE: &str = "pass each field as key=value";
@@ -385,7 +385,7 @@ pub enum BoardCommand {
     /// List every card with its state and title.
     #[command(after_long_help = BOARD_AFTER_LONG_HELP)]
     List {
-        /// Only cards in this state; repeat for several.
+        /// Only cards in this state. Repeat for several.
         #[arg(long, value_enum)]
         state: Vec<CardState>,
         /// Only this run's cards: its parent and its stages.
@@ -398,7 +398,7 @@ pub enum BoardCommand {
         /// Only this run.
         #[arg(long, value_name = "SLUG")]
         run: Option<String>,
-        /// Only runs whose card is in this state; repeat for several.
+        /// Only runs whose card is in this state. Repeat for several.
         #[arg(long, value_enum)]
         state: Vec<CardState>,
         /// Archived runs too.
@@ -436,7 +436,7 @@ pub enum BoardCommand {
         #[arg(long, value_name = "NAME")]
         event: Option<String>,
     },
-    /// Print one value of a card; nothing when absent.
+    /// Print one value of a card. Nothing when absent.
     #[command(after_long_help = FIELD_AFTER_LONG_HELP)]
     Field {
         /// Card id: `<slug>` or `<slug>.s<n>`.
@@ -459,13 +459,13 @@ pub enum BoardCommand {
         #[arg(value_name = "KEY=VALUE")]
         fields: Vec<String>,
     },
-    /// Set frontmatter fields; an empty value removes one.
+    /// Set frontmatter fields. An empty value removes one.
     #[command(after_long_help = SET_AFTER_LONG_HELP)]
     Set {
         /// Card id: `<slug>` or `<slug>.s<n>`.
         #[arg(value_parser = ferrule_core::card::board::parse_card_id)]
         card: String,
-        /// Frontmatter fields, `key=value` each; `key=` removes one.
+        /// Frontmatter fields, `key=value` each. `key=` removes one.
         #[arg(required = true, value_name = "KEY=VALUE")]
         fields: Vec<String>,
     },
@@ -487,7 +487,7 @@ pub enum BoardCommand {
         /// Card id: `<slug>` or `<slug>.s<n>`.
         #[arg(value_parser = ferrule_core::card::board::parse_card_id)]
         card: String,
-        /// `<name>` or `<name>=<value>`; `board vocab` lists them.
+        /// `<name>` or `<name>=<value>`. `board vocab` lists them.
         event: String,
         /// The event's arguments: `[positional…] [key=value…] [-- free text]`.
         #[arg(
@@ -516,7 +516,7 @@ pub enum BoardCommand {
     },
 }
 
-/// The board this checkout's build resolves to; `None` when there is none
+/// The board this checkout's build resolves to. `None` when there is none
 /// yet, which reads as an empty board.
 pub(crate) fn store() -> io::Result<Option<Board>> {
     let board = Board::open_existing(&Site::current()).map_err(internal)?;
@@ -549,7 +549,7 @@ pub(crate) fn create_store() -> io::Result<Board> {
     Ok(board)
 }
 
-/// The board's database when `id` names a card on it; `None` otherwise.
+/// The board's database when `id` names a card on it. `None` otherwise.
 pub(crate) fn card_store(id: &str) -> io::Result<Option<Board>> {
     match store()? {
         Some(s) if s.read(|r| r.state(id)).map_err(internal)?.is_some() => Ok(Some(s)),
@@ -566,7 +566,7 @@ fn state(s: CardState) -> State {
     }
 }
 
-/// `key=value` arguments; the first without `=` is returned as the error.
+/// `key=value` arguments. The first without `=` is returned as the error.
 fn key_values(args: &[String]) -> Result<Vec<(String, String)>, String> {
     args.iter()
         .map(|a| {
@@ -873,7 +873,7 @@ fn bad_key(verb: &'static str, key: &str, card: &str) -> Refusal {
 }
 
 /// A value for a key only ferrule commands set, refused naming the
-/// command; clearing one is not refused. A key the card's kind does not take
+/// command. Clearing one is not refused. A key the card's kind does not take
 /// is skipped: the board refuses it as a key.
 fn owned(verb: &'static str, card: &str, fields: &[(String, String)]) -> Option<Refusal> {
     let id = board::CardId::parse(card);
@@ -1030,7 +1030,7 @@ pub(super) fn commit(
     print_committed(&c, card, out)
 }
 
-/// The checks of `--adopt`, then `commit=` of HEAD on the card; no commit is made.
+/// The checks of `--adopt`, then `commit=` of HEAD on the card. No commit is made.
 pub(super) fn adopt(
     card: &str,
     sha: &str,

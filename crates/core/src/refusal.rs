@@ -102,7 +102,7 @@ impl Refusal {
         self
     }
 
-    /// The fix, printed last as ` hint=<fix>`; newlines become spaces.
+    /// The fix, printed last as ` hint=<fix>`. Newlines become spaces.
     #[must_use]
     pub fn hint(mut self, fix: impl Into<String>) -> Self {
         let fix: String = fix.into();
@@ -110,7 +110,7 @@ impl Refusal {
         self
     }
 
-    /// The exit code; [`Exit::Refused`] unless set.
+    /// The exit code. [`Exit::Refused`] unless set.
     #[must_use]
     pub fn exit(mut self, exit: Exit) -> Self {
         self.exit = exit;

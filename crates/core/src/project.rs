@@ -12,7 +12,7 @@ pub const DIR: &str = ".ferrule";
 /// The project root: `$CLAUDE_PROJECT_DIR` when the agent host sets it,
 /// else the top of the checkout holding the current directory. At that
 /// top (or outside git) it is an empty path, so paths joined onto it print
-/// relative (`docs/specs/…`, never `./docs/specs/…`); from a subdirectory
+/// relative (`docs/specs/…`, never `./docs/specs/…`). From a subdirectory
 /// it is the top's absolute path, so a command finds the same files there.
 #[must_use]
 pub fn root() -> PathBuf {

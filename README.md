@@ -4,25 +4,34 @@
 
 [![Claude](https://img.shields.io/badge/Claude-D97757?logo=claude&logoColor=fff)](#) [![Release](https://github.com/TumbleOwlee/ferrule/actions/workflows/release.yml/badge.svg)](https://github.com/TumbleOwlee/ferrule/actions/workflows/release.yml)
 
-Ferrule turns a behavior change into a gated run: a brief, an architecture, a plan, test-driven stages in an isolated worktree, an independent review and a pull request. Each step is done by a dedicated agent and approved by you. The rules that hold it together (the task board, spec IDs, approvals, which git and GitHub calls are allowed) live in typed, tested Rust instead of in prompts and shell scripts, so an agent cannot quietly skip them.
+Ferrule turns a behavior change into a gated run:
+
+1. A brief, an architecture and a plan
+2. Test-driven stages in an isolated worktree
+3. An independent review
+4. A pull request
+
+A dedicated agent does each step, and you approve it. The rules live in typed, tested Rust instead of prompts and shell scripts, so an agent cannot quietly skip them.
 
 > **Status:** early and under active development (v0.1). Commands and file formats may still change between releases.
 
+**Contents:** [Motivation](#motivation) · [Workflow](#workflow) · [Quick start](#quick-start) · [Installed files](#installed-files) · [Commands](#commands) · [Guide topics](#guide-topics) · [Configuration](#configuration) · [The guard](#the-guard) · [Development](#development)
+
 ## Motivation
 
-Coding agents are good at writing code and bad at following process. Ask one to work spec-first and it will, until a shortcut looks faster: a commit straight to main, a review it runs on its own code, a spec edited after the fact. Instructions alone do not hold.
+Coding agents are good at writing code and bad at following process. An agent told to work spec-first does so until a shortcut looks faster. Then it commits straight to main, reviews its own code or edits the spec after the fact.
 
 Ferrule moves the process out of the prompt:
 
-- **State is on a board, not in the conversation.** Every step moves a card in `.ferrule/state.db`, so an interrupted run can be resumed, reconciled with git and the host, or rebuilt.
-- **Instructions arrive per step.** After each agent reports, `ferrule gate next` names the one guide topic that applies now. No agent reads ahead or carries the whole workflow in context.
-- **Mechanical steps are commands.** Commits, pushes, issues and PR bodies are assembled by ferrule from the run's files, never retyped by an agent.
-- **Verification is re-run, not trusted.** A reported commit is checked, the gauntlet runs in the worktree, and the reviewer is always a different agent from the implementer.
-- **Shortcuts are refused.** A shell guard blocks the raw git and `gh` calls ferrule replaces, and git hooks keep main untouchable whatever slipped through.
+- **State is on a board, not in the conversation.** Every step moves a card in `.ferrule/state.db`. An interrupted run can be resumed, reconciled or rebuilt.
+- **Instructions arrive per step.** `ferrule gate next` names the one guide topic that applies now. No agent carries the whole workflow in its context.
+- **Mechanical steps are commands.** Ferrule assembles commits, pushes, issues and PR bodies from the run's files. No agent retypes them.
+- **Verification is re-run, not trusted.** Ferrule checks each reported commit and runs the project's checks itself. The reviewer is never the agent that wrote the code.
+- **Shortcuts are refused.** A shell guard blocks the raw git and `gh` calls ferrule replaces. Git hooks protect the main branch.
 
 ## Workflow
 
-A run starts with `/fe-feature` in Claude Code. You approve at each gate; between gates, agents work on their own.
+A run starts with `/fe-feature` in Claude Code. You approve at each gate. Between gates, the agents work on their own.
 
 ```mermaid
 flowchart LR
@@ -34,241 +43,293 @@ flowchart LR
     G4 --> CL["Cleanup"]
 ```
 
-| Step | Agent | Produces |
+| Step | Agent | Result |
 |---|---|---|
-| Gate 1: brief | `fe-author` | Scenarios, requirements and edge cases, grilled out of you one question at a time |
-| Architecture | `fe-architect`, `fe-checker` | Types, modules, ownership and interactions, with a capped summary to approve; two read-only design checks, comprehension and zoom-out, whose findings go back to the architect in a loop of up to 3 check runs before the stop |
-| Gate 2: plan | `fe-planner` | Stages with files and dependencies, fixed spec IDs; on approval the tracking issue is filed and the worktree created |
-| Stages | `fe-implementer` | Strict test-first commits, one stage at a time, pushed to a draft PR |
-| Gate 3: review | `fe-reviewer` | An independent review against the spec, the architecture and the repo's standards |
-| Gate 4: PR | `fe-author` | The final PR body and follow-up issues; the run ends when the PR is ready and CI is green |
+| Gate 1: brief | `fe-author` | Scenarios, requirements and edge cases, worked out with you in questions |
+| Architecture | `fe-architect`, `fe-checker` | Types, modules, ownership and interactions, with a short summary to approve |
+| Gate 2: plan | `fe-planner` | Stages with their files and dependencies, and fixed spec IDs |
+| Stages | `fe-implementer` | Test-first commits, one stage at a time, pushed to a draft PR |
+| Gate 3: review | `fe-reviewer` | A review against the spec, the architecture and the repo's standards |
+| Gate 4: PR | `fe-author` | The final PR text and follow-up issues |
 
-Merging stays with you, outside the workflow.
+- **Design checks.** `fe-checker` checks the architecture before you see it, once for comprehension and once for the wider picture. Findings go back to the architect, for at most 3 check runs.
+- **Gate 2 approval.** Your approval files the tracking issue and creates the worktree.
+- **End of a run.** A run ends when the PR is ready and CI is green. Merging stays with you.
 
-**Early stops.** A small brief (up to 3 entries) skips the brief's own stop: it is approved with the architecture, or with the plan when the brief has at most 1 entry. A larger brief stops at every gate. The brief's size decides, not a choice you make.
+### Early stops
 
-**Epics.** A feature too big for one run becomes an epic: its run settles the shared core and cuts the feature into slices, each filed as an issue and later done as a normal run.
+The size of the brief decides how often a run stops before the stages:
+
+| Entries in the brief | The brief is approved |
+|---|---|
+| 0 or 1 | With the plan |
+| 2 or 3 | With the architecture |
+| More than 3 | At a stop of its own |
+
+### Epics
+
+A feature too big for one run becomes an epic. The epic's run settles the shared core and cuts the feature into slices. Each slice is filed as an issue and later done as a normal run.
 
 ### Entry points
 
 | Skill | Use it to |
 |---|---|
-| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, spec areas and gauntlet for a repository, once after install |
+| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, spec areas and gauntlet, once after install |
 | `/fe-feature` | Drive one behavior change through the full workflow |
 | `/fe-request` | Turn a requirement into an approved brief and a tracking issue, and stop there |
 | `/fe-review` | Review someone else's open PR against its ticket's spec |
 
 ## Quick start
 
-Install the binary, either from a [release](https://github.com/TumbleOwlee/ferrule/releases) (Linux and Windows builds) or with Cargo:
+1. Install the binary from a [release](https://github.com/TumbleOwlee/ferrule/releases) for Linux or Windows, or with Cargo:
 
-```sh
-cargo install --git https://github.com/TumbleOwlee/ferrule --tag v<version> --locked ferrule
-```
+   ```sh
+   cargo install --git https://github.com/TumbleOwlee/ferrule --tag v<version> --locked ferrule
+   ```
 
-Set up a repository and commit what it writes:
+2. Set up a repository and commit what this writes:
 
-```sh
-cd <repository>
-ferrule setup install
-```
+   ```sh
+   cd <repository>
+   ferrule setup install
+   ```
 
-Then, in Claude Code:
-
-1. Run `/fe-bootstrap` once, so the repository has a spec to work against.
-2. Run `/fe-feature` with the change you want.
+3. In Claude Code, run `/fe-bootstrap` once, so the repository has a spec to work against.
+4. Run `/fe-feature` with the change you want.
 
 ## Installed files
 
-`ferrule setup install` detects the project's stack and writes:
+`ferrule setup install` detects the project's stack and writes these files. All of them are committed except `.git/hooks/`.
 
-| Path | Committed | What |
-|---|---|---|
-| `.ferrule/ferrule.toml` | yes | Project settings, created once with a gauntlet for the detected stack (and `glow` as viewer when on `PATH`); later runs only move `version` |
-| `.ferrule/ferrule.lock` | yes | The installed version and the hash of every generated file and block |
-| `.ferrule/ferrule` | yes | Shim the hooks call: runs `ferrule`, or refuses with the install command when it is missing |
-| `.ferrule/.gitignore` | yes | Ignores the board, run files and worktrees |
-| `.ferrule/lefthook.yml` | yes | The git hooks, when the project uses lefthook (an `extends` block is added to its config) |
-| `.claude/agents/fe-{author,architect,planner,implementer,reviewer}.md` | yes | Identity, status line, never-do rules, the first `ferrule guide` topic |
-| `.claude/skills/fe-{feature,request,review,bootstrap}/SKILL.md` | yes | The entry points |
-| `.claude/settings.json` | yes | The hooks, the `permissions.deny` backstop and the `permissions.allow` rules for ferrule's write commands, merged into the file |
-| `AGENTS.md` | yes | A block between `<!-- ferrule:begin -->` and `<!-- ferrule:end -->` |
-| `CLAUDE.md` | yes | An `@AGENTS.md` line when it has none |
-| `docs/specs/README.md` | yes | The ID and numbering rules, when the file is missing |
-| `.git/hooks/{pre-commit,commit-msg,pre-push}` | no | Without lefthook or husky |
+| Path | Content |
+|---|---|
+| `.ferrule/ferrule.toml` | Project settings, with a gauntlet for the detected stack |
+| `.ferrule/ferrule.lock` | The installed version and a hash of every generated file and block |
+| `.ferrule/ferrule` | The shim the hooks call. It runs `ferrule`, or names the install command when it is missing |
+| `.ferrule/.gitignore` | Ignores the board, run files and worktrees |
+| `.ferrule/lefthook.yml` | The git hooks, for a project that uses lefthook |
+| `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer and reviewer |
+| `.claude/skills/fe-*/SKILL.md` | The [entry points](#entry-points) |
+| `.claude/settings.json` | Hooks and permission rules, merged into your file |
+| `AGENTS.md` | A block between `<!-- ferrule:begin -->` and `<!-- ferrule:end -->` |
+| `CLAUDE.md` | An `@AGENTS.md` line, when it has none |
+| `docs/specs/README.md` | The rules for specs and their IDs, when the file is missing |
+| `.git/hooks/{pre-commit,commit-msg,pre-push}` | The git hooks, for a project without lefthook or husky |
 
-**Upgrading.** Install the new binary and run `ferrule setup install` again. A generated file whose hash matches the lock is replaced; one you edited is kept, with the new version next to it as `<name>.ferrule-new`. A file at a generated path that ferrule never wrote is refused unless `--force`. `ferrule setup uninstall [--purge]` removes what was added.
+Ferrule creates `ferrule.toml` once. Later installs change only its `version`, and add `glow` as viewer when none is set and `glow` is on your `PATH`.
 
-**Version pinning.** The project records the version it was installed with. A binary whose version differs from `ferrule.toml` or `ferrule.lock` refuses every command but `setup` and names the fix: an older binary says which tag to `cargo install`, a newer one says to run `ferrule setup install` and commit the updated files.
+### Upgrading
+
+Install the new binary and run `ferrule setup install` again. What happens to a generated file depends on its state:
+
+| File | Result |
+|---|---|
+| Unchanged since the last install | Replaced |
+| Edited by you | Kept, with the new version next to it as `<name>.ferrule-new` |
+| Not written by ferrule | Refused, unless you pass `--force` |
+
+`ferrule setup uninstall` removes what was added.
+
+### Version pinning
+
+The project records the version it was installed with. A binary of another version refuses every command except `setup` and names the fix:
+
+- An older binary names the tag to `cargo install`.
+- A newer binary asks you to run `ferrule setup install` and commit the updated files.
 
 ## Commands
 
-Commands are grouped by what they act on. Most are run by the orchestrating agent, not by hand; the ones you are likely to type yourself are `board list`, `run status` and `guide show`. `ferrule <command> --help` prints the full help for a command, with its `Output:`, `Refusals:` and `See: ferrule guide show <topic>` sections.
+Agents run most commands. You are likely to type `board list`, `run status` and `guide show` yourself.
+
+`ferrule <command> --help` describes a command in full, with its output and refusals. `<slug>` is the run's name, `s<n>` a stage and `<card>` a run or stage card.
 
 ### Setup
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule setup install [--stack s] [--force]` | Set up or upgrade `.ferrule/` and the Claude Code adapters |
-| `ferrule setup check` | Fail on drift between the installed files and the binary |
-| `ferrule setup uninstall [--purge]` | Remove what `setup install` added |
+| `ferrule setup install [--stack s] [--force]` | Set up or upgrade ferrule in this repository |
+| `ferrule setup check` | Fail when the installed files differ from what the binary would write |
+| `ferrule setup uninstall [--purge]` | Remove what `setup install` added. `--purge` also deletes the board and all run files |
 
 ### Guide
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule guide show <topic> [--section <heading>…] [--slug <s>] [--stage s<n>]` | One topic, or some of its sections, with steps the card shows done marked, placeholders filled |
-| `ferrule guide list` | Every topic, grouped into orchestrator and agent topics |
+| `ferrule guide show <topic> [--section <heading>…] [--slug <s>] [--stage s<n>]` | Print a topic or some of its sections, filled in for a run |
+| `ferrule guide list` | List every topic, for the orchestrator and for agents |
 | `ferrule guide check` | Fail on a broken topic reference, section reference or tag |
 
 ### Run
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule run preflight` | Check the code host's CLI before a run starts: `gh` logged in, its login printed; skipped off GitHub |
-| `ferrule run init <slug> [--issue <n>] [--request] [--start-blocked]` | Start a run: parent card, run directory, the named issue's request and brief; a slice's milestone description (or epic); an open blocker refuses a slice until `--start-blocked`; `--request` marks a `/fe-request` run |
-| `ferrule run status <slug>` | Where a run stands: parent and stage cards, worktree, gauntlet, CI, last event |
-| `ferrule run diff <slug> [--specs] [--stat] [--base <ref>]` | The run branch's diff against main, in its worktree; `--uncommitted` for the work not yet committed |
-| `ferrule run log <slug>` | The run branch's commits against main |
-| `ferrule run plan-diff <slug>` | What changed in `plan.md` since the last plan review |
-| `ferrule run reconcile <slug> [--local]` | Cards against git, the run's branch against origin, and the issue, PR and PR body on the host, before an interrupted run resumes |
-| `ferrule run live-check <slug> start\|end` | Open or close the run's live check: while open, a `gh api` write to the `live-repo` named at gate 2 (`ferrule gate approve <slug> gate2 --live-repo <owner/name>`) is allowed |
-| `ferrule run rebase <slug> [--onto <base>]` | Rebase the run's branch onto its base (default `origin/<main>`, fetched) and log the rebased commits on the stage cards |
-| `ferrule run merge <slug> [--base <ref>]` | Merge the base (default `origin/<main>`, fetched) into the run's branch with a merge commit and record it; records a merge made by hand |
-| `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git; re-adds the worktree |
-| `ferrule run cleanup <slug>` | Remove worktree and branch, archive cards and artifacts |
-| `ferrule run abandon <slug> [--confirm]` | List, then on the user's word close the PR, delete branches and worktree, archive as abandoned |
-| `ferrule run metrics [<slug>]` | A run's metrics line (needs green or waived CI), or every line recorded |
-| `ferrule run export <slug> [--archive id] [--to dir]` | Write an archive back out as files |
+| `ferrule run preflight` | Check that `gh` is logged in. Skipped when the code host is not GitHub |
+| `ferrule run init <slug> [--issue <n>] [--request] [--start-blocked]` | Start a run, from an issue when one is named |
+| `ferrule run status <slug>` | Show where a run stands: cards, worktree, gauntlet, CI and last event |
+| `ferrule run diff <slug> [--specs] [--stat] [--base <ref>] [--uncommitted]` | Show the run branch's changes against main, or the uncommitted work |
+| `ferrule run log <slug>` | Show the run branch's commits against main |
+| `ferrule run plan-diff <slug>` | Show what changed in `plan.md` since the last plan review |
+| `ferrule run reconcile <slug> [--local]` | Compare the board with git and the host before an interrupted run resumes |
+| `ferrule run live-check <slug> start\|end` | Open or close the run's [live check](#live-checks) |
+| `ferrule run rebase <slug> [--onto <base>]` | Rebase the run's branch and record the new commits |
+| `ferrule run merge <slug> [--base <ref>]` | Merge the base into the run's branch, or record a merge made by hand |
+| `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git |
+| `ferrule run cleanup <slug>` | Remove the worktree and branch, and archive the run |
+| `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches and worktree, and archive the run |
+| `ferrule run metrics [<slug>]` | Print a run's metrics, or those of every recorded run |
+| `ferrule run export <slug> [--archive id] [--to dir]` | Write an archived run back out as files |
+
+- `run init --request` marks a `/fe-request` run.
+- `run init` refuses a slice with open blockers until you approve `--start-blocked`.
+- `run rebase` and `run merge` use a freshly fetched `origin/<main>` unless you name a base.
 
 ### Gate
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule gate approve <slug> <gate> [--<flag>…]` | Record an approval; gate 2 files the issue, adds the worktree and creates the stage cards from `plan.md`'s `## Shared` table |
-| `ferrule gate change <slug> <arch\|epic> -- <answer>` | Record a `change` answer at the architecture or epic stop: logs the design-check lines, keeps the check results and prints the relay line |
-| `ferrule gate ready <slug> <arch\|epic> [--fixed <IDs>] [--needs-user <IDs>]` | After the architect's `ready`: log a round `design-check` event per check of a pass-back, advance the check loop, and remove the stop's check results before the checks rerun |
-| `ferrule gate next <slug> <gate1\|gate2\|replan\|stage\|gate3\|gate4\|ci\|checks> <status…>` | The next step after an agent's status line, with the guide topic to read |
+| `ferrule gate approve <slug> <gate> [--<flag>…]` | Record an approval. Gate 2 also files the issue, adds the worktree and creates the stage cards |
+| `ferrule gate change <slug> <arch\|epic> -- <answer>` | Record that you asked for a change at the architecture or epic stop |
+| `ferrule gate ready <slug> <arch\|epic> [--fixed <IDs>] [--needs-user <IDs>]` | Record the architect's answer to the design checks, before they run again |
+| `ferrule gate next <slug> <position> <status…>` | Print the step after an agent's status line, with the guide topic to read |
+
+`<position>` is `gate1`, `gate2`, `replan`, `stage`, `gate3`, `gate4`, `ci` or `checks`.
 
 ### Stage
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule stage verify <slug> s<n> <sha>` | Verify a reported commit before anything is pushed |
-| `ferrule stage stop <slug> s<n> [--threads n]` | Stop or auto-continue a clean stage, logged on its card |
-| `ferrule stage tier <slug> s<n> [--after-blocker]` | Decide a green stage's tier and review point, logged on its card |
-| `ferrule stage commit <card> -m <msg>` | Commit for a stage in review: never on the main branch, trailers stripped, `commit=` logged |
-| `ferrule stage commit <card> -m <msg> --add <path>…` | Stage the paths first, then commit; refused with `reason=add` when git cannot stage one |
-| `ferrule stage commit <card> --adopt <sha>` | Log HEAD, committed outside ferrule, as the stage's `commit=` after strict checks; no new commit |
-| `ferrule stage commit <card> -m <msg> --replaced <old>=<new>` | Name a removed or rewritten test's replacement (repeatable, also with `--adopt`); logged on the card |
-| `ferrule stage commit --no-run -m <msg>` | The same outside a run |
-| `ferrule stage red <card> <test> [--mutation <text>]` | Run a test and log each failure it reports as the stage's proof |
-| `ferrule stage pins <card> <test> -- <text>` | Mark a test as pinning existing behaviour |
-| `ferrule stage replan <slug> start\|approve [--stops s1,…]` | Snapshot the plan and log `from=`; swap the uncommitted stage cards for the new plan's |
+| `ferrule stage verify <slug> s<n> <sha>` | Verify a reported commit before it is pushed |
+| `ferrule stage stop <slug> s<n> [--threads n]` | Decide whether a clean stage stops for you or continues |
+| `ferrule stage tier <slug> s<n> [--after-blocker]` | Decide how a stage is reviewed, and when |
+| `ferrule stage commit <card> -m <msg> [--add <path>…]` | Commit a stage in review, never on the main branch |
+| `ferrule stage commit <card> --adopt <sha>` | Record HEAD, committed outside ferrule, as the stage's commit |
+| `ferrule stage commit --no-run -m <msg>` | Commit outside a run |
+| `ferrule stage red <card> <test> [--mutation <text>]` | Run a test and record its failure as the stage's proof |
+| `ferrule stage pins <card> <test> -- <text>` | Mark a test that pins existing behavior |
+| `ferrule stage replan <slug> start\|approve [--stops s1,…]` | Start a re-plan, or swap the uncommitted stage cards for the new plan's |
+
+- `stage commit` strips attribution trailers from the message.
+- `--add` stages the paths before the commit.
+- `--replaced <old>=<new>` names the replacement of a removed or rewritten test. It is repeatable and also works with `--adopt`.
 
 ### CI
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule ci gauntlet <slug> [--level push\|review\|full] [--stage s<n>] [--force]` | Run the `ferrule.toml` gauntlet steps of one level (default full) in the run's worktree, cached by tree; `--stage` adds the tests the stage's diff adds or rewrites, and the review-level steps over the stage's crates for a batched or skipped stage; at full on a clean worktree the result is logged on the run card |
-| `ferrule ci wait <slug>` | Wait for the PR's checks, log `ci=`, print the next step and the failed run's errors |
-| `ferrule ci failed [<branch>] [--run <id>] [--job <name>] [--context <n>]` | The error lines of a failed CI run, the branch's latest unless `--run` names one, each with `n` lines after it |
+| `ferrule ci gauntlet <slug> [--level push\|review\|full] [--stage s<n>] [--force]` | Run the project's checks in the run's worktree |
+| `ferrule ci wait <slug>` | Wait for the PR's checks, record the result and print the errors of a failed run |
+| `ferrule ci failed [<branch>] [--run <id>] [--job <name>] [--context <n>]` | Print the error lines of a failed CI run, by default the branch's latest |
+
+- `--level` defaults to `full`. [Gauntlet](#gauntlet) explains the levels.
+- `--stage` adds the tests the stage adds or rewrites. For a batched or skipped stage, it also adds the review-level steps for the stage's crates.
+- A pass is cached until the code or the steps change. `--force` ignores the cache.
 
 ### Board
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule board list` | Every card |
-| `ferrule board dump [--run <slug>] [--state s…] [--archived]` | The board as one JSON document |
-| `ferrule board show <card>` | A card as markdown |
-| `ferrule board vocab` | The event vocabulary |
-| `ferrule board field <card> <field>` | A frontmatter field, `log:<key>`, `pass-sha` or `state` |
-| `ferrule board events <slug> [--event <name>]` | One event's log lines across a run's parent and stage cards |
+| `ferrule board list` | List every card |
+| `ferrule board show <card>` | Print a card as markdown |
+| `ferrule board field <card> <field>` | Print one value of a card: a field, `log:<key>`, `pass-sha` or `state` |
+| `ferrule board events <slug> [--event <name>]` | Print the log lines of a run and its stages |
+| `ferrule board vocab` | Print the events a log accepts |
+| `ferrule board dump [--run <slug>] [--state s…] [--archived]` | Print the board as one JSON document |
 | `ferrule board new <card> [--state s] [k=v…]` | Create a card |
 | `ferrule board set <card> k=v…` | Set or clear a card's fields |
-| `ferrule board log <card> <event> [pos…] [k=v…] [-- text]` | Append one event the vocabulary accepts |
-| `ferrule board move <card> <state>` | Move a card, refusing what the board's rules forbid; re-renders the run's PR body |
-| `ferrule board import <board-dir>` | Load a markdown board into `.ferrule/state.db`, all or nothing |
+| `ferrule board log <card> <event> [pos…] [k=v…] [-- text]` | Append an event to a card's log |
+| `ferrule board move <card> <state>` | Move a card when the rules allow it, and update the run's PR body |
+| `ferrule board import <board-dir>` | Load a markdown board, all or nothing |
 
 ### Spec
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule spec id [--dir <dir>] <ID>…` | Find spec entries by fixed ID as `file:line:text` |
-| `ferrule spec related <keyword>…` | Spec entries mentioning every keyword; refused past `search_max` hits |
-| `ferrule spec next <PREFIX> [--edge] [--count <n>] [--run <slug>]` | The next free fixed ID(s), counted from main (and the run) |
-| `ferrule spec refs <ID>… [--path <p>] [--ref <ref>]` | Every tracked line citing the IDs; refused past `search_max` hits |
-| `ferrule spec collisions <worktree> [<ref>]` | Fixed IDs both this branch and the target ref (default `origin/<main_branch>`) define |
-| `ferrule spec render <spec-diff> <part> [--only <ids>] [--with-unnumbered] [--issue-ids]` | Render scenarios, requirements, entries, changes or deferred points of a spec diff |
+| `ferrule spec id [--dir <dir>] <ID>…` | Find entries by ID, as `file:line:text` |
+| `ferrule spec related <keyword>…` | Find entries that mention every keyword |
+| `ferrule spec refs <ID>… [--path <p>] [--ref <ref>]` | Find every tracked line that cites the IDs |
+| `ferrule spec next <PREFIX> [--edge] [--count <n>] [--run <slug>]` | Print the next free IDs |
+| `ferrule spec collisions <worktree> [<ref>]` | List IDs that this branch and the target both define |
+| `ferrule spec render <spec-diff> <part> [--only <ids>] [--with-unnumbered] [--issue-ids]` | Render the scenarios, requirements, entries, changes or deferred points of a spec diff |
 
 ### File
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule file headings <file>…` | List a markdown file's headings, fenced code skipped |
-| `ferrule file section [--prefix] <heading>… <file>` | Print sections by heading text (`Status`, any case; `## Status` pins the level) |
+| `ferrule file headings <file>…` | List a markdown file's headings |
+| `ferrule file section [--prefix] <heading>… <file>` | Print sections by heading. `Status` matches any level, `## Status` only that one |
 
 ### Prompt
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule prompt lines [--seen n] <file>…` | The lines of approval files a prompt quotes, then `Confirm:` |
-| `ferrule prompt show [--no-lines] <file>…` | Open files in the `[viewer]` (else stdout) and record the run's approval marker; exit 3 for a summary over its cap |
-| `ferrule prompt render <slug> <kind> [--<flag>…]` | A stop's whole message (approval, question, notice) or the `approved` record; logs the stop |
+| `ferrule prompt render <slug> <kind> [--<flag>…]` | Print a stop's whole message, or the record of what was approved |
+| `ferrule prompt show [--no-lines] <file>…` | Open files in the viewer and record that you were shown them |
+| `ferrule prompt lines [--seen n] <file>…` | Print the lines of approval files that a message quotes |
 
 ### Issue
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule issue search [--state open\|closed\|all] <keyword>…` | Issues mentioning every keyword, as `#n [STATE] title`; refused past `search_max` hits |
-| `ferrule issue view <n\|url\|KEY>` | An issue's title, body and a one-line index of its comments; `--comment <n\|a-b>` or `--comments` prints them in full |
-| `ferrule issue request <n> [--spec\|--epic\|--slice-line\|--comments]` | A reused issue's original request, or the part named |
-| `ferrule issue body <slug> [--slice <n>]` | The tracking issue's body from the run's artifacts; exit 3 when it names a stage or an agent |
-| `ferrule issue milestones [--view <n>]` | The open milestones as `#n title`, or one milestone's description; GitHub only |
-| `ferrule issue post <slug> [--slice <n>\|--split\|--follow-up <k>\|--comment] [--reuse <n>]` | Post an issue or comment from the run's files; adopts an open issue with the same title |
+| `ferrule issue search [--state open\|closed\|all] <keyword>…` | Find issues that mention every keyword |
+| `ferrule issue view <n\|url\|KEY>` | Print an issue and an index of its comments |
+| `ferrule issue request <n> [--spec\|--epic\|--slice-line\|--comments]` | Print a reused issue's original request, or one part of it |
+| `ferrule issue body <slug> [--slice <n>]` | Print the tracking issue's body, assembled from the run's files |
+| `ferrule issue milestones [--view <n>]` | List open milestones, or print one description. GitHub only |
+| `ferrule issue post <slug> [--slice <n>\|--split\|--follow-up <k>\|--comment] [--reuse <n>]` | Post an issue or comment from the run's files |
+
+- `issue view` and `pr view` print comments in full with `--comment <n|a-b>` or `--comments`.
+- `issue post` adopts an open issue with the same title instead of filing a second one.
 
 ### PR
 
-| Command | Does |
+| Command | Purpose |
 |---|---|
-| `ferrule pr view <n>` | A PR's title, body and a one-line index of its comments; `--comment <n\|a-b>` or `--comments` prints them in full |
-| `ferrule pr body <slug> draft\|full` | The PR body from the run's artifacts and cards; exit 3 when it names a stage or an agent |
-| `ferrule pr open <slug>` | Open the draft PR from the rendered draft body |
-| `ferrule pr push <slug>` | Push a verified head after the fast checks (push-level steps); update the PR body (the first push opens the PR) |
+| `ferrule pr view <n>` | Print a PR and an index of its comments |
+| `ferrule pr body <slug> draft\|full` | Print the PR body, assembled from the run's files and cards |
+| `ferrule pr open <slug>` | Open the draft PR |
+| `ferrule pr push <slug>` | Run the fast checks, push the verified commit, and open or update the PR |
 | `ferrule pr push --no-run` | Push the current branch outside a run, never the main one |
-| `ferrule pr publish <slug> [--follow-ups 1,3\|none]` | Gate 4: threads, ID collisions, full body, ready, follow-ups filed |
-| `ferrule pr feedback route <slug>` | Fetch the threads, log `feedback=`, move the stages owning the commented files back |
-| `ferrule pr feedback fetch <n> <out>` | Unresolved review threads into a file |
-| `ferrule pr feedback reply <n> <file> [<stage> <sha>]` | Post the filled replies, resolving fixed threads |
+| `ferrule pr publish <slug> [--follow-ups 1,3\|none]` | Finish gate 4: write the full body, mark the PR ready and file the follow-ups |
+| `ferrule pr feedback route <slug>` | Fetch the review threads and reopen the stages they concern |
+| `ferrule pr feedback fetch <n> <out>` | Write the unresolved review threads into a file |
+| `ferrule pr feedback reply <n> <file> [<stage> <sha>]` | Post the replies from that file and resolve the fixed threads |
+
+`pr publish` refuses while review threads are open or while a spec ID collides with one on main.
 
 ### Hook
 
-| Command | Does |
+Claude Code and git call these. You never type them.
+
+| Command | Purpose |
 |---|---|
-| `ferrule hook shell` | Session-wide Bash guard: refuses writes to `.ferrule/state.db` and the lock, output floods, and the raw git and `gh` calls ferrule runs itself, naming the command to run instead |
-| `ferrule hook attribution` | Hands the Bash command back with attribution trailers removed |
-| `ferrule hook reviewer` | Read-only Bash guard for the reviewer agent |
-| `ferrule hook checker` | Read-only Bash guard for the design-check agent |
-| `ferrule hook session-start` | Names the cards an interrupted run left in progress |
-| `ferrule hook git pre-commit\|commit-msg\|pre-push` | Git hooks: no commit or push to the main branch; trailers stripped from commit messages |
+| `ferrule hook shell` | The [session guard](#session-guard) for every shell command |
+| `ferrule hook attribution` | Remove attribution trailers from a shell command |
+| `ferrule hook reviewer` | The read-only guard of the reviewer agent |
+| `ferrule hook checker` | The read-only guard of the design-check agent |
+| `ferrule hook session-start` | Name the cards an interrupted run left in progress |
+| `ferrule hook git pre-commit\|commit-msg\|pre-push` | The [git hooks](#git-hooks) |
 
 ### Output
+
+Every command prints `key=value` status lines. A refusal names its fix, usually in a `hint=` at the end of the line.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | Done |
-| 1 | Refused |
+| 1 | Refused, or nothing found |
 | 2 | Usage error |
-| 3 | Content refused (a body naming a stage, a summary over its cap) |
-| 4 | Internal error: the state database, git, the filesystem or `ferrule.toml` failed, or the board rejected a log line ferrule wrote; stderr `ferrule: <error>` |
+| 3 | Content refused, such as a body that names a stage or a summary over its limit |
+| 4 | Internal error, printed on stderr as `ferrule: <error>` |
 
-Every command prints `key=value` status lines. A refusal's status line ends in `hint=<fix>` (always the last key, free text to the end of the line) unless it already names its fix.
+Commands that print a document style it on a terminal and print plain markdown when piped:
 
-Commands that print a document (`guide show`, `file section`, `file headings`, `spec render`, `board show`, `board list`, `issue view|request|body`, `pr view|body`) style it when stdout is a terminal: headings indent their sections, `file headings` draws a tree, lists and tables are aligned and wrapped to the terminal's width, and a table too wide becomes one record per row. Piped or redirected, which is what agents and scripts get, they print markdown unchanged. `--format text|md` overrides the choice; `NO_COLOR` keeps the layout without colours. `prompt` output is already shaped for the user and prints as is.
+- `--format text|md` overrides the choice.
+- `NO_COLOR` keeps the layout without colours.
+- `prompt` output always prints as it is.
 
 ### Renamed commands
 
-The names before the topic split still run for one release, hidden from help:
+The old names still run for one release and are hidden from the help:
 
 | Old | New |
 |---|---|
@@ -284,30 +345,30 @@ The names before the topic split still run for one release, hidden from help:
 
 ## Guide topics
 
-The workflow's instructions ship inside the binary as topics (`crates/core/guide/<topic>.md`): one per orchestrator step (`gate2`, `stages`, `gate4`, …) and one per agent (`implementer`, `planner`, …). `ferrule gate next` names the topic for what comes next as a `guide:` line, so an agent reads each step's instructions when it gets there and never ahead.
+The workflow's instructions ship inside the binary as topics, one per orchestrator step and one per agent. Their sources are in `crates/core/guide/`. `ferrule gate next` names the next topic on a `guide:` line.
+
+### Project overrides
+
+Change a topic for your project with `.ferrule/guide/<topic>.md`:
+
+- A file without headings replaces the whole topic.
+- A file with headings replaces the sections of the same name and appends the others.
+- A file with a new name is a topic of your own. Its first line is `# <topic> — <summary>`.
+
+Run `ferrule guide check` after a change.
 
 ### Tags and placeholders
 
 | Syntax | Effect |
 |---|---|
-| `<!-- done: <token> -->` | Marks a block `(done)` once the run's parent card carries the token (`pr=ready`, or a bare field name such as `gate2`) |
-| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}` | Filled from the run; unknown ones print as `<slug>` |
+| `<!-- done: <token> -->` | Marks a block as done once the run's card carries the token, such as `pr=ready` or `gate2` |
+| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}` | Filled in from the run. An unknown value prints as `<slug>` |
 
-A topic points at part of another as `ferrule guide show <topic> --section '<heading>'`.
-
-### Project overrides
-
-A project overrides a topic with `.ferrule/guide/<topic>.md`:
-
-- Without headings, the file replaces the topic.
-- With headings, each of its sections replaces the default's section of the same heading, and a section the default lacks is appended.
-- A file naming no shipped topic is a topic of the project's own; its first line is `# <topic> — <summary>`.
-
-`ferrule guide check` fails when a topic names a topic or a `--section` that does not exist, or carries a malformed tag.
+A topic refers to a part of another one as `ferrule guide show <topic> --section '<heading>'`.
 
 ### Stage table
 
-`plan.md`'s `## Shared` section opens with the stage table that `ferrule gate approve <slug> gate2` creates the stage cards from:
+The `## Shared` section of `plan.md` starts with the stage table. `ferrule gate approve <slug> gate2` creates the stage cards from it:
 
 ```
 | Stage | Title       | Files                          | Blocked by | Tier    | Risk       |
@@ -315,111 +376,204 @@ A project overrides a topic with `.ferrule/guide/<topic>.md`:
 | s1    | Add backoff | src/client.rs, tests/client.rs | s0         | batched | —          |
 ```
 
-`Tier` is `own`, `batched` or `skipped` (how the stage is reviewed); `Risk` lists `host-writes`, `persisted-state` or `public-surface`, and a stage with a risk cannot be skipped. A table without the two columns reads as own, no risk.
+- `Tier` is how the stage is reviewed: `own`, `batched` or `skipped`.
+- `Risk` lists `host-writes`, `persisted-state` or `public-surface`. A stage with a risk cannot be skipped.
+- Without these two columns, every stage has the tier `own` and no risk.
 
 ## Configuration
 
-Everything that differs between projects lives in `.ferrule/ferrule.toml`. Every key is optional.
+`.ferrule/ferrule.toml` holds everything that differs between projects. Every key is optional.
 
 ```toml
 main_branch = "main"
 
 [backend]
-tracker = "github"           # github (gh) | jira (.ferrule/jira.local.json: baseUrl, email, apiToken)
-host = "github"              # github (gh) | bitbucket (.ferrule/bitbucket.local.json: workspace, repoSlug, username, appPassword)
-# The .local.json files must be mode 600; FERRULE_JIRA_CREDENTIALS or
-# FERRULE_BITBUCKET_CREDENTIALS holding the same JSON is read instead when set.
+tracker = "github"           # github | jira
+host = "github"              # github | bitbucket
 
 [[gauntlet.step]]
 name = "test"
-cmd = ["cargo", "test", "{crates}"]   # {crates}: --workspace, at review -p <crate> per crate the diff touches, at the stage checks per crate the stage's diff touches
-at = ["review"]              # levels it runs at besides full: push | review
+cmd = ["cargo", "test", "{crates}"]
+at = ["review"]              # besides full: push | review
 timeout = "30m"
 
 [[gauntlet.step]]
 name = "cov"
 cmd = ["cargo", "llvm-cov", "--workspace", "--fail-under-lines", "80"]
-coverage = "llvm-cov"        # how the pass's cov= is read from the output
+coverage = "llvm-cov"        # how to read the coverage from the output
 
 [test]
-timeout = "30m"              # bounds each stage red run and each stage-check call, for every command
+timeout = "30m"              # limit of one test call
 
-[[test.command]]             # one per stack; with several, each needs a prefix and test names start with it (cargo:my_test)
+[[test.command]]
 prefix = "cargo:"            # optional with one command
-run = ["cargo", "test", "--workspace", "--", "{test}", "--include-ignored"]   # {test} (the name without the prefix) is required, or a repeat group "{-t {test}}" (-t A -t B) or a join {test|} (A|B)
-failed = '^test (?:\S+::)?{test} \.\.\. FAILED$'   # optional: a line of output matching it is the failure; unset: a non-zero exit is
-# escape = "regex" backslash-escapes the regex metacharacters of every test name in run, for runners whose filter is a regex (vitest/jest -t, go -run; a / stays a subtest separator); unset, names pass as given (cargo, pytest -k).
-# A run with a repeat group or join takes a stage's tests in one call; a plain {test} beside one is refused.
-files = ["**/*.rs"]          # with declare: where stage commit looks for new, removed and rewritten tests
-declare = '^\s*fn (?P<name>(?:ut|it)_\w+)\('   # a test's declaration; the name group is its name
-# The old form `[test] command = ["cargo", "test", ..., "{test}"]` still loads as one unprefixed command with no failed, files or declare.
+run = ["cargo", "test", "--workspace", "--", "{test}", "--include-ignored"]
+failed = '^test (?:\S+::)?{test} \.\.\. FAILED$'
+files = ["**/*.rs"]
+declare = '^\s*fn (?P<name>(?:ut|it)_\w+)\('
 
 [viewer]
-command = ["glow"]           # prompt show appends the file path; unset or not startable: stdout
+command = ["glow"]           # the file path is appended
 
 [guard]
-allow = ["gh api"]           # raw calls the guard re-opens; see The guard
-cat_max_lines = 200          # most lines a cat may read, summed over its files
-cat_max_words = 1500         # most words a cat may read, summed over its files
+allow = ["gh api"]           # raw calls to allow again
+cat_max_lines = 200          # most lines one cat may read
+cat_max_words = 1500         # most words one cat may read
 
 [hook.readonly]
-mutating = ["cargo add"]     # word prefixes the read-only guards (reviewer, checker) also refuse
-allow = ["make check"]       # word prefixes it lets through; it runs only its read-only list otherwise
+mutating = ["cargo add"]     # commands the read-only guards also refuse
+allow = ["make check"]       # commands they also allow
 
 [thresholds]
-read_budget = 3              # read events one stage card may carry
-summary_max_lines = 25       # caps on *.summary.md and *.verdict.md, the stage table of plan.summary.md not counted
+read_budget = 3              # unplanned file reads per stage
+summary_max_lines = 25       # limits of *.summary.md and *.verdict.md
 summary_max_bytes = 2048
-search_max = 40              # spec related/refs and issue search refuse more hits
-ci_wait = "2h"               # ci wait gives up on the PR's checks after this
+search_max = 40              # most hits a search prints
+ci_wait = "2h"               # how long ci wait waits
 ```
+
+The limits on summaries do not count the stage table of `plan.summary.md`. Without a viewer, files print to stdout.
+
+### Hosts
+
+| Host | Access | Credentials file | Keys |
+|---|---|---|---|
+| GitHub | `gh` | none | none |
+| Jira | `curl` | `.ferrule/jira.local.json` | `baseUrl`, `email`, `apiToken` |
+| Bitbucket | `curl` | `.ferrule/bitbucket.local.json` | `workspace`, `repoSlug`, `username`, `appPassword` |
+
+A credentials file needs mode 600. `FERRULE_JIRA_CREDENTIALS` and `FERRULE_BITBUCKET_CREDENTIALS` can hold the same JSON instead.
+
+### Gauntlet
+
+The gauntlet is the project's own list of checks. Its steps run in order, and the first failure ends it. Each step runs at the `full` level and at the levels in `at`:
+
+| Level | When | `{crates}` becomes |
+|---|---|---|
+| `push` | Before a push | `--workspace` |
+| `review` | At a review point | `-p <crate>` for each crate the diff touches |
+| `full` | At gate 3 | `--workspace` |
+
+- In the checks of a single stage, `{crates}` covers the crates that stage touches.
+- When the diff touches no crate, `{crates}` is `--workspace`.
+- In a project that is not Rust, `{crates}` is dropped.
+
+### Test commands
+
+Ferrule runs single tests to prove that a new test fails first. Add one `[[test.command]]` per stack.
+
+| Key | Meaning |
+|---|---|
+| `prefix` | Start of this command's test names, such as `cargo:my_test`. Required with several commands |
+| `run` | The command. It must hold one of the test placeholders below |
+| `failed` | A regex for the output line of a failure. Without it, a non-zero exit is the failure |
+| `escape` | `"regex"` escapes test names, for runners with a regex filter such as `vitest -t` or `go -run` |
+| `files`, `declare` | Where tests are and how one is declared. `stage commit` uses them to find new, removed and rewritten tests |
+
+| Placeholder | Result for the tests A and B |
+|---|---|
+| `{test}` | One call per test |
+| `{-t {test}}` | One call with `-t A -t B` |
+| `{test\|}` | One call with `A\|B` |
+
+A plain `{test}` cannot be combined with the other two. The old form `[test] command = [...]` still loads, as one command without `prefix`, `failed`, `files` or `declare`.
 
 ### State
 
-| Path | Holds |
+| Path | Content |
 |---|---|
-| `.ferrule/state.db` | The board (SQLite), in the main checkout; commands in a worktree reach it through `git rev-parse --git-common-dir` |
-| `.ferrule/state.dev.db` | A dev build's copy of an older shared board, in the checkout it ran in; the shared board stays untouched |
-| `.ferrule/runs/<slug>/` | A run's artifacts: brief, architecture, plan, reviews, PR text |
+| `.ferrule/state.db` | The board, a SQLite database in the main checkout. All worktrees share it |
+| `.ferrule/state.dev.db` | A debug build's own copy of an older board |
+| `.ferrule/runs/<slug>/` | A run's files: brief, architecture, plan, reviews and PR text |
 | `.ferrule/worktrees/<slug>/` | A run's git worktree |
-| `.ferrule/guide/<topic>.md` | The project's overrides of guide topics |
+| `.ferrule/guide/<topic>.md` | The project's [overrides](#project-overrides) |
 
-A slug is ASCII letters, digits, `-`, `_` and single dots, starts with a letter or digit, is at most 64 bytes and never ends in `.`, `.lock` or `.s<n>`. `FERRULE_NOW` overrides the log timestamp.
+A slug follows these rules:
+
+- It has ASCII letters, digits, `-`, `_` and single dots, at most 64 bytes.
+- It starts with a letter or a digit.
+- It does not end in `.`, `.lock` or `.s<n>`.
+
+`FERRULE_NOW` overrides the timestamp of log lines.
 
 ## The guard
 
-Ferrule installs two layers that keep an agent on the workflow.
+Two layers keep an agent on the workflow: the session guard and the git hooks.
 
-**The session guard** checks each Bash command's text before it runs. It refuses:
+### Session guard
 
-- writes to `.ferrule/state.db`, `.ferrule/ferrule.lock` and the settings the guard comes from (`.ferrule/ferrule.toml`, `.claude/settings.json`, `.claude/settings.local.json`), so an agent cannot switch it off. `Edit` deny rules cover the file tools too; you edit those files yourself.
-- the raw git and `gh` calls ferrule replaces, naming the ferrule command to run instead.
-- a raw `git rebase`, naming `ferrule run rebase`. While a rebase is in progress in a run's worktree, only `git add`, `git rm`, `git rebase --continue`, `git rebase --abort` and read-only git run there: every other git write, every other `git rebase` included, is refused. A raw `git merge` names `ferrule run merge`. While a merge is in progress in a run's worktree, only `git add`, `git rm`, `git merge --abort` and read-only git run there.
-- the usual ways around it, however they are spelled: wrappers, `sh -c` and `eval`, aliases, git settings and environment variables that run commands, interpreter one-liners, a script written and run in one call.
+The session guard reads each shell command before Claude Code runs it. It refuses:
 
-Some calls are refused only in some forms: `git update-ref` on branches, `gh api` when it writes (while a run's live check is open, a write to that run's `live-repo` runs; a `--hostname`, or any call that sets `GH_HOST` (a bare assignment included), is still refused), `gh run view` with `--log` or `--log-failed` (`ferrule ci failed` replaces those).
+- **Writes to ferrule's own files:** the board, `ferrule.lock`, `ferrule.toml`, `.claude/settings.json` and `.claude/settings.local.json`. This way an agent cannot switch the guard off. You edit the settings yourself.
+- **Raw git and `gh` calls that ferrule replaces.** The answer names the ferrule command to run instead.
+- **Ways around it:** wrappers, `sh -c`, `eval`, aliases, git settings that run commands, interpreter one-liners, and a script written and run in one call.
 
-`[guard] allow` in `ferrule.toml` re-opens a call in the guard and the deny rules alike, a raw `git rebase` included; it re-opens nothing in a worktree with a rebase or a merge in progress. An entry matches by whole words as a prefix of the command: `gh issue` re-opens every `gh issue …`, while `gh iss` re-opens nothing. An entry longer than the command (`git push --dry-run`) re-opens that form in the guard only, since a deny rule cannot express it. Each denied call gets an exact deny rule and one with arguments (`Bash(git merge)`, `Bash(git merge :*)`), so `git merge-base` stays open. Install also allows the seven ferrule write commands (`ferrule stage commit`, `ferrule pr push`, `ferrule issue post`, `ferrule pr open`, `ferrule pr publish`, `ferrule board move`, `ferrule pr feedback reply`) with the same two rule shapes, so they skip Claude Code's per-call classifier; `[guard] allow` does not change these rules, and `ferrule run cleanup` and `ferrule gate approve` get none.
+Some calls are refused only in some forms:
 
-**What it is not: a sandbox.** It reads text and never runs it, so it cannot follow a program that builds a command at run time: a script written in an earlier call, code that assembles `git` and `push` from parts, a binary that calls git itself. A command it cannot read (`$'…'`, a variable where the program goes) it refuses rather than guess.
+| Call | Refused when |
+|---|---|
+| `git update-ref` | It changes a branch |
+| `gh api` | It writes |
+| `gh run view` | It has `--log` or `--log-failed`. Use `ferrule ci failed` |
 
-**The git hooks** are the enforcement that holds whatever ran. `pre-commit` and `pre-push` refuse the main branch, `commit-msg` strips attribution trailers, and `core.hooksPath`, which would bypass them, is refused by the guard.
+**It is not a sandbox.** The guard reads text and runs nothing. It cannot follow a program that builds a command at run time, such as a script from an earlier call. It refuses a command it cannot read instead of guessing.
+
+### Rebases and merges
+
+`ferrule run rebase` and `ferrule run merge` replace the raw calls. While one is in progress in a run's worktree, only these git calls run there:
+
+- `git add`, `git rm` and read-only git
+- `git rebase --continue` and `git rebase --abort` during a rebase
+- `git merge --abort` during a merge
+
+### Live checks
+
+A run may need to write to a real repository to test itself. Name that repository at gate 2 with `--live-repo <owner/name>`. While the run's live check is open, `gh api` may write to it, and to no other. Calls that change the host with `--hostname` or `GH_HOST` stay refused.
+
+### Exceptions
+
+`[guard] allow` in `ferrule.toml` allows a raw call again:
+
+- An entry matches whole words at the start of a command. `gh issue` allows every `gh issue …`, and `gh iss` allows nothing.
+- An entry with more words, such as `git push --dry-run`, allows only that form, and only in the guard. The [deny rule](#permission-rules) stays, because it cannot express a single form.
+- An entry has no effect while a rebase or merge is in progress.
+
+### Permission rules
+
+`ferrule setup install` also adds rules to `.claude/settings.json`:
+
+- **Deny** rules for the raw calls and for edits of the protected files. A call in `[guard] allow` gets no deny rule.
+- **Allow** rules for these ferrule commands, so Claude Code does not check each call: `stage commit`, `pr push`, `pr open`, `pr publish`, `pr feedback reply`, `issue post` and `board move`.
+
+### Git hooks
+
+The git hooks hold whatever program calls git:
+
+- `pre-commit` and `pre-push` refuse the main branch.
+- `commit-msg` strips attribution trailers.
+
+The guard refuses changes to `core.hooksPath`, which would bypass the hooks.
 
 ## Development
 
-Ferrule is a Cargo workspace: `ferrule-core` in `crates/core` holds the logic and the shipped guide topics, `ferrule` in `crates/app` the command line.
+Ferrule is a Cargo workspace of two crates:
+
+- `ferrule-core` in `crates/core` holds the rules and the guide topics.
+- `ferrule` in `crates/app` holds the command line.
+
+Read on:
 
 - [ONBOARDING.md](ONBOARDING.md) takes a new developer from a clone to a first change.
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes the modules, the state and the data flow.
 - `cargo doc --workspace --no-deps --open` builds the API docs.
+
+CI runs these checks:
 
 ```sh
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
-
-Golden tests compare a command's stdout and exit code with `crates/app/tests/fixtures/expected/<name>.out`. `UPDATE=1 cargo test` rewrites them from the current output; review every rewritten file before committing.
 
 ## License
 

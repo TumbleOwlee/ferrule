@@ -1,5 +1,5 @@
 //! The code host: pull requests, their review threads and checks, and the
-//! failed CI runs of a branch. Built once from the configuration; an
+//! failed CI runs of a branch. Built once from the configuration. An
 //! operation a host does not implement answers [`Error::Unsupported`].
 
 use std::path::Path;
@@ -10,7 +10,7 @@ use super::github::Gh;
 use super::{Error, Item, ItemRef, Query, error_lines};
 use crate::config::{Config, Host};
 
-/// Where a pull request is in its life; a declined or superseded one is
+/// Where a pull request is in its life. A declined or superseded one is
 /// closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrState {
@@ -23,7 +23,7 @@ pub enum PrState {
 }
 
 impl PrState {
-    /// A host's state word, in any case: `OPEN`, `merged`; anything else
+    /// A host's state word, in any case: `OPEN`, `merged`. Anything else
     /// is closed.
     #[must_use]
     pub fn parse(s: &str) -> Self {
@@ -90,7 +90,7 @@ pub trait CodeHost {
     /// one a crash between opening it and recording it left behind.
     fn find_open(&self, branch: &str) -> Result<Option<u64>, Error>;
 
-    /// Opens a draft pull request of `branch` into `base`; its number.
+    /// Opens a draft pull request of `branch` into `base`. Its number.
     fn create_draft(&self, branch: &str, base: &str, title: &str, body: &str)
     -> Result<u64, Error>;
 

@@ -2,7 +2,7 @@
 //! through `gh` for GitHub and `curl` for Jira and Bitbucket. Everything is
 //! returned as an [`Item`] so the commands above never see a host's JSON.
 //! Issues go through an [`IssueTracker`] and pull requests through a
-//! [`CodeHost`], each built once from the configuration; issues and pull
+//! [`CodeHost`], each built once from the configuration. Issues and pull
 //! requests are named by an [`ItemRef`]. What stays here is the plumbing
 //! they share: running programs, `curl` with credentials, paging, the
 //! item and error types, and reading CI logs.
@@ -367,7 +367,7 @@ pub struct NoSuchComment {
 /// the body and an index of the comments, one line each.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Select {
-    /// Only the body; with `comments` or `pick`, both.
+    /// Only the body. With `comments` or `pick`, both.
     pub body: bool,
     /// Every comment in full.
     pub comments: bool,
@@ -528,7 +528,7 @@ impl Item {
         count(kept, self.comments.len())
     }
 
-    /// The parts `select` keeps, as compact plain text; `view` and `width`
+    /// The parts `select` keeps, as compact plain text. `view` and `width`
     /// as for [`Item::index_title`] and [`Item::index`]. The head, URL and
     /// author always print.
     ///
@@ -701,7 +701,7 @@ pub(crate) fn curl(user: &str, pass: &str, args: &[&str], root: &Path) -> Result
 const MAX_PAGES: usize = 200;
 
 /// Every `values` entry of a paged Bitbucket listing, following `next`
-/// from `first`; `get(url)` fetches one page.
+/// from `first`. `get(url)` fetches one page.
 pub(crate) fn follow_next(
     first: &str,
     mut get: impl FnMut(&str) -> Result<String, Error>,
@@ -756,7 +756,7 @@ fn names_an_error(line: &str) -> bool {
 }
 
 /// The lines of a CI log that name an error or failure, each followed by
-/// the `after` lines below it; with context, `--` separates lines that are
+/// the `after` lines below it. With context, `--` separates lines that are
 /// not adjacent in the log.
 #[must_use]
 pub fn error_lines(log: &str, after: usize) -> Vec<&str> {

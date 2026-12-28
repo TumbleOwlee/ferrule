@@ -27,12 +27,12 @@ Refusals (stdout, exit 1):
                                  The topic has no section of that heading
                                  (one line per miss). Followed by one
                                  section=<heading> line for each heading the
-                                 topic has; pick from those.
+                                 topic has. Pick from those.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Example:
   ferrule guide show gate4 --section 'Gate 4 — pull request' --slug my-run
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 /// Shown after `ferrule guide list --help`.
 const LIST_AFTER_LONG_HELP: &str = "\
@@ -80,10 +80,10 @@ pub enum GuideCommand {
 
 #[derive(Debug, Args)]
 pub struct ShowArgs {
-    /// The topic, e.g. `gate2` or `implementer`; `ferrule guide list` names
+    /// The topic, e.g. `gate2` or `implementer`. `ferrule guide list` names
     /// them all.
     pub topic: String,
-    /// Print only this section, by heading text ignoring case; repeatable.
+    /// Print only this section, by heading text ignoring case. Repeatable.
     #[arg(long, value_name = "HEADING")]
     pub section: Vec<String>,
     /// The run the topic is read for [default: the run whose worktree holds

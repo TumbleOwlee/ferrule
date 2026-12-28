@@ -83,14 +83,14 @@ pub enum Request {
         /// Why it cannot go on.
         reason: Option<String>,
     },
-    /// The local and remote branch have split; their head shas.
+    /// The local and remote branch have split. Their head shas.
     Diverged {
         /// The local head.
         local: String,
         /// The remote head.
         remote: String,
     },
-    /// A sha push refusal; its `mismatch=`.
+    /// A sha push refusal. Its `mismatch=`.
     PushRefused {
         /// The word after `mismatch=`.
         mismatch: String,
@@ -140,7 +140,7 @@ pub enum Viewed {
     Opened,
     /// The viewer did not start or failed.
     Failed,
-    /// No viewer is configured; the paths to open by hand.
+    /// No viewer is configured. The paths to open by hand.
     Unavailable(Vec<PathBuf>),
 }
 
@@ -152,7 +152,7 @@ pub enum Error {
     /// The run has no card.
     Card,
     /// The viewer step refused (a file unreadable, a summary over its
-    /// cap); it reported why and answers its own exit code.
+    /// cap). It reported why and answers its own exit code.
     Show,
     /// The state database failed.
     Sql(rusqlite::Error),
@@ -245,7 +245,7 @@ fn rank(l: &str) -> u8 {
         .map_or(26, |(_, r)| *r)
 }
 
-/// The quoted lines reordered into the prompt's block order; list items
+/// The quoted lines reordered into the prompt's block order. List items
 /// keep their header, follow-ups gather under one `Follow-ups:`.
 fn reorder(lines: Vec<String>, issue: Option<&str>) -> Vec<String> {
     let mut keyed: Vec<((u8, u32, u32), String)> = Vec::new();
@@ -562,7 +562,7 @@ fn viewer_note(
     }
 }
 
-/// The `Design checks:` block of the architecture and epic stops; empty
+/// The `Design checks:` block of the architecture and epic stops. Empty
 /// for any other stop.
 fn design_checks(layout: &Layout, slug: &str, request: &Request) -> Vec<String> {
     if !matches!(request, Request::Arch | Request::Epic { .. }) {
@@ -601,7 +601,7 @@ fn quoted(
     reorder(lines, issue)
 }
 
-/// Renders the stop; `view` opens the files it shows and records them as
+/// Renders the stop. `view` opens the files it shows and records them as
 /// the approval marker. `metadata` says who holds an epic and its links.
 pub fn render(
     db: &mut Board,

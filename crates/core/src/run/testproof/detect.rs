@@ -130,7 +130,7 @@ impl Detector {
     }
 
     /// The tests a full-context unified diff adds, removes or rewrites, names
-    /// prefixed; a test whose body is unchanged in another file is neither.
+    /// prefixed. A test whose body is unchanged in another file is neither.
     #[must_use]
     pub fn changes(&self, diff: &str, prefix: Option<&str>) -> TestChanges {
         let prefix = prefix.unwrap_or("");

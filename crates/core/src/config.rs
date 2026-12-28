@@ -1,6 +1,6 @@
 //! `.ferrule/ferrule.toml`: what differs between projects, read once per
-//! command. Every key has a default, so a project without the file works;
-//! an unknown key is refused.
+//! command. Every key has a default, so a project without the file works.
+//! An unknown key is refused.
 
 use std::path::Path;
 use std::time::Duration;
@@ -77,7 +77,7 @@ impl Default for Config {
 pub struct Backend {
     /// Where issues live.
     pub tracker: Tracker,
-    /// Where pull requests and their CI live; `ci`, its former name, is
+    /// Where pull requests and their CI live. `ci`, its former name, is
     /// still read.
     #[serde(alias = "ci")]
     pub host: Host,
@@ -109,7 +109,7 @@ pub enum Host {
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Gauntlet {
-    /// Run in order in the worktree; the first failure ends the gauntlet.
+    /// Run in order in the worktree. The first failure ends the gauntlet.
     pub step: Vec<Step>,
 }
 
@@ -127,7 +127,7 @@ pub struct Step {
     /// How the pass's `cov=` is read from this step's output.
     #[serde(default)]
     pub coverage: Option<Coverage>,
-    /// The levels this step runs at besides full; `[full]` when absent.
+    /// The levels this step runs at besides full. `[full]` when absent.
     #[serde(default = "default_at")]
     pub at: Vec<Level>,
 }
@@ -183,14 +183,14 @@ fn duration<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TestCommandConfig {
-    /// Starts the names of this command's tests; required with several commands.
+    /// Starts the names of this command's tests. Required with several commands.
     pub prefix: Option<String>,
-    /// Program and arguments, run without a shell; `{test}` is replaced by
+    /// Program and arguments, run without a shell. `{test}` is replaced by
     /// the test name without its prefix, a whole `{…}` argument holding
     /// `{test}` repeats its words once per name, and `{test<sep>}` joins the
     /// names by `<sep>`.
     pub run: Vec<String>,
-    /// A regular expression a failing run prints a line of; `{test}` stands
+    /// A regular expression a failing run prints a line of. `{test}` stands
     /// for the escaped name. Unset: a non-zero exit is the failure.
     pub failed: Option<String>,
     /// `"regex"`: every test name in `run` gets its regex metacharacters
@@ -210,7 +210,7 @@ pub(crate) struct RawTest {
     /// command.
     #[serde(deserialize_with = "test_commands")]
     pub(crate) command: Vec<TestCommandConfig>,
-    /// `90s`, `15m`, `1h`; shared by every command.
+    /// `90s`, `15m`, `1h`. Shared by every command.
     #[serde(deserialize_with = "duration")]
     pub(crate) timeout: Duration,
 }
@@ -253,7 +253,7 @@ fn test_commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<TestCommandConfi
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Viewer {
-    /// Program and arguments; each file's path is appended. Unset: the
+    /// Program and arguments. Each file's path is appended. Unset: the
     /// files are printed to stdout.
     pub command: Option<Vec<String>>,
 }
@@ -312,7 +312,7 @@ pub struct Thresholds {
     /// A user-facing summary with more bytes is refused.
     pub summary_max_bytes: usize,
     /// `spec related`, `spec refs` and `issue search` print at most this
-    /// many hits; more is refused.
+    /// many hits. More is refused.
     pub search_max: usize,
     /// How long `ci wait` waits for the PR's checks before giving up.
     #[serde(deserialize_with = "duration")]

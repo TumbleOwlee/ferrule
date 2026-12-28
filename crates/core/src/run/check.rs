@@ -115,9 +115,9 @@ fn findings(text: &str, want: &str) -> Option<Vec<String>> {
 /// The stop's `Design checks:` block: per check `- <scope>: <n> finding(s) ·
 /// <path>`, `- <scope>: none found · <path>` or `- <scope>: did not run`, each
 /// followed by ` · runs <k>, fixed <n>` from `lp` and ` · cap reached` when
-/// the loop hit its cap with a finding; then per check the result's findings
+/// the loop hit its cap with a finding. Then per check the result's findings
 /// as `- C<n> <text>` or `- Z<n> <text>`, then the loop's marked findings as
-/// `- C<n> (needs user) <text>` numbered on after them; paths relative to
+/// `- C<n> (needs user) <text>` numbered on after them. Paths relative to
 /// `root`.
 fn lines(outcomes: &[Outcome], lp: &State, root: &Path) -> Vec<String> {
     let mut out = vec!["Design checks:".to_owned()];
@@ -167,7 +167,7 @@ pub struct Logged {
     pub changed: u64,
     /// Findings the architect fixed, in a round event.
     pub fixed: u64,
-    /// The check run a round event reports; `None` for a stop event.
+    /// The check run a round event reports. `None` for a stop event.
     pub round: Option<u32>,
 }
 
@@ -233,7 +233,7 @@ fn mark(layout: &Layout, slug: &str, check: Check) -> std::io::Result<()> {
         .map_err(|e| artifacts::at(&path, e))
 }
 
-/// Removes both result files and returns how many existed; an absent file is
+/// Removes both result files and returns how many existed. An absent file is
 /// no error.
 fn clear(layout: &Layout, slug: &str) -> std::io::Result<usize> {
     let mut removed = 0;
@@ -271,7 +271,7 @@ struct State {
     run: u32,
     /// The run whose findings were passed back and await the architect's `ready`.
     passed_back: Option<u32>,
-    /// Per check in `Check::ALL` order, the passed-back run's finding count;
+    /// Per check in `Check::ALL` order, the passed-back run's finding count.
     /// `None` for a check without a result.
     results: [Option<usize>; 2],
     /// The passed-back findings, per check in `Findings:` order.
@@ -348,7 +348,7 @@ impl State {
         }
     }
 
-    /// The run's loop file; absent or unreadable gives `State::fresh()`, and a
+    /// The run's loop file. Absent or unreadable gives `State::fresh()`, and a
     /// line that is missing or unreadable keeps its fresh value.
     fn load(layout: &Layout, slug: &str) -> State {
         let mut lp = State::fresh();

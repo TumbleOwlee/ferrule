@@ -53,7 +53,7 @@ impl Bitbucket {
             .map_err(|m| Error::Credentials(m.clone()))
     }
 
-    /// The repository's API URL with `path` appended; `path` is built from
+    /// The repository's API URL with `path` appended. `path` is built from
     /// numbers and constants only.
     fn api(&self, path: &str) -> Result<String, Error> {
         let c = self.creds()?;
@@ -106,7 +106,7 @@ impl Bitbucket {
 }
 
 /// The id of the top comment a reply hangs under, through any number of
-/// replies to replies; a broken or looping chain ends where it breaks.
+/// replies to replies. A broken or looping chain ends where it breaks.
 fn root_of<'a>(values: &[&'a Value], v: &'a Value) -> &'a Value {
     let mut at = v;
     for _ in 0..64 {
@@ -119,7 +119,7 @@ fn root_of<'a>(values: &[&'a Value], v: &'a Value) -> &'a Value {
     &at["id"]
 }
 
-/// A Bitbucket pull request's state (`open`, `merged`; declined and
+/// A Bitbucket pull request's state (`open`, `merged`, declined and
 /// superseded are `closed`), draft flag and description.
 fn status(pr: &Value) -> PrStatus {
     PrStatus {

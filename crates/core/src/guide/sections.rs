@@ -60,7 +60,7 @@ pub fn headings(text: &str) -> Vec<String> {
 }
 
 /// The sections whose heading text equals one of `wanted`, ignoring case,
-/// in the order asked; `Err` names the headings `text` lacks.
+/// in the order asked. `Err` names the headings `text` lacks.
 pub fn select(text: &str, wanted: &[String]) -> Result<String, Vec<String>> {
     let all = sections(text);
     let mut out = String::new();

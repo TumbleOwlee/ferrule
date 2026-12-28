@@ -3,7 +3,7 @@
 //!
 //! A topic is markdown. A line `<!-- done: <token> -->` marks the block
 //! below it done once the run's parent card carries the token. `{slug}`,
-//! `{stage}` and the other names [`Context::vars`] knows are filled in; unknown ones
+//! `{stage}` and the other names [`Context::vars`] knows are filled in. Unknown ones
 //! print as `<slug>`.
 //!
 //! Defaults ship in the binary. `.ferrule/guide/<topic>.md` overrides one:
@@ -13,7 +13,7 @@
 //! topic of the project's own.
 //!
 //! A shipped topic or installed agent or skill template may hold a line `<!-- include: <name> -->` naming a text
-//! under `guide/shared/`; it is spliced in before overrides, tags and
+//! under `guide/shared/`. It is spliced in before overrides, tags and
 //! placeholders apply. Projects have no such line.
 
 mod fragment;
@@ -137,7 +137,7 @@ fn override_path(root: &Path, name: &str) -> std::path::PathBuf {
         .join(format!("{name}.md"))
 }
 
-/// The topic's text with the project's override applied; None when neither
+/// The topic's text with the project's override applied. None when neither
 /// the binary nor the project has it.
 #[must_use]
 pub fn load(root: &Path, name: &str) -> Option<String> {
@@ -177,7 +177,7 @@ fn summary(text: &str) -> &str {
 }
 
 /// Every topic, `<name>  <summary>`, under an `Orchestrator:`, `Agents:`
-/// and `Project:` heading; overridden ones marked.
+/// and `Project:` heading. Overridden ones marked.
 #[must_use]
 pub fn list(root: &Path) -> Vec<String> {
     let local = project_topics(root);
@@ -221,7 +221,7 @@ fn references(text: &str) -> Vec<&str> {
 }
 
 /// The `(topic, heading)` pairs of every `ferrule guide show <topic> --section
-/// '<heading>'` in `text`; a heading without quotes is one word.
+/// '<heading>'` in `text`. A heading without quotes is one word.
 fn section_references(text: &str) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     for (i, m) in text.match_indices("ferrule guide show ") {

@@ -72,7 +72,7 @@ pub(super) enum Item {
         text: String,
         exec: bool,
     },
-    /// A marked block inside a project file; the file is created when
+    /// A marked block inside a project file. The file is created when
     /// missing.
     Block {
         path: String,

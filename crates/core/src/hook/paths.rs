@@ -106,7 +106,7 @@ pub(super) fn brace_group(word: &str) -> Option<(usize, usize)> {
         })
 }
 
-/// `word` with its `{a,b}` groups expanded; a `{x..y}` sequence becomes
+/// `word` with its `{a,b}` groups expanded. A `{x..y}` sequence becomes
 /// `*`.
 pub(super) fn braces(word: &str) -> Vec<String> {
     let Some((open, close)) = brace_group(word) else {
@@ -230,7 +230,7 @@ pub(super) fn cd_word(args: &[String]) -> Option<&String> {
         .find(|a| a.as_str() != "--")
 }
 
-/// The directory `cd <args>` moves to, if it exists; a `.ferrule` the
+/// The directory `cd <args>` moves to, if it exists. A `.ferrule` the
 /// guard cannot see (`cd "$(…)/.ferrule"`) is taken as moved to.
 pub(super) fn cd_target(cwd: &Path, args: &[String]) -> Option<PathBuf> {
     let target = cd_word(args)?;

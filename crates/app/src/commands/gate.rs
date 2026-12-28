@@ -29,7 +29,7 @@ Output:
       it), and both check result files and `check-loop.md` are removed.
       `ferrule gate ready` logs the round form
       `design-check scope=<s> findings=<n> fixed=<n> round=<k>`.
-      `action=recorded`: the gate was approved already; its date is kept
+      `action=recorded`: the gate was approved already. Its date is kept
       (gate2 still does whatever is missing: worktree, stage cards).
 Gates, the parent card field each dates, what must come first and the
 parent states each is approved in:
@@ -41,7 +41,7 @@ parent states each is approved in:
   stage    -       gate2                     inprogress, inreview
   replan   -       gate2                     inprogress, inreview
   gate4    gate4   gate2                     inprogress, inreview
-  arch and epic also date gate1 while it is pending; gate2 does too.
+  arch and epic also date gate1 while it is pending. Gate2 does too.
   `--plan-stop` (arch only, else exit 2) records `plan-stop: yes`: gate 2
   keeps its own stop after the combined early stop.
   `--epic` records `kind: epic`. `stage replan start`
@@ -50,10 +50,10 @@ parent states each is approved in:
   fields, the parent's move and the stage cards in one transaction: a
   refused move leaves none of them.
 Refusals:
-  approve=refused reason=card      No such run; check the slug with
+  approve=refused reason=card      No such run. Check the slug with
                                    `ferrule board list`
   approve=refused reason=order missing=<gate>
-                                   A gate it follows is not approved; the hint
+                                   A gate it follows is not approved. The hint
                                    names the approval to run first
   approve=refused reason=state state=<state>
                                    The parent card is in a state the gate is
@@ -68,11 +68,11 @@ Refusals:
   approve=refused reason=usage     gate2: --issue is neither `new` nor a number
   approve=refused reason=tier stage=s<n> risk=<host-writes|persisted-state|public-surface> hint=<fix>
                                    gate2: a stage with a risk got the skipped
-                                   tier, by the plan or by --tiers; nothing is
+                                   tier, by the plan or by --tiers. Nothing is
                                    written. Fix: --tiers s<n>=own (or batched)
   approve=refused reason=tier stage=s<n> risk=<word> hint=<fix>
                                    gate2: the plan's Risk cell names a word
-                                   that is no risk; nothing is written
+                                   that is no risk. Nothing is written
   approve=refused reason=worktree detail=\"<git's error>\"
                                    gate2: `git worktree add` failed
   approve=refused reason=move      gate2: the parent card cannot move to
@@ -96,26 +96,26 @@ Refusals:
 The approve=refused lines end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show approval";
 
 /// Shown after `ferrule gate next --help`.
 const NEXT_AFTER_LONG_HELP: &str = "\
 Statuses each position takes:
-  gate1    ready, no-diff, question; size=epic marks a brief too big for one
+  gate1    ready, no-diff, question. size=epic marks a brief too big for one
            run
   gate2    ready, findings, clean, question, arch-gap, split, behavior-change,
-           new, reuse (with issue=<n>); clean and findings count=0 need
+           new, reuse (with issue=<n>). Clean and findings count=0 need
            minors=<n>
-  replan   ready, findings, clean, question, arch-gap, split, behavior-change;
-           clean and findings count=0 need minors=<n>
-  stage    findings (with count=<n>), clean; clean and findings count=0 need
+  replan   ready, findings, clean, question, arch-gap, split, behavior-change.
+           Clean and findings count=0 need minors=<n>
+  stage    findings (with count=<n>), clean. Clean and findings count=0 need
            minors=<n>
-  gate3    findings (with count=<n>), clean; clean and findings count=0 need
+  gate3    findings (with count=<n>), clean. Clean and findings count=0 need
            minors=<n>
   gate4    ready, question
   ci       ci=<exit code of gh pr checks>
-  checks   done, none: the checkers' lines are taken but not decided on; the
+  checks   done, none: the checkers' lines are taken but not decided on. The
            decision reads the result files and `check-loop.md`
 
 Output, in order:
@@ -152,11 +152,11 @@ Output, in order:
     stop             show the stop and wait for the user's approval (gate1: a
                      brief of more than 3 entries, or size=epic)
     notice           show the notice, then go on as if approved
-    fix              stage: findings are open; gate3: findings are open;
-                     ci: CI is red
+    fix              stage: findings are open. Gate3: findings are open.
+                     Ci: CI is red
     minors           a clean review left minors (`next=minors then=<word>`):
                      resume the implementer (stage, gate3) or the planner
-                     (gate2, replan) to fix them, no re-review; then=
+                     (gate2, replan) to fix them, no re-review. then=
                      names the step whose run:/do:/guide: lines follow
     stage-stop       stage clean, or gate3 clean with a stage not done:
                      decide its stop
@@ -167,14 +167,14 @@ Output, in order:
                      (`next=pass-back run=<k>`): the findings are copied into
                      `check-loop.md` and relayed to the architect
     stop             checks: no finding, or the third run: show the stop
-  reason=<why>                     Why `stop` stops, or `pr` has `needs-user`;
+  reason=<why>                     Why `stop` stops, or `pr` has `needs-user`.
                                    `minors` carries the reason of the step it
                                    precedes.
                                    gate2 stops for: size (a brief of more
                                    than 3 entries), no-arch-stop, plan-stop
                                    (asked for at the architecture stop),
                                    needs-user and reuse. A re-plan stops for: not-gate4,
-                                   needs-user and arch-moved; otherwise it
+                                   needs-user and arch-moved. Otherwise it
                                    logs
                                    replan=pre-authorized and gives `notice`.
   run: <command>                   A command to run now, slug filled in
@@ -182,11 +182,11 @@ Output, in order:
   guide: ferrule guide show <topic> --slug <slug>
                                    The topic to read before acting
 Errors:
-  run-next=refused reason=card     No such run (exit 1); check the slug with
+  run-next=refused reason=card     No such run (exit 1). Check the slug with
                                    `ferrule board list`
   run-next=refused reason=unknown at=<pos> status=<word>
                                    The position does not take that status
-                                   (exit 2); the list above has the valid ones
+                                   (exit 2). The list above has the valid ones
   usage: ferrule gate next <slug> <pos> status=<word>  (stderr, exit 2)
                                    The status line lacks status= (ci=<code>
                                    at ci), ci= is no exit code, issue= is
@@ -199,22 +199,22 @@ Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Example:
   ferrule gate next <slug> gate2 status=ready file=plan.md
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 const CHANGE_AFTER_LONG_HELP: &str = "\
 Usage: ferrule gate change <slug> <arch|epic> -- <answer>
-  The answer words are joined with spaces and relayed verbatim; a finding
+  The answer words are joined with spaces and relayed verbatim. A finding
   counts as changed when the answer names its ID (`C2`, `z1`) as a whole word.
 Output:
   change=done gate=<gate> comprehension=<findings>/<changed>|logged|- zoom-out=<findings>/<changed>|logged|-
       One `design-check scope=<scope> findings=<n> changed=<n>` line is logged
-      per check with a current result; `-` marks a check without a result,
+      per check with a current result. `-` marks a check without a result,
       which logs no line. `logged` marks a result an earlier `change` answer
       already logged: no line again. Both files are kept, each logged one
       ending in a `Logged: change` line.
   do: relay to the architect: <answer> · check results: <path>, <path>|none
       The answer and the result files present, paths relative to the project
-      root; relay the line verbatim.
+      root. Relay the line verbatim.
   change=refused reason=card|order|state|answered ... hint=<fix>
       card: no such run. order: `epic` on a run that is not an epic. state:
       the run is not open. answered: the `arch` field already holds a value.
@@ -224,7 +224,7 @@ Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Example:
   ferrule gate change <slug> arch -- change C2 and Z1
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 const READY_AFTER_LONG_HELP: &str = "\
 Usage: ferrule gate ready <slug> <arch|epic> [--fixed <IDs>] [--needs-user <IDs>]
@@ -232,12 +232,12 @@ Usage: ferrule gate ready <slug> <arch|epic> [--fixed <IDs>] [--needs-user <IDs>
   comma-separated `C<n>`/`Z<n>` (either case, no leading zero) or `-`.
   With a pass-back pending, `--fixed` and `--needs-user` log one
   `design-check scope=<s> findings=<n> fixed=<n> round=<k>` per check with a
-  result and copy the `--needs-user` findings into `check-loop.md`; otherwise
+  result and copy the `--needs-user` findings into `check-loop.md`. Otherwise
   the loop restarts at run 1 and the flags are ignored. A malformed ID is
   exit 2.
 Output:
   ready=done gate=<gate> removed=<0|1|2> run=<k>
-      The check result files removed; an absent file is no error. `run` is
+      The check result files removed. An absent file is no error. `run` is
       the loop's check run the checks now start.
   ready=refused reason=card|order|state|answered … hint=<fix>
       card: no such run. order: `epic` on a run that is not an epic. state:
@@ -248,7 +248,7 @@ Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Example:
   ferrule gate ready <slug> arch
 Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.";
+`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
 
 #[derive(Debug, Subcommand)]
 pub enum GateCommand {
@@ -344,10 +344,10 @@ pub struct ApproveArgs {
     pub slug: Slug,
     /// The gate the user approved.
     pub gate: GateName,
-    /// gate1: the run is an epic; records `kind: epic`.
+    /// gate1: the run is an epic. Records `kind: epic`.
     #[arg(long)]
     pub epic: bool,
-    /// arch: gate 2 keeps its own stop; records `plan-stop: yes`.
+    /// arch: gate 2 keeps its own stop. Records `plan-stop: yes`.
     #[arg(long)]
     pub plan_stop: bool,
     /// gate2: `new`, or the number of an issue the run reuses.
@@ -423,7 +423,7 @@ pub(super) fn failed(
     }
 }
 
-/// The gate's approval; a flag of another gate is dropped.
+/// The gate's approval. A flag of another gate is dropped.
 fn approval(args: &ApproveArgs) -> Approval {
     match args.gate {
         GateName::Gate1 => Approval::Gate1 { epic: args.epic },

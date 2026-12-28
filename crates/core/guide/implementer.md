@@ -41,6 +41,12 @@ ferrule board log <id> read path=<path> -- <what the plan left out>
 
 Given up to 3 code stages of the run (`s0` aside) — and only the plan: a slice run's epic context reaches you through it, never directly; a fresh implementer takes the next ones from your card. Implement them in plan order. A stage's `files` list is advisory: a file outside it is noted on the card by `ferrule stage commit`. Stage `s0` (`Land spec`), when the plan has one, is yours: copy the approved text where the plan says — `**bold**` marks in a changed entry are stripped and the heading's ` · was R<n>` is dropped, the landed line is plain — one commit, no code.
 
+<!-- include: human-text -->
+
+## Docs
+
+A stage that changes what README.md, ARCHITECTURE.md or another top-level doc states updates that doc in the same commit, under `## Text for people`. Fit the change into the section that covers the topic; restructure a list, table or paragraph the addition overloads instead of appending to it.
+
 ## TDD
 
 Fixed order, every stage:

@@ -67,7 +67,7 @@ pub struct CardId<'a> {
 }
 
 impl<'a> CardId<'a> {
-    /// `<slug>.s<n>` is a stage card, anything else a parent card; a
+    /// `<slug>.s<n>` is a stage card, anything else a parent card. A
     /// stage that is not a plain number is no stage.
     #[must_use]
     pub fn parse(id: &'a str) -> Self {
@@ -88,7 +88,7 @@ impl<'a> CardId<'a> {
         }
     }
 
-    /// Whether the run part is a [`valid_slug`]; a parent card whose id
+    /// Whether the run part is a [`valid_slug`]. A parent card whose id
     /// reads as a stage (`fix.s2`) is caught by the parse itself.
     #[must_use]
     pub fn valid(&self) -> bool {
@@ -131,7 +131,7 @@ pub fn valid_slug(s: &str) -> bool {
 /// The `hint=` of a refused slug.
 pub const SLUG_HINT: &str = "a slug is letters, digits, -, _ and single dots, starting with a letter or digit, at most 64 bytes, never ending in .s<n>";
 
-/// A run's slug, checked by [`valid_slug`]; commands parse their slug
+/// A run's slug, checked by [`valid_slug`]. Commands parse their slug
 /// arguments into one so no path or branch is built from another.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Slug(String);
@@ -197,7 +197,7 @@ const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "with-arch", "with-plan"];
 /// Stage fields an older board may carry: import skips them.
 const RETIRED_STAGE_FIELDS: &[&str] = &["worktree"];
 
-/// Frontmatter keys a parent card may carry; `id` is the card's own.
+/// Frontmatter keys a parent card may carry. `id` is the card's own.
 pub const PARENT_FIELDS: &[&str] = &[
     "kind",
     "epic",
@@ -221,7 +221,7 @@ pub const PARENT_FIELDS: &[&str] = &[
     "slice",
     "live-repo",
 ];
-/// Frontmatter keys a stage card may carry; `id` and `parent` are derived.
+/// Frontmatter keys a stage card may carry. `id` and `parent` are derived.
 pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "stop", "tier"];
 
 /// Frontmatter keys only ferrule commands give a value, each with the
@@ -325,7 +325,7 @@ pub fn now_problem() -> Option<String> {
     (!valid_stamp(&now)).then(|| format!("FERRULE_NOW={now} is not a stamp like 2026-01-02T14:02"))
 }
 
-/// The current UTC minute, `YYYY-MM-DDTHH:MM`; `FERRULE_NOW` overrides it.
+/// The current UTC minute, `YYYY-MM-DDTHH:MM`. `FERRULE_NOW` overrides it.
 #[must_use]
 pub fn now() -> String {
     if let Ok(now) = std::env::var("FERRULE_NOW") {
@@ -359,7 +359,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
 }
 
 /// Minutes since 1970-01-01T00:00 of a `YYYY-MM-DDTHH:MM` stamp (Howard
-/// Hinnant's `days_from_civil`, the inverse of `civil`); `None` unless the
+/// Hinnant's `days_from_civil`, the inverse of `civil`). `None` unless the
 /// stamp is valid.
 #[must_use]
 pub fn stamp_minutes(s: &str) -> Option<i64> {
@@ -426,7 +426,7 @@ pub struct Event {
     pub name: String,
     /// The value after the name's `=`.
     pub value: Option<String>,
-    /// `(key, value)` in logged order; a positional has no key.
+    /// `(key, value)` in logged order. A positional has no key.
     pub args: Vec<(Option<String>, String)>,
     /// The free text after `--`.
     pub text: Option<String>,
@@ -480,7 +480,7 @@ enum Of<'a> {
 }
 
 /// The log lines of `of` that are one of `names` (every line when empty),
-/// in the order they were logged; only the newest when `last`.
+/// in the order they were logged. Only the newest when `last`.
 fn select(conn: &Connection, of: &Of, names: &[Name], last: bool) -> rusqlite::Result<Vec<Event>> {
     let (scope, key) = match of {
         Of::Card(id) => ("card = ?1", *id),
@@ -555,7 +555,7 @@ pub(super) fn last_value(
 }
 
 /// The value a card last logged under `key`: a `<key>=` event's own value
-/// or a `key=` on any line, whichever is newer; free text never counts.
+/// or a `key=` on any line, whichever is newer. Free text never counts.
 fn last_logged(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT v FROM (
@@ -609,7 +609,7 @@ fn verified_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     Ok(shas)
 }
 
-/// The value of the run card's newest `pushed=`; a card with none but a
+/// The value of the run card's newest `pushed=`. A card with none but a
 /// `pr` (a run pushed before `pushed=`) takes the `sha=` of its newest
 /// `gauntlet=pass`, a later `gauntlet=fail` or `rebase=` not hiding it.
 fn last_pushed(conn: &Connection, run: &str) -> rusqlite::Result<Option<String>> {
@@ -635,7 +635,7 @@ fn last_pushed(conn: &Connection, run: &str) -> rusqlite::Result<Option<String>>
 
 /// Whether the run card's newest `rebase=` is newer than its newest
 /// `pushed=`, or than its newest `gauntlet=pass` when it has no `pushed=` but
-/// a `pr`; a run never pushed has nothing to force.
+/// a `pr`. A run never pushed has nothing to force.
 fn rebased_since_push(conn: &Connection, run: &str) -> rusqlite::Result<bool> {
     let newest = |name: &str, extra: &str| -> rusqlite::Result<Option<i64>> {
         conn.query_row(
@@ -673,10 +673,10 @@ fn reworded_ids(conn: &Connection, run: &str) -> rusqlite::Result<HashSet<String
 }
 
 /// The SQL condition that log line `e` is event `?2`, either written with
-/// or without its `=`; every line when `?2` is null.
+/// or without its `=`. Every line when `?2` is null.
 const NAMED: &str = "(?2 IS NULL OR rtrim(e.name, '=') = rtrim(?2, '='))";
 
-/// A card's log lines as `(at, body)` for display, oldest first; `event`
+/// A card's log lines as `(at, body)` for display, oldest first. `event`
 /// (with or without its `=`) keeps that event's lines.
 fn log_lines(
     conn: &Connection,
@@ -691,7 +691,7 @@ fn log_lines(
 }
 
 /// Every log line of run `run`'s cards as `(card, at, body)` for display,
-/// in the order they were logged; `event` (with or without its `=`) keeps
+/// in the order they were logged. `event` (with or without its `=`) keeps
 /// that event's lines.
 fn run_log_lines(
     conn: &Connection,
@@ -1084,7 +1084,7 @@ pub(crate) fn backfill_args(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// A log line's args as `(key, value)` in order; a positional has no key.
+/// A log line's args as `(key, value)` in order. A positional has no key.
 #[cfg(test)]
 pub(crate) fn event_args(
     conn: &Connection,
@@ -1288,7 +1288,7 @@ impl From<rusqlite::Error> for ImportError {
 
 /// The board reads, over a snapshot.
 impl Reader<'_> {
-    /// Whether the board would take `entry`'s line on `id`; writes nothing.
+    /// Whether the board would take `entry`'s line on `id`. Writes nothing.
     pub fn check(&self, id: &str, entry: &Entry, now: &str) -> Result<(), WriteError> {
         let (event, args) = entry.words();
         checked(
@@ -1304,7 +1304,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// The state of card `id`; `None` when there is no such card.
+    /// The state of card `id`. `None` when there is no such card.
     pub fn state(&self, id: &str) -> rusqlite::Result<Option<State>> {
         state(self.conn(), id)
     }
@@ -1432,7 +1432,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Deletes card `id`; an absent card is no error.
+    /// Deletes card `id`. An absent card is no error.
     pub fn remove(&self, id: &str) -> Result<(), WriteError> {
         self.conn()
             .execute("DELETE FROM cards WHERE id = ?1", [id])
@@ -1452,7 +1452,7 @@ impl Writer<'_> {
     }
 
     /// Validates one event against the vocabulary and the card, and appends
-    /// it. `read_budget` is the project's; `agent` is a line from `ferrule
+    /// it. `read_budget` is the project's. `agent` is a line from `ferrule
     /// board log`, which may not carry an event only ferrule writes.
     pub fn log_with_budget(
         &self,
@@ -1468,8 +1468,8 @@ impl Writer<'_> {
 
     /// Moves a card, refusing what the board's rules forbid, and logs
     /// `moved=<state>` in the same transaction. Moving to the current state is
-    /// a no-op. `contains(commit, head)` tells whether `head` holds `commit`;
-    /// a stage's done move asks it of each verified sha.
+    /// a no-op. `contains(commit, head)` tells whether `head` holds `commit`.
+    /// A stage's done move asks it of each verified sha.
     pub fn move_card(
         &self,
         id: &str,

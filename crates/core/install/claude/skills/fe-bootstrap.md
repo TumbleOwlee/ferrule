@@ -10,6 +10,8 @@ description: Once per repository after `ferrule setup install` — read the code
 
 `ferrule setup install` wrote only workflow rules (`docs/specs/README.md` holds the ID and numbering rules). Everything about this project is yours to draft and the user's to approve — one file at a time, each shown before it is written.
 
+The documents you draft are text for people: `## Text for people` below binds them.
+
 1. **Read the codebase** — build files, entry points, module layout, existing docs and tests. Never more than the structure needs.
 2. **`PRD.md`** — what the product does, for whom, its capabilities as a list. Ask what the code cannot tell.
 3. **`ARCHITECTURE.md`** — packages or modules, their responsibilities, the data flow, the concurrency model if any.
@@ -19,3 +21,5 @@ description: Once per repository after `ferrule setup install` — read the code
 7. **`AGENTS.md`** — the project's rules outside the ferrule block: build, test, conventions, where to look for what.
 
 Commit with `ferrule stage commit --no-run -m <msg>` on a branch, push with `ferrule pr push --no-run`, and tell the user the branch to open the PR from.
+
+<!-- include: human-text -->

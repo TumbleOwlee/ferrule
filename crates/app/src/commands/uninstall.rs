@@ -16,8 +16,8 @@ Output:
                                  entries and git hooks, the CLAUDE.md line.
                                  Deny rules you already had stay: only the
                                  ones install added are taken out.
-  kept=<path> reason=edited      A generated file someone edited stays;
-                                 delete it by hand if unwanted.
+  kept=<path> reason=edited      A generated file someone edited stays.
+                                 Delete it by hand if unwanted.
 Refusals (stdout, exit 1):
   uninstall=refused reason=<r> detail=\"<error>\" hint=fix the file the detail names, then rerun
                                  The lock (reason=lock) or

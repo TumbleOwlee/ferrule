@@ -69,7 +69,7 @@ pub fn is_fixed_id(s: &str) -> bool {
 }
 
 /// The highest number of `<prefix>-<series>-<n>` in `text`, the series `R`
-/// or `E`, with the digit count it was written with; only whole words count.
+/// or `E`, with the digit count it was written with. Only whole words count.
 #[must_use]
 pub fn highest(prefix: &str, series: char, text: &str) -> Option<(u32, usize)> {
     let needle = format!("{prefix}-{series}-");
@@ -160,7 +160,7 @@ pub fn entries(text: &str) -> Vec<SpecEntry> {
 }
 
 /// The entry files of every area under `specs`, requirements of all areas
-/// first, then edge cases; areas in name order.
+/// first, then edge cases. Areas in name order.
 pub fn entry_files(specs: &Path) -> io::Result<Vec<(String, EntryFile, PathBuf)>> {
     let mut areas: Vec<_> = match std::fs::read_dir(specs) {
         Ok(dir) => dir

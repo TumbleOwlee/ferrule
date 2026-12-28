@@ -1,7 +1,7 @@
 //! What a run posts to its tracker and CI host: the tracking issue, slice,
 //! split-off and follow-up issues, issue comments, the draft PR and its
 //! body. Every body is rendered in memory, stripped of attribution lines
-//! and posted; the number posted to is recorded on the parent card. An
+//! and posted. The number posted to is recorded on the parent card. An
 //! open issue already titled exactly as the one to file is adopted, never
 //! filed twice, and an open PR of the run's branch is adopted, never
 //! opened twice, so a run resumed after a crash cannot duplicate one. Each
@@ -80,7 +80,7 @@ pub enum Error {
 
 impl Error {
     /// The `<verb>=refused` line of an error the command answers with a
-    /// refusal, a host failure among them ([`remote::Error::refusal`]);
+    /// refusal, a host failure among them ([`remote::Error::refusal`]).
     /// `None` for a body the command prints itself. `None` also for `Sql`,
     /// `Board`, `File` and `Checks`, which are internal errors.
     #[must_use]
@@ -238,7 +238,7 @@ impl From<filing::Error> for Error {
 /// What `issue post` posts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// The run's tracking issue; an epic's is edited again to link its
+    /// The run's tracking issue. An epic's is edited again to link its
     /// slices.
     Run,
     /// Slice n's own issue, recorded at position n of the parent's
@@ -368,7 +368,7 @@ impl Run<'_> {
 
     /// What git cannot answer about the run: the issue open and carrying a
     /// comment per kept spec change, the PR's state against the log, and
-    /// its body against the board. One `differ` row each; a check the
+    /// its body against the board. One `differ` row each. A check the
     /// configured host cannot make ([`remote::Error::Unsupported`]) is
     /// skipped, not reported.
     pub fn reconcile_remote(&self) -> Result<Vec<String>, Error> {
@@ -432,9 +432,9 @@ impl Run<'_> {
 pub enum Sync {
     /// The PR has the new body.
     Pushed,
-    /// The body is the same; nothing was sent.
+    /// The body is the same. Nothing was sent.
     Unchanged,
-    /// The body names a stage or an agent: the token; the PR keeps its
+    /// The body names a stage or an agent: the token. The PR keeps its
     /// previous body.
     Refused(String),
 }

@@ -8,6 +8,8 @@
 
 <!-- include: questions -->
 
+<!-- include: human-text -->
+
 <!-- include: architect-spec-edits -->
 
 ## Decision lines

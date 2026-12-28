@@ -25,7 +25,7 @@ pub(super) fn hooks_dir(root: &Path) -> Option<(PathBuf, bool)> {
     Some((dir, own))
 }
 
-/// A git hook calling the shim; a checkout without it (another repository
+/// A git hook calling the shim. A checkout without it (another repository
 /// sharing the hooks directory) is let through.
 fn git_hook_text(name: &str) -> String {
     format!(

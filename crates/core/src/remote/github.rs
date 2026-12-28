@@ -895,7 +895,7 @@ fn issues_of(text: &str) -> Result<Vec<(u64, String)>, Error> {
 }
 
 /// A write of a milestone description GitHub refused with a 422 is
-/// [`Error::Rejected`], with the text's length in characters; any other
+/// [`Error::Rejected`], with the text's length in characters. Any other
 /// error passes unchanged.
 fn rejected(e: Error, description: &str) -> Error {
     match e {
@@ -960,7 +960,7 @@ struct LinkLinksRepo {
 }
 
 /// An issue's links from the `LINKS` answer. An item of the queried
-/// repository is a number citing `#7`; one of another repository is a URL
+/// repository is a number citing `#7`. One of another repository is a URL
 /// citing `owner/repo#7`.
 fn links_of(text: &str) -> Result<IssueLinks, Error> {
     #[derive(Deserialize)]

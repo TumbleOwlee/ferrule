@@ -10,6 +10,8 @@ Read by `fe-architect` in an epic run, a slice run, or once the size guard trips
 
 <!-- include: questions -->
 
+<!-- include: human-text -->
+
 <!-- include: architect-spec-edits -->
 
 ## Decision lines
