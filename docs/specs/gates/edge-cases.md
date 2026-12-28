@@ -22,6 +22,8 @@
 
 **GA-E-052** — Once a run has a stage card, the PR body lists and counts no plan-summary stage without a card, so a stage a pending re-plan adds shows only after re-plan approve.
 
+**GA-E-054** — The PR body shows a stage as blocked while its `blocked-by` names a stage that has no card, as `ferrule board move` refuses to start it.
+
 ## Stage tiers
 
 **GA-E-006** — A stage of a plan written without tiers gets its own review.
@@ -121,3 +123,7 @@
 **GA-E-043** — A finding ID in the architect's answer that the passed-back run did not report counts neither as fixed nor as marked.
 
 **GA-E-044** — A finding ID the architect names both fixed and `Needs user` counts as marked only.
+
+**GA-E-055** — When `ferrule gate ready` cannot update a design check's result file or the run's `check-loop.md`, it logs no `design-check` event, so a rerun logs each event once.
+
+**GA-E-056** — When `ferrule gate change` cannot update a design check's result file, it does not log that check's `design-check` event, so a rerun logs the event once.

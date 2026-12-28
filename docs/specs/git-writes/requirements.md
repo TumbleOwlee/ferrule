@@ -230,6 +230,8 @@
 
 **GW-R-156** — `ferrule pr push` prints `checks=none` in place of `checks=fast` when the push level selects no configured step.
 
+**GW-R-164** — `ferrule pr push` in a run refuses, pushing and logging nothing, when the run's worktree has no branch or a branch other than the run's checked out.
+
 ## Stage done move
 
 **GW-R-101** — `ferrule board move` refuses a stage card `inreview → done` with `reason=unverified` unless the card's last `commit=` is verified.
@@ -237,6 +239,8 @@
 **GW-R-102** — A stage card's last `commit=` is verified when it equals, or is an ancestor of, a sha logged as `pushed=` or `gauntlet=pass` since the run's last `rebase=`.
 
 **GW-R-103** — Shas logged as `pushed=` or `gauntlet=pass` before the run's last `rebase=` never verify a stage commit.
+
+**GW-R-163** — `ferrule stage verify` looks for the commit in the run's worktree, which is the project root when the run's `worktree` field is empty.
 
 ## PR decisions list
 
