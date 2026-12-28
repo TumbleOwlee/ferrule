@@ -4,13 +4,15 @@
 
 **Step 0.** `git pull --ff-only` in the main checkout before reading anything. Then `ferrule run preflight`: `preflight=refused` → stop and relay its `hint=`.
 
-**No card, PR exists** (the user names the issue and its draft PR): `ferrule run rebuild <issue> <pr>`. `rebuild=done … next=s<n>` → the reconcile table below, then `ferrule guide show replan` from `next=` with a fresh planner (`plan.md` is never rebuilt; `next=none` → `ferrule guide show gate3`). `rebuild=refused reason=no-stages` → the PR is ready: `ferrule ci wait`, then `ferrule guide show cleanup`. No PR → gate 1 with "take issue #n". Any other refusal → report it.
+**No card, PR exists** (the user names the issue and its draft PR): `ferrule run rebuild <issue> <pr>`. `rebuild=done … next=s<n>` → the reconcile table below, then `ferrule guide show replan` from `next=` with a fresh planner (`plan.md` is never rebuilt; `next=none` → `ferrule guide show gate3`). `rebuild=refused reason=no-stages` → the PR is ready: `ferrule ci wait`, then `ferrule guide show cleanup`. No PR → gate 1 with "take issue #n" (on Jira "take issue KEY-1"). Any other refusal → report it.
 
 A card in `inprogress` or `inreview` (`ferrule board list`), no agent running = session died mid-run. Resume triggered by the user or `/fe-feature`, never automatic. `ferrule run status {slug}` shows where it stopped in one call: the cards, the worktree's commits and uncommitted files, the last gauntlet and `ci=`, and the latest log line.
 
 `kind: epic` with `issue` set → the epic stop was approved: continue with `ferrule issue post {slug} --slice <n>` at the first slice whose position in `slices:` is missing or `-` (one filed before the crash is adopted, never filed twice). Otherwise: no worktree on the card → died during gate 1, architecture or gate 2, nothing on disk to reconcile — resume the conversation from `spec-diff.md`/`architecture.md`/`plan.md`'s last state (`arch` set → gate 2); a run resuming at the architecture or epic stop spawns both `fe-checker` agents again before it renders the stop, with two cases: `check-loop.md` showing a pass-back pending (`Passed back:` equal to `Run:`) reruns no checker — `ferrule gate next {slug} checks status=none` repeats the pass-back, relay its `do:` line to the fresh architect, whose `ready` then carries `fixed=`/`needs-user=` as usual; otherwise the checkers' lines go to `ferrule gate next {slug} checks` as usual. `issue` set but no worktree → gate 2 was approved: rerun `ferrule gate approve {slug} gate2`; the recorded issue is kept (`action=recorded`) and only what is missing is done. Past gate 2 → table below. **Any resumed implementation spawns a fresh agent**.
 
 **Reconcile before acting.** Card = intent, git and the host = fact: `ferrule run reconcile {slug}` checks worktree, branch, every `commit=`, every `done` stage and the newest verified commit (`pushed=` or `gauntlet=pass`) against git, then the issue, the PR and its body on the host (`--local` skips those and the divergence check), printing `differ row=…` lines, then `reconcile=clean|differ … next=s<n>`; `ferrule ci gauntlet {slug}` at the pass sha answers `cached` when the card told the truth. What a host row means:
+
+In these rows a Jira issue stands as its bare key: `issue KEY-1 is not open`.
 
 | Row | Disagreement means |
 |---|---|

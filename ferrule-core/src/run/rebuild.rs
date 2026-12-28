@@ -450,12 +450,21 @@ fn artifacts(
 
     let first_goal = goal.iter().find(|l| !l.is_empty()).copied().unwrap_or("");
     let mut text = format!("# {slug} — spec diff (rev 1)\n\n## Summary\nGoal: {first_goal}\n");
+    // Jira drops an item's bold marks and the indent of its steps.
+    let mut bare = false;
     for l in section(body, "Scenarios") {
-        if let Some(rest) = l.strip_prefix("- **")
-            && let Some((id, title)) = rest.split_once("** — ")
-        {
+        let marked = l.strip_prefix("- **").and_then(|r| r.split_once("** — "));
+        let unmarked = l
+            .strip_prefix("- ")
+            .and_then(|r| r.split_once(" — "))
+            .filter(|(id, _)| request::scenario_id(id));
+        if let Some((id, title)) = marked.or(unmarked) {
+            bare = marked.is_none();
             let _ = write!(text, "\n## {id} — {title}\n");
-        } else if let Some(step) = l.strip_prefix("  - ") {
+        } else if let Some(step) = l
+            .strip_prefix("  - ")
+            .or_else(|| l.strip_prefix("- ").filter(|_| bare))
+        {
             let _ = writeln!(text, "{step}");
         }
     }

@@ -322,6 +322,8 @@
 
 **GW-R-081** — The stage-ref check skips a code span or fenced block whose content is anything other than a bare stage id or a bare agent name.
 
+**GW-R-162** — The stage-ref check skips an "Original request" block up to the closing tag at which the original request ends.
+
 ## Ready PR body
 
 **GW-R-093** — Once `ferrule pr publish` has marked the run's PR ready, every later PR body sync of the run writes the full body, never the draft body.

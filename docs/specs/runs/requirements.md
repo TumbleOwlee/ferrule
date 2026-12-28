@@ -50,9 +50,15 @@
 
 **RU-R-087** — A run rebuilt from its issue takes nothing from the issue's "Original request" block.
 
+**RU-R-088** — A run takes a brief from its issue only when ferrule wrote the issue.
+
+**RU-R-089** — The "Original request" block of an issue reads to its own closing tag, past the blocks inside it.
+
+**RU-R-090** — A run rebuilt from its issue keeps the scenarios whose IDs stand without bold marks.
+
 ## Closing notice
 
-**RU-R-008** — The closing notice of a run without a PR that references an issue reads `Done · <slug> · issue #<n> · cleaned up · archived`.
+**RU-R-008** — The closing notice of a run without a PR that references an issue reads `Done · <slug> · issue #<n> · cleaned up · archived`, with `issue <key>` in place of `issue #<n>` for a Jira issue.
 
 **RU-R-009** — The closing notice of a run without a PR that references no issue reads `Done · <slug> · cleaned up · archived`.
 
@@ -182,7 +188,7 @@
 
 **RU-R-055** — The metrics line of an abandoned run records `ci=-`, as RU-R-012 does for a cleanup without a CI check.
 
-**RU-R-056** — The closing notice of a confirmed abandon of a run that references an issue reads `Abandoned · <slug> · issue #<n> open · archived`.
+**RU-R-056** — The closing notice of a confirmed abandon of a run that references an issue reads `Abandoned · <slug> · issue #<n> open · archived`, with `issue <key>` in place of `issue #<n>` for a Jira issue.
 
 **RU-R-057** — The closing notice of a confirmed abandon of a run that references no issue reads `Abandoned · <slug> · archived`.
 

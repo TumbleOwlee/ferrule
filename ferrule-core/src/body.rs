@@ -114,17 +114,30 @@ fn bare(s: &str) -> Option<String> {
     AGENTS.contains(&lower.as_str()).then_some(lower)
 }
 
+/// `text` without its "Original request" blocks.
+fn without_request(text: &str) -> String {
+    let mut kept: Vec<&str> = markdown::lines(text).collect();
+    loop {
+        let rest = kept.join("\n");
+        let Some(start) = markdown::classified(&rest).position(|l| {
+            !l.fenced
+                && l.text
+                    .starts_with("<details><summary>Original request</summary>")
+        }) else {
+            return rest;
+        };
+        let end = start + 1 + request::block_end(&kept[start + 1..]);
+        kept.drain(start..kept.len().min(end + 1));
+    }
+}
+
 /// The first stage id or agent name in the visible text. HTML comments, the
 /// original request, and code (spans and fenced blocks) are not scanned,
 /// except code whose whole content is a bare stage id or agent name.
 #[must_use]
 pub fn stage_ref(text: &str) -> Option<String> {
-    let mut request = false;
     let mut block: Option<String> = None;
-    for line in markdown::classified(text) {
-        if request && line.fenced {
-            continue;
-        }
+    for line in markdown::classified(&without_request(text)) {
         if line.fenced {
             if line.delimiter {
                 if let Some(buf) = block.take() {
@@ -141,15 +154,6 @@ pub fn stage_ref(text: &str) -> Option<String> {
             continue;
         }
         let line = line.text;
-        if line.starts_with("<details><summary>Original request</summary>") {
-            request = true;
-        }
-        if request {
-            if line.starts_with("</details>") {
-                request = false;
-            }
-            continue;
-        }
         let visible = visible(line);
         if let Some(t) = stage_word(&visible) {
             return Some(t);
@@ -1093,6 +1097,24 @@ mod tests {
             stage_ref("the Fe-Architect said").as_deref(),
             Some("fe-architect")
         );
+    }
+
+    /// GW-R-162 — the scan skips the request past its nested blocks and reads
+    /// what follows its closing tag.
+    #[test]
+    fn ut_stage_refs_skip_the_whole_request() {
+        let block = |inner: &str| {
+            format!("<details><summary>Original request</summary>\n\n{inner}\n</details>\n")
+        };
+        for inner in [
+            "<details>\nx\n</details>\nship s3 now",
+            "```\n</details>\n```\nship s3 now",
+            "```\nlog",
+        ] {
+            assert_eq!(stage_ref(&block(inner)), None, "{inner}");
+            let after = format!("{}\nthen s4\n", block(inner));
+            assert_eq!(stage_ref(&after).as_deref(), Some("s4"), "{inner}");
+        }
     }
 
     #[test]

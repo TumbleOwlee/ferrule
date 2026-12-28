@@ -4119,7 +4119,7 @@ fn it_a_jira_slice_run_holds_its_epics_spec() {
     assert!(!epic.contains("## Goal"), "{epic}");
 }
 
-/// RU-R-085 — a hand-written Jira issue with a scenarios heading stays the
+/// RU-R-085, RU-R-088 — a hand-written Jira issue with a scenarios heading stays the
 /// run's request.
 #[test]
 fn it_init_keeps_the_text_of_a_jira_issue_with_scenarios() {
@@ -4140,6 +4140,7 @@ fn it_init_keeps_the_text_of_a_jira_issue_with_scenarios() {
     for text in ["## Goal", "The aim.", "## Scenarios", "The flow."] {
         assert!(request.contains(text), "{text}: {request}");
     }
+    assert!(!p.root.join(".ferrule/runs/sl/issue-spec.md").exists());
 }
 
 /// RU-E-043 — Jira returns a numbered scenario item without its bold marks,

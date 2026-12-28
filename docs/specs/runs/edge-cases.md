@@ -22,6 +22,12 @@
 
 **RU-E-044** — An issue that ferrule wrote without scenarios and without an "Original request" block gives its whole text as the original request, because nothing marks it as ferrule's own.
 
+**RU-E-045** — For its brief, an issue counts as written by ferrule when it has an "Original request" block, numbered scenario items, a "## Spec (rev" heading or a first line that starts with "**Status** ".
+
+**RU-E-046** — An "Original request" block whose tags do not pair up reads to its last closing tag, or to the end of the text without one.
+
+**RU-E-047** — A list item after a scenario item without bold marks is read as one of its steps, because Jira drops the indent.
+
 ## Epic milestones
 
 **RU-E-004** — An issue in a milestone not made by ferrule, such as a release milestone, runs as a slice with that milestone's description as its only epic context.

@@ -390,10 +390,12 @@ pub fn init(
             &run.path(Artifact::Request),
             &request::part(&item.body, Part::Request),
         )?;
-        write_lines(
-            &run.path(Artifact::IssueSpec),
-            &request::part(&item.body, Part::Spec),
-        )?;
+        if request::ferrule_wrote(&item.body) {
+            write_lines(
+                &run.path(Artifact::IssueSpec),
+                &request::part(&item.body, Part::Spec),
+            )?;
+        }
     }
     if let Some(s) = &slice {
         write_lines(&run.path(Artifact::SliceLine), &s.line)?;

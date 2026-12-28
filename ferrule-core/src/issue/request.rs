@@ -2,6 +2,7 @@
 //! the user wrote, never a body this workflow assembled around it. A body
 //! with an "Original request" block gives that block's text. A body without
 //! it that the workflow wrote gives nothing. Any other body is the request.
+//! Only a body that the workflow wrote gives a brief.
 
 use crate::remote::ItemRef;
 
@@ -40,10 +41,16 @@ fn scenario_item(line: &str) -> bool {
     else {
         return false;
     };
-    id.strip_prefix("**")
-        .and_then(|id| id.strip_suffix("**"))
-        .unwrap_or(id)
-        .strip_prefix('S')
+    scenario_id(
+        id.strip_prefix("**")
+            .and_then(|id| id.strip_suffix("**"))
+            .unwrap_or(id),
+    )
+}
+
+/// Whether `id` is a scenario's, `S<n>`.
+pub(crate) fn scenario_id(id: &str) -> bool {
+    id.strip_prefix('S')
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
@@ -66,6 +73,39 @@ fn assembled(body: &str) -> bool {
         || body.contains("## Scenarios")
         || body.starts_with("**Status** ")
         || body.contains(REQUEST_BLOCK)
+}
+
+/// Whether ferrule wrote the issue, so that it holds a brief.
+pub(crate) fn ferrule_wrote(body: &str) -> bool {
+    let lines = trimmed(body);
+    lines.first().is_some_and(|l| l.starts_with("**Status** "))
+        || lines.iter().any(|l| l.contains(REQUEST_BLOCK))
+        || own_text(&lines)
+}
+
+/// Where the request block's closing tag stands in `lines`, those below its
+/// first one; their count when the block runs to the end. The block ends at
+/// the last closing tag that closes no block inside it. When the tags do not
+/// pair up, it ends at the last closing tag, or with the text.
+pub(crate) fn block_end(lines: &[&str]) -> usize {
+    let mut inner = 0_usize;
+    let mut end = None;
+    for (i, l) in lines.iter().enumerate() {
+        for (at, _) in l.match_indices('<') {
+            let tag = &l[at..];
+            if tag.starts_with("<details>") || tag.starts_with("<details ") {
+                inner += 1;
+            } else if tag.starts_with("</details>") {
+                if inner > 0 {
+                    inner -= 1;
+                } else if at == 0 {
+                    end = Some(i);
+                }
+            }
+        }
+    }
+    let end = end.or_else(|| lines.iter().rposition(|l| l.starts_with("</details>")));
+    end.unwrap_or(lines.len())
 }
 
 fn drop_first_blank(mut lines: Vec<&str>) -> Vec<&str> {
@@ -161,27 +201,15 @@ pub fn part(body: &str, part: Part) -> Vec<String> {
             out
         }
         Part::Request => {
-            if !lines.iter().any(|l| l.contains(REQUEST_BLOCK)) {
+            let Some(at) = lines.iter().position(|l| l.contains(REQUEST_BLOCK)) else {
                 return if own_text(&lines) {
                     Vec::new()
                 } else {
                     owned(lines)
                 };
-            }
-            let mut on = false;
-            let mut out = Vec::new();
-            for l in lines {
-                if on && l.starts_with("</details>") {
-                    break;
-                }
-                if on {
-                    out.push(l);
-                }
-                if l.contains(REQUEST_BLOCK) {
-                    on = true;
-                }
-            }
-            owned(drop_first_blank(out))
+            };
+            let below = &lines[at + 1..];
+            owned(drop_first_blank(below[..block_end(below)].to_vec()))
         }
     }
 }
@@ -248,6 +276,69 @@ mod tests {
             part(body, Part::Spec),
             ["## Requirements", "- **R1** a", ""]
         );
+    }
+
+    /// RU-R-088, RU-E-045 — a brief needs a mark that only ferrule writes.
+    #[test]
+    fn ut_a_brief_needs_a_mark_of_ferrule() {
+        for body in [
+            "## Scenarios\n- **S1** — Restart\n",
+            "## Scenarios\n- S1 — Restart\n",
+            "## Spec (rev 1)\nx\n",
+            "**Status** in progress\n",
+            &format!("## Requirements\n- **R1** y\n\n{BLOCK}"),
+        ] {
+            assert!(ferrule_wrote(body), "{body}");
+        }
+        for body in [
+            "## Scenarios\nThe flow.\n",
+            "## Scenarios\n- **Setup** — a client\n",
+            "## Requirements\n- **R1** y\n",
+        ] {
+            assert!(!ferrule_wrote(body), "{body}");
+        }
+    }
+
+    fn block(inner: &str) -> String {
+        format!("## Goal\nx\n\n<details><summary>Original request</summary>\n\n{inner}")
+    }
+
+    /// RU-R-089 — blocks inside the request do not end it.
+    #[test]
+    fn ut_request_reads_past_nested_blocks() {
+        let inner = [
+            "see the log",
+            "<details><summary>Log</summary>",
+            "<details>",
+            "deep",
+            "</details>",
+            "</details>",
+            "<details><summary>One line</summary>x</details>",
+            "after",
+        ];
+        let body = block(&format!("{}\n</details>\n", inner.join("\n")));
+        assert_eq!(request(&body), inner);
+        let later = format!("{body}\n<details><summary>Note</summary>\n\nlater\n</details>\n");
+        assert_eq!(request(&later), inner);
+    }
+
+    /// RU-E-046 — tags that do not pair up drop no line of the request.
+    #[test]
+    fn ut_an_unbalanced_block_loses_nothing() {
+        for inner in [
+            vec!["a", "</details>", "b"],
+            vec!["a", "the `</details>` tag", "b"],
+            vec!["a", "the `<details>` tag", "b"],
+            vec!["a", "<details>", "b"],
+        ] {
+            let body = block(&format!("{}\n</details>\n", inner.join("\n")));
+            assert_eq!(request(&body), inner);
+        }
+        assert_eq!(
+            request(&block("a\n<details>\nb\n")),
+            ["a", "<details>", "b"]
+        );
+        assert_eq!(request(&block("a\nb\n")), ["a", "b"]);
     }
 
     #[test]

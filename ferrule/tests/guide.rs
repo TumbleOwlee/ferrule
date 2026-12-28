@@ -1272,6 +1272,7 @@ fn it_cleanup_guide_states_exemptions_and_notices() {
     let text = ok(root, &["guide", "cleanup", "--slug", "demo"]);
     for want in [
         "Done · demo · issue #<n> · cleaned up · archived",
+        "Done · demo · issue <KEY> · cleaned up · archived",
         "Done · demo · cleaned up · archived",
         "issue-waived",
         "request run",
@@ -1334,6 +1335,7 @@ fn it_cleanup_guide_names_abandon_and_its_notices() {
         "ferrule run abandon demo --confirm",
         "only on the user's word",
         "Abandoned · demo · issue #<n> open · archived",
+        "Abandoned · demo · issue <KEY> open · archived",
         "Abandoned · demo · archived",
     ] {
         assert!(text.contains(want), "{want}: {text}");
@@ -1565,6 +1567,20 @@ fn it_epic_guide_closing_notice_names_the_milestone() {
             "Epic · demo · milestone #<m> · slices #a, #b, … filed · start with /fe-feature on #a"
         ),
         "{text}"
+    );
+}
+
+/// GA-R-201 — the epic notice and the reconcile rows name a Jira issue by its
+/// bare key.
+#[test]
+fn it_guides_cite_a_jira_issue_by_its_bare_key() {
+    says(
+        "epic",
+        &["Epic · demo · KEY-1 · slices KEY-2, KEY-3, … filed · start with /fe-feature on KEY-2"],
+    );
+    says(
+        "resume",
+        &["a Jira issue stands as its bare key: `issue KEY-1 is not open`"],
     );
 }
 

@@ -290,6 +290,24 @@ fn it_rebuild_skips_the_original_request() {
     assert!(diff.contains("S1") && !diff.contains("S9"), "{diff}");
 }
 
+/// RU-R-090, RU-E-047 — Jira drops the bold marks of an item and the indent
+/// of its steps.
+#[test]
+fn it_rebuild_reads_scenarios_without_bold_marks() {
+    let r = Repo::new();
+    let text = std::fs::read_to_string(fixtures().join("issue/rebuild.txt")).unwrap();
+    let text = text.replace("- **S1** — ", "- S1 — ").replace("  - ", "- ");
+    let key = ["issue", "view", "21", "--json", GH_FIELDS];
+    r.gh.clear(&key);
+    r.gh.serve(&key, &gh_json(&text));
+    r.rebuild();
+    let diff = std::fs::read_to_string(r.root.join(".ferrule/runs/rb/spec-diff.md")).unwrap();
+    let want = "## S1 — Server restarts during polling\n\
+                Given a client tab polling a TCP server\n\
+                When the server closes the connection\n";
+    assert!(diff.contains(want), "{diff}");
+}
+
 #[test]
 fn it_rebuild_re_adds_a_missing_worktree_and_refuses_a_blocked_one() {
     let r = Repo::new();
