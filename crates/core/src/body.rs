@@ -34,6 +34,8 @@ pub enum Error {
     NoSlice(u32),
     /// The visible text names a stage or an agent: the token found.
     StageRef(String),
+    /// `pr.md` has no `## Merge risk` section, or an empty one.
+    NoMergeRisk,
     /// Nothing to print.
     Empty,
     /// The state database failed.
@@ -42,7 +44,8 @@ pub enum Error {
 
 impl Error {
     /// The `<verb>=refused` line: `stage-ref` (exit 3) for a body that
-    /// names a stage or an agent, `missing` or `no-slice` for an input it
+    /// names a stage or an agent, `no-merge-risk` (exit 3) for a `pr.md`
+    /// without its merge risk, `missing` or `no-slice` for an input it
     /// lacks. `None` for an empty body and the state database.
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Option<Refusal> {
@@ -66,7 +69,21 @@ impl Error {
                     .field("slice", n)
                     .hint("name a slice slices.md lists"),
             ),
+            Error::NoMergeRisk => Some(
+                Refusal::new(verb, "no-merge-risk")
+                    .hint("add a `## Merge risk` section to pr.md: how to roll the change back and what it could break")
+                    .exit(Exit::Content),
+            ),
             Error::Empty | Error::Sql(_) => None,
+        }
+    }
+
+    /// The refusal of a body whose text the rules reject. `None` for every
+    /// other failure.
+    pub(crate) fn text_refusal(&self, verb: &'static str) -> Option<Refusal> {
+        match self {
+            Error::StageRef(_) | Error::NoMergeRisk => self.refusal(verb),
+            Error::Missing(_) | Error::NoSlice(_) | Error::Empty | Error::Sql(_) => None,
         }
     }
 }
@@ -77,6 +94,7 @@ impl std::fmt::Display for Error {
             Error::Missing(p) => write!(f, "{} is missing", p.display()),
             Error::NoSlice(n) => write!(f, "slices.md has no slice {n}"),
             Error::StageRef(t) => write!(f, "the text names a stage or an agent: {t}"),
+            Error::NoMergeRisk => f.write_str("pr.md has no merge risk section"),
             Error::Empty => f.write_str("nothing to print"),
             Error::Sql(e) => write!(f, "state database: {e}"),
         }
@@ -87,7 +105,11 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Sql(e) => Some(e),
-            Error::Missing(_) | Error::NoSlice(_) | Error::StageRef(_) | Error::Empty => None,
+            Error::Missing(_)
+            | Error::NoSlice(_)
+            | Error::StageRef(_)
+            | Error::NoMergeRisk
+            | Error::Empty => None,
         }
     }
 }
@@ -894,6 +916,12 @@ fn live_changes(
 
 fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
     let pr = c.need(Artifact::PrBody)?;
+    if md_section(&pr, "Merge risk")
+        .iter()
+        .all(|l| l.trim().is_empty())
+    {
+        return Err(Error::NoMergeRisk);
+    }
     let diff = c.spec();
     let mut status = match spec_rev(c) {
         Some(r) => format!("Spec rev {r}"),
@@ -1312,6 +1340,8 @@ mod tests {
         missing(full(), "pr.md");
     }
 
+    const PR_MD: &str = "# Title\n\nProse.\n\n## Merge risk\n- roll back: easy\n";
+
     /// Pins that an empty `issue` field prints `?` in a slice's epic line
     /// and closes no issue.
     #[test]
@@ -1322,7 +1352,7 @@ mod tests {
         std::fs::create_dir_all(&run).unwrap();
         std::fs::write(run.join("issue.md"), ISSUE).unwrap();
         std::fs::write(run.join("slices.md"), SLICES).unwrap();
-        std::fs::write(run.join("pr.md"), "# Title\n\nProse.\n").unwrap();
+        std::fs::write(run.join("pr.md"), PR_MD).unwrap();
         let mut board = crate::store::Board::memory().unwrap();
         let fields = [("issue".to_owned(), String::new())];
         board
@@ -1346,7 +1376,7 @@ mod tests {
         let run = layout.run_dir("ns");
         std::fs::create_dir_all(&run).unwrap();
         std::fs::write(run.join("issue.md"), ISSUE).unwrap();
-        std::fs::write(run.join("pr.md"), "# Title\n\nProse.\n").unwrap();
+        std::fs::write(run.join("pr.md"), PR_MD).unwrap();
         for (issue, line) in [("KEY-1", "Closes KEY-1"), ("12", "Closes #12")] {
             let mut board = crate::store::Board::memory().unwrap();
             let fields = [("issue".to_owned(), issue.to_owned())];
@@ -1357,6 +1387,32 @@ mod tests {
                 .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
                 .unwrap();
             assert_eq!(body.trim_end().lines().last(), Some(line), "{body}");
+        }
+    }
+
+    /// GW-R-168 — the full body is refused without a merge risk. The draft
+    /// body is not.
+    #[test]
+    fn ut_full_body_refuses_a_missing_or_empty_merge_risk() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let run = layout.run_dir("ns");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("issue.md"), ISSUE).unwrap();
+        let mut board = crate::store::Board::memory().unwrap();
+        board
+            .write(|w| w.create("ns", State::Open, &[], "t"))
+            .unwrap();
+        for text in [
+            "# Title\n\nProse.\n",
+            "# Title\n\n## Merge risk\n\n   \n\n## Why\nx\n",
+            "# Title\n\n```\n## Merge risk\n- roll back: easy\n```\n",
+        ] {
+            std::fs::write(run.join("pr.md"), text).unwrap();
+            let got = board.read(|r| pr(r, &layout, "ns", Form::Full, "main"));
+            assert!(matches!(got, Err(Error::NoMergeRisk)), "{text}: {got:?}");
+            let draft = board.read(|r| pr(r, &layout, "ns", Form::Draft, "main"));
+            assert!(draft.is_ok(), "{text}: {draft:?}");
         }
     }
 

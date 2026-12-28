@@ -2251,3 +2251,32 @@ fn it_diagnosis_guide_records_the_outcome_on_the_run_card() {
         ],
     );
 }
+
+/// GW-R-165, GW-R-166 — the PR text states how to roll back and what could break.
+#[test]
+fn it_author_late_guide_states_the_merge_risk() {
+    says(
+        "author-late",
+        &[
+            "## Merge risk\n- roll back: <easy: revert the PR | needs more: what else must be undone>",
+            "- could break: <what, and for whom> | nothing known",
+            "`## Merge risk` is always present, for a harmless change too",
+        ],
+    );
+}
+
+/// GW-R-167, GW-E-065 — the PR of a bug fix shows the output before and after.
+#[test]
+fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
+    says(
+        "author-late",
+        &[
+            "Before the fix: <the failing command and its output, in a fenced block>",
+            "After the fix: <the same test and its passing output, in a fenced block>",
+            "belongs to the PR of a bug fix",
+            "- `not-reproduced` — before: `not reproduced`.",
+            "- `skipped` — before: `not diagnosed`.",
+            "Write no secret value (password, token, key) into the output you quote.",
+        ],
+    );
+}

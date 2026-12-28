@@ -232,6 +232,9 @@ Output:
   pr-body=unchanged              The run has a PR. The body did not change.
   pr-body=refused reason=stage-ref stage-ref=<t> hint=<fix>
                                  The body names a stage <t> that does not exist.
+  pr-body=refused reason=no-merge-risk hint=<fix>
+                                 pr.md of a published PR has no `## Merge risk`
+                                 section. The PR keeps its body.
   pr-body=failed                 The host could not be reached. The move
                                  stands (details on stderr).
 Refusals:

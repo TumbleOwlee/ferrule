@@ -296,7 +296,7 @@ Agents run most commands. You are likely to type `board list`, `run status` and 
 | `ferrule pr feedback fetch <n> <out>` | Write the unresolved review threads into a file |
 | `ferrule pr feedback reply <n> <file> [<stage> <sha>]` | Post the replies from that file and resolve the fixed threads |
 
-`pr publish` refuses while review threads are open or while a spec ID collides with one on main.
+`pr publish` refuses while review threads are open, while a spec ID collides with one on main, or while `pr.md` has no merge risk.
 
 ### Hook
 
