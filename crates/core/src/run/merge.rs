@@ -18,14 +18,28 @@ use crate::store::Board;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Merged {
     /// A merge commit was made and recorded.
-    Done { head: String, base: String },
+    Done {
+        /// The new head, short sha.
+        head: String,
+        /// The base that was merged.
+        base: String,
+    },
     /// HEAD was an unrecorded merge (made by hand, or a resolved merge this
     /// run concluded first), now recorded.
-    Recorded { head: String },
+    Recorded {
+        /// The merge commit's short sha.
+        head: String,
+    },
     /// The base is contained in HEAD and nothing is left to record.
-    Unchanged { head: String },
+    Unchanged {
+        /// The head, short sha.
+        head: String,
+    },
     /// Git stopped on a conflict; the merge stays in progress.
-    Conflict { paths: usize },
+    Conflict {
+        /// The number of conflicted paths.
+        paths: usize,
+    },
 }
 
 impl std::fmt::Display for Merged {
@@ -49,16 +63,19 @@ pub enum MergeRefused {
     Card,
     /// HEAD of the worktree is not the run's branch, named.
     Branch(String),
+    /// The run has no worktree.
     NoWorktree,
     /// Uncommitted or untracked changes, a concludable merge's staged ones aside.
     Dirty,
     /// This stage card is `inprogress`.
     State {
+        /// The stage card's id.
         card: String,
     },
     /// A rebase, or a merge not concludable (conflicted paths, or a commit
     /// the base lacks).
     InProgress(git::Underway),
+    /// A git command failed.
     Git(git::GitError),
 }
 

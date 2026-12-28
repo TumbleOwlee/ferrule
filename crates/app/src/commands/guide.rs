@@ -1,3 +1,5 @@
+//! `ferrule guide`: the workflow's instructions, one topic at a time.
+
 use ferrule_core::card::board::Slug;
 use std::io::{self, Write};
 use std::path::Path;

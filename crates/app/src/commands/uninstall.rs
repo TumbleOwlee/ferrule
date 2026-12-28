@@ -1,3 +1,5 @@
+//! `ferrule setup uninstall`: removing what install added.
+
 use std::io::{self, Write};
 
 use ferrule_core::{install, project};

@@ -42,25 +42,51 @@ pub enum CommitRefused {
     /// `git commit` failed.
     Git,
     /// `--add`: git cannot stage this path, the first such; nothing was staged.
-    Add { path: String },
+    Add {
+        /// The path as given.
+        path: String,
+    },
     /// The index equals HEAD: HEAD's short sha, and whether the worktree holds changes.
-    NothingStaged { head: String, dirty: bool },
+    NothingStaged {
+        /// The short sha of HEAD.
+        head: String,
+        /// The worktree holds unstaged changes.
+        dirty: bool,
+    },
     /// `--adopt`: the worktree holds changes.
     Dirty,
     /// `--adopt`: the sha is not HEAD; HEAD's short sha.
-    NotHead { head: String },
+    NotHead {
+        /// The short sha of HEAD.
+        head: String,
+    },
     /// `--adopt`: HEAD has this many parents, not one.
-    Merge { parents: usize },
+    Merge {
+        /// The number of parents.
+        parents: usize,
+    },
     /// `--adopt`: HEAD is already logged as `commit=` on this card of the run.
-    Adopted { card: String },
+    Adopted {
+        /// The card that logged it.
+        card: String,
+    },
     /// `--adopt`: this commit between the branch point and HEAD^ is logged on no card (short sha).
-    Unlogged { sha: String },
+    Unlogged {
+        /// The commit's short sha.
+        sha: String,
+    },
     /// `--adopt`: the branch point of HEAD with the base branch cannot be found.
     NoMergeBase,
     /// New tests with neither a `test-red` failure nor a `test-pins` mark on the card.
-    TestUnproven { tests: Vec<String> },
+    TestUnproven {
+        /// The tests' names.
+        tests: Vec<String>,
+    },
     /// Removed or rewritten tests no `--replaced <old>=<new>` names.
-    TestUnreplaced { tests: Vec<String> },
+    TestUnreplaced {
+        /// The tests' names.
+        tests: Vec<String>,
+    },
     /// `--adopt`: the message carries attribution trailers.
     Trailers,
 }

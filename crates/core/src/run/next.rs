@@ -45,6 +45,7 @@ pub enum At {
 }
 
 impl At {
+    /// The word the command line takes.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -63,9 +64,13 @@ impl At {
 /// The tokens of a status line the decision reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
+    /// `status=`: the agent's result.
     pub status: Option<String>,
+    /// `count=`: the number of findings.
     pub count: Option<String>,
+    /// `issue=`: the issue the user picked.
     pub issue: Option<String>,
+    /// `ci=`: the exit code of the PR's checks.
     pub ci: Option<String>,
     /// `minors=`: the clean review's minor count.
     pub minors: Option<String>,
@@ -136,16 +141,19 @@ impl Status {
     }
 }
 
+/// Why there is no next step.
 #[derive(Debug)]
 pub enum Error {
     /// The status line lacks what `at` needs.
     Usage,
+    /// The run has no card.
     Card,
     /// A status `at` does not take.
     Unknown(String),
     /// A board write that failed, such as a log line the vocabulary rejects:
     /// the status line cannot cause it, so it is a bug here.
     Board(WriteError),
+    /// The state database failed.
     Sql(rusqlite::Error),
     /// A run file could not be read or written.
     Io(std::io::Error),

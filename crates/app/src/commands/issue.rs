@@ -1,3 +1,5 @@
+//! `ferrule issue`: reading, assembling and posting the tracking issue.
+
 use ferrule_core::card::board::Slug;
 use std::io::{self, Write};
 

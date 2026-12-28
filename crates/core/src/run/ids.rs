@@ -51,17 +51,24 @@ impl IdsRefused {
 /// none is).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ids {
+    /// The free IDs, in order.
     pub next: Vec<String>,
+    /// The highest ID taken; `-` when none is.
     pub last: String,
 }
 
 /// What to count: the area's `prefix`, the edge series or requirements,
 /// how many to hand out, the ref and optionally a run.
 pub struct Ask<'a> {
+    /// The area's ID prefix.
     pub prefix: &'a str,
+    /// Count edge cases instead of requirements.
     pub edge: bool,
+    /// How many IDs to hand out.
     pub count: u32,
+    /// The git ref whose specs are counted.
     pub reference: &'a str,
+    /// A run whose own entries count too.
     pub run: Option<&'a str>,
 }
 

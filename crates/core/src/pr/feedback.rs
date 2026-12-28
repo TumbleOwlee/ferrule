@@ -51,6 +51,7 @@ impl Fetched {
     }
 }
 
+/// What a reply says about its thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Posted with the stage and sha, and the thread resolved.
@@ -69,6 +70,7 @@ pub enum Posted {
 }
 
 impl Posted {
+    /// The word on the `posted:` line.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -81,9 +83,13 @@ impl Posted {
 /// A thread whose `reply:` block is filled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
+    /// The host's id of the thread.
     pub thread: String,
+    /// The id of the thread's first comment, which the reply answers.
     pub comment: String,
+    /// Fixed or declined.
     pub kind: Kind,
+    /// The reply's points, without their `- `.
     pub bullets: Vec<String>,
     /// The `posted:` line under the reply; `None` while nothing is posted.
     pub posted: Option<Posted>,
@@ -279,7 +285,9 @@ pub fn reply_text(reply: &Reply, stage: &str, sha: &str) -> String {
 /// How far answering a threads file got.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Answered {
+    /// The threads fixed.
     pub fixed: usize,
+    /// The threads declined.
     pub declined: usize,
     /// The file's threads not fixed.
     pub open: usize,

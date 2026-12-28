@@ -55,26 +55,49 @@ pub enum GateRefusal {
     /// A gate approved before the one it follows: the missing gate and
     /// the flags its approval takes.
     Order {
+        /// The gate to approve first.
         missing: &'static str,
+        /// The flags its approval takes.
         flags: &'static str,
     },
     /// A gate approved while the parent card is in a state it is not
     /// approved in.
-    State { gate: Gate, state: State },
+    State {
+        /// The gate to approve.
+        gate: Gate,
+        /// The parent card's state.
+        state: State,
+    },
     /// `gate1 --epic` on a run past gate 1.
     Epic,
     /// `gate change` on a run whose `arch` field already holds a value.
-    Answered { gate: Gate, arch: String },
+    Answered {
+        /// The gate that was answered.
+        gate: Gate,
+        /// The value the `arch` field holds.
+        arch: String,
+    },
     /// gate2's `--branch` differs from the branch the card records.
     Branch(String),
     /// The new plan redefines a stage already committed.
     Committed(u32),
     /// A skipped tier on a stage that carries a risk.
-    Tier { stage: u32, risk: Risk },
+    Tier {
+        /// The stage's number.
+        stage: u32,
+        /// The risk it carries.
+        risk: Risk,
+    },
     /// A plan risk word that names no risk.
-    RiskWord { stage: u32, word: String },
+    RiskWord {
+        /// The stage's number.
+        stage: u32,
+        /// The unknown word.
+        word: String,
+    },
     /// A slice run on an issue with open blockers, before the user approved.
     Blocked {
+        /// The issue the run was to start on.
         issue: String,
         /// The open blockers' cites; none when only hidden ones are open.
         blockers: Vec<String>,
@@ -194,15 +217,20 @@ impl GateRefusal {
     }
 }
 
+/// Why a gate command failed.
 #[derive(Debug)]
 pub enum Error {
     /// The status-line refusal.
     Refused(GateRefusal),
+    /// The host failed.
     Remote(remote::Error),
+    /// The issue or the PR could not be published.
     Publish(publish::Error),
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),
+    /// A file could not be read or written.
     Io(std::io::Error),
+    /// The state database failed.
     Sql(rusqlite::Error),
 }
 
@@ -292,6 +320,7 @@ fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
 /// What `run init` starts a run on.
 #[derive(Debug, Clone, Copy)]
 pub struct Init<'a> {
+    /// The issue to start from.
     pub issue: Option<&'a ItemRef>,
     /// A `/fe-request` run: no slice is detected.
     pub request: bool,
@@ -427,18 +456,24 @@ pub fn init(
 /// A gate the user approved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
+    /// The brief.
     Gate1,
+    /// The architecture.
     Arch,
+    /// An epic's shared core and its slices.
     Epic,
+    /// The plan and the tracking issue.
     Gate2,
     /// A stage stop: only what was shown is recorded.
     Stage,
     /// A re-plan stop: only what was shown is recorded.
     Replan,
+    /// The pull request.
     Gate4,
 }
 
 impl Gate {
+    /// The word the command line and the log use.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -505,9 +540,13 @@ fn missing(
 /// One row of the `## Shared` stage table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanStage {
+    /// The stage number, `3` for `s3`.
     pub n: u32,
+    /// The stage's title.
     pub title: String,
+    /// The files it touches.
     pub files: Vec<String>,
+    /// The stages it waits for, `s<n>` each.
     pub blocked_by: Vec<String>,
     /// The tier the plan proposes; `None` reads as own.
     pub tier: Option<Tier>,
@@ -692,16 +731,23 @@ pub fn stop_arg(v: Option<&str>) -> Vec<u32> {
 pub enum Approval {
     /// `epic`: the run is an epic.
     Gate1 {
+        /// The run is an epic.
         epic: bool,
     },
     /// `plan_stop`: gate 2 stops for the user instead of passing as a notice.
     Arch {
+        /// Gate 2 stops for the user.
         plan_stop: bool,
     },
+    /// The epic's approval.
     Epic,
+    /// The plan's approval.
     Gate2(Gate2),
+    /// A stage's approval.
     Stage,
+    /// A re-plan's approval.
     Replan,
+    /// The PR's approval.
     Gate4,
 }
 
@@ -710,10 +756,13 @@ pub enum Approval {
 pub struct Gate2 {
     /// As typed: read after the plan checks, so refusals keep their order.
     pub issue: Option<String>,
+    /// The branch to work on instead of the default one.
     pub branch: Option<String>,
     /// Stages that stop, beyond those plan.summary.md marks.
     pub stops: Vec<u32>,
+    /// Tiers that replace the plan's, by stage number.
     pub tiers: Vec<(u32, Tier)>,
+    /// The repository a live check may write to, `<owner>/<name>`.
     pub live_repo: Option<String>,
 }
 
@@ -738,8 +787,11 @@ impl Approval {
 pub struct Approved {
     /// The `prompt render approved` record (`spec-rev=… decisions-seen=…`).
     pub record: String,
+    /// The tracking issue.
     pub issue: Option<ItemRef>,
+    /// The run's worktree.
     pub worktree: Option<String>,
+    /// The number of stage cards created.
     pub stages: Option<usize>,
     /// The gate was approved already: its date is kept.
     pub recorded: bool,
@@ -953,6 +1005,7 @@ fn bodies(entries: &[Entry]) -> String {
 /// What a `change` answer did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
+    /// The gate that was answered.
     pub gate: Gate,
     /// The events this answer logged.
     pub logged: Vec<check::Logged>,
@@ -1025,6 +1078,7 @@ pub fn change(
 /// What a `ready` answer did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ready {
+    /// The gate the run is before.
     pub gate: Gate,
     /// The result files removed.
     pub removed: usize,

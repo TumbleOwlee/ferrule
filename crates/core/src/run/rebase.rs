@@ -18,11 +18,22 @@ use crate::store::Board;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rebased {
     /// Mapped: the rebased HEAD (short), the number of `commit=` lines appended.
-    Done { head: String, mapped: usize },
+    Done {
+        /// The rebased head, short sha.
+        head: String,
+        /// The number of `commit=` lines logged.
+        mapped: usize,
+    },
     /// The newest logged commit is already on the branch: nothing logged.
-    Unchanged { head: String },
+    Unchanged {
+        /// The head, short sha.
+        head: String,
+    },
     /// Git stopped on a conflict; the rebase stays in progress.
-    Conflict { paths: usize },
+    Conflict {
+        /// The number of conflicted paths.
+        paths: usize,
+    },
 }
 
 impl std::fmt::Display for Rebased {
@@ -41,28 +52,40 @@ impl std::fmt::Display for Rebased {
 /// Why nothing was rebased or mapped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RebaseRefused {
+    /// The run has no card.
     Card,
     /// HEAD of the worktree is not the run's branch, named.
     Branch(String),
+    /// The run has no worktree.
     NoWorktree,
+    /// The worktree holds uncommitted or untracked changes.
     Dirty,
     /// This stage card is `inprogress`.
     State {
+        /// The stage card's id.
         card: String,
     },
     /// A rebase or a merge is stopped in the worktree.
     InProgress(git::Underway),
+    /// The branch point with the base cannot be found.
     NoMergeBase,
+    /// The branch has a different number of commits than before the rebase.
     Count {
+        /// The number before.
         old: usize,
+        /// The number after.
         new: usize,
     },
     /// First differing position (1-based) and the two short shas.
     Mismatch {
+        /// The position, from 1.
         at: usize,
+        /// The commit there before the rebase.
         old: String,
+        /// The commit there after the rebase.
         new: String,
     },
+    /// A git command failed.
     Git(git::GitError),
 }
 

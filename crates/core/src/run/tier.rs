@@ -42,6 +42,7 @@ impl Tier {
         }
     }
 
+    /// The word the plan and the log use.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -55,8 +56,11 @@ impl Tier {
 /// What makes a stage unfit to go unreviewed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Risk {
+    /// `host-writes`: it writes to the tracker or the code host.
     HostWrites,
+    /// `persisted-state`: it changes stored data.
     PersistedState,
+    /// `public-surface`: it changes what users see or call.
     PublicSurface,
 }
 
@@ -72,6 +76,7 @@ impl Risk {
         }
     }
 
+    /// The word the plan uses.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -86,19 +91,31 @@ impl Risk {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TierRefused {
     /// A skipped stage that carries a risk.
-    Risky { stage: u32, risk: Risk },
+    Risky {
+        /// The stage's number.
+        stage: u32,
+        /// The risk it carries.
+        risk: Risk,
+    },
     /// An override item whose stage id is malformed.
     UnknownStage(String),
     /// An override item whose tier is no tier.
     UnknownTier(String),
     /// A plan risk word that names no risk.
-    UnknownRisk { stage: u32, word: String },
+    UnknownRisk {
+        /// The stage's number.
+        stage: u32,
+        /// The unknown word.
+        word: String,
+    },
 }
 
 /// Why a stage got its own review beyond its plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Promotion {
+    /// The stage changed the spec.
     SpecChange,
+    /// A review of its batch found a blocker.
     BatchBlocker,
 }
 
@@ -113,6 +130,7 @@ impl Promotion {
         }
     }
 
+    /// The word after `promoted=`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -125,8 +143,11 @@ impl Promotion {
 /// A stage's planned tier and the one that applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StageTier {
+    /// The tier set at gate 2.
     pub planned: Tier,
+    /// The tier that applies.
     pub effective: Tier,
+    /// Why the two differ.
     pub promoted: Option<Promotion>,
 }
 

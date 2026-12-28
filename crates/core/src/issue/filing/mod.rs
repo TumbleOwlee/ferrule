@@ -23,16 +23,20 @@ pub struct EpicId {
 /// What happened to what was filed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// A new issue or milestone.
     Created,
+    /// The text of an existing one was replaced.
     Edited,
     /// An open issue with the same title, now the run's.
     Adopted,
+    /// A comment was added.
     Commented,
     /// The card already names the issue; nothing posted.
     Recorded,
 }
 
 impl Action {
+    /// The word the status line prints.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -120,7 +124,9 @@ pub trait IssueFiling {
 pub struct Draft<'a> {
     /// `# <title>` then the body.
     pub text: &'a str,
+    /// The labels to put on the issue.
     pub labels: &'a [String],
+    /// What it is filed as, which decides its links.
     pub purpose: Purpose<'a>,
 }
 
@@ -130,18 +136,32 @@ pub enum Purpose<'a> {
     /// `rewrite`: the issue whose text is replaced, the one given with
     /// `--issue`. `None` adopts an open issue of the same title or creates
     /// one.
-    Run { rewrite: Option<&'a ItemRef> },
+    Run {
+        /// The issue whose text is replaced.
+        rewrite: Option<&'a ItemRef>,
+    },
     /// `slice` is `None` when slices.md is missing.
     Slice {
+        /// The slice to file.
         slice: Option<&'a crate::artifacts::Slice>,
+        /// The issue of each slice in order; `None` where none is filed yet.
         filed: &'a [Option<ItemRef>],
+        /// The epic the slice belongs to.
         epic: Option<&'a EpicId>,
     },
     /// `slice_run`: milestone filing puts the issue into the milestone its
     /// draft names, only for a slice run. Text filing ignores it.
-    FollowUp { of: &'a ItemRef, slice_run: bool },
-    Split {
+    FollowUp {
+        /// The run's tracking issue.
         of: &'a ItemRef,
+        /// The run is a slice of an epic.
+        slice_run: bool,
+    },
+    /// A change split off from a run.
+    Split {
+        /// The run's tracking issue.
+        of: &'a ItemRef,
+        /// The epic the run belongs to.
         epic: Option<&'a EpicId>,
     },
 }
@@ -149,6 +169,7 @@ pub enum Purpose<'a> {
 /// The epic to file.
 #[derive(Debug, Clone, Copy)]
 pub struct EpicDraft<'a> {
+    /// `# <title>` then the body.
     pub text: &'a str,
     /// The epic the card already records, from an earlier filing.
     pub epic: Option<&'a EpicId>,
@@ -165,7 +186,9 @@ pub struct EpicDraft<'a> {
 /// The epic an issue is a slice of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SliceOrigin {
+    /// The epic.
     pub epic: EpicId,
+    /// The slice's position in the epic, from 1; `None` where the tracker has no order.
     pub rank: Option<u32>,
     /// epic.md
     pub text: String,
@@ -177,8 +200,10 @@ pub struct SliceOrigin {
     pub unreadable: u32,
 }
 
+/// Why nothing was filed.
 #[derive(Debug)]
 pub enum Error {
+    /// The host failed.
     Remote(remote::Error),
     /// The epic to file into is closed.
     EpicClosed(EpicId),

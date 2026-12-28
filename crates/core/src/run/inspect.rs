@@ -16,9 +16,13 @@ use crate::store::Reader;
 /// Why an inspection gave no answer: a refusal, or an internal failure.
 #[derive(Debug)]
 pub enum Error {
+    /// The question has no answer; the refusal says why.
     Refused(Box<Refusal>),
+    /// The state database failed.
     Sql(rusqlite::Error),
+    /// `ferrule.toml` did not load.
     Config(crate::config::Error),
+    /// A git command failed.
     Git(GitError),
 }
 
@@ -69,9 +73,13 @@ impl From<GitError> for Error {
 /// The parent card's line of `run status`; `None` is a field not set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parent {
+    /// The card's state.
     pub state: State,
+    /// The run's branch.
     pub branch: Option<String>,
+    /// The tracking issue.
     pub issue: Option<String>,
+    /// The pull request.
     pub pr: Option<String>,
     /// The last `pr=` logged: draft or ready.
     pub pr_state: Option<String>,
@@ -83,10 +91,14 @@ pub struct Parent {
 /// lies below it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Worktree {
+    /// There is no worktree at the path.
     Missing {
+        /// Where it belongs.
         path: String,
     },
+    /// The worktree exists.
     Present {
+        /// Where it is.
         path: String,
         /// The short sha of HEAD, `None` when git could not tell.
         head: Option<String>,
@@ -100,16 +112,22 @@ pub enum Worktree {
 /// A logged line of the run: the card, its time and its body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logged {
+    /// The id of the card that carries the line.
     pub card: String,
+    /// When it was logged.
     pub at: String,
+    /// The line without its timestamp.
     pub body: String,
 }
 
 /// Where a run stands, local only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
+    /// The run card.
     pub parent: Parent,
+    /// The stage cards in stage order.
     pub stages: Vec<StageCard>,
+    /// The run's worktree.
     pub worktree: Worktree,
     /// The parent's last gauntlet line, without `gauntlet=`; none when the run card
     /// logged a `rebase=` after it.
@@ -196,6 +214,7 @@ pub fn status(
 pub struct Pick<'a> {
     /// Pathspecs the diff is narrowed to; `run log` ignores them.
     pub paths: &'a [String],
+    /// Show a summary per file instead of the diff.
     pub stat: bool,
     /// The commit to compare with [default: `main_branch` of ferrule.toml].
     pub base: Option<&'a str>,
@@ -205,7 +224,9 @@ pub struct Pick<'a> {
 /// unchanged, is the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
+    /// The directory to run git in.
     pub dir: PathBuf,
+    /// The arguments of each call.
     pub calls: Vec<Vec<String>>,
 }
 

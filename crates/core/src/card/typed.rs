@@ -9,42 +9,76 @@ use crate::run::tier::Tier;
 /// filters on in SQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Name {
+    /// `commit=`
     Commit,
+    /// `gauntlet=`
     Gauntlet,
+    /// `pushed=`
     Pushed,
+    /// `pr=`
     Pr,
+    /// `ci=`
     Ci,
+    /// `ci-waived`
     CiWaived,
+    /// `issue-waived`
     IssueWaived,
+    /// `blocked-start`
     BlockedStart,
+    /// `stop`, a parent's stop.
     Stop,
+    /// `stop=`, a stage's stop.
     StageStop,
+    /// `auto=`
     Auto,
+    /// `replan`
     Replan,
+    /// `replan=`
     ReplanApproved,
+    /// `spec-delta`
     SpecDelta,
+    /// `spec-rev=`
     SpecRev,
+    /// `arch-rev=`
     ArchRev,
+    /// `decisions-seen=`
     DecisionsSeen,
+    /// `spec-keep=`
     SpecKeep,
+    /// `review=`
     Review,
+    /// `plan-review=`
     PlanReview,
+    /// `approved=`
     Approved,
+    /// `read`
     Read,
+    /// `overturned`
     Overturned,
+    /// `design-check`
     DesignCheck,
+    /// `test-red`
     TestRed,
+    /// `test-pins`
     TestPins,
+    /// `test-replaced`
     TestReplaced,
+    /// `posted=`
     Posted,
+    /// `rebase=`
     Rebase,
+    /// `merge=`
     Merge,
+    /// `live-check=`
     LiveCheck,
+    /// `abandoned`
     Abandoned,
+    /// `tier=`
     Tier,
 }
 
 impl Name {
+    /// Every name.
     pub const ALL: [Name; 33] = [
         Name::Commit,
         Name::Gauntlet,
@@ -153,33 +187,43 @@ impl Name {
 /// A `gauntlet=` result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
+    /// Every step passed.
     Pass,
+    /// A step failed.
     Fail,
 }
 
 /// A `pr=` state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrState {
+    /// `draft`
     Draft,
+    /// `ready`
     Ready,
 }
 
 /// A `replan=` approval.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Grant {
+    /// The user approved the new plan.
     Approved,
+    /// The user approved the re-plan in advance.
     PreAuthorized,
 }
 
 /// What a `spec-delta` did to its ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
+    /// The entry is new.
     Added,
+    /// The entry was reworded.
     Changed,
+    /// The entry was removed.
     Dropped,
 }
 
 impl Change {
+    /// The word the log stores.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -193,6 +237,7 @@ impl Change {
 /// A `review=` value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Review<'a> {
+    /// `clean`: no blocking finding.
     Clean,
     /// `<n>-open`: a review with `n` blocking findings.
     Open(u64),
@@ -203,6 +248,7 @@ pub enum Review<'a> {
 }
 
 impl<'a> Review<'a> {
+    /// Reads the value after `review=`.
     #[must_use]
     pub fn parse(value: &'a str) -> Review<'a> {
         let counted = |suffix| {
@@ -277,115 +323,181 @@ impl std::fmt::Display for Review<'_> {
 /// fit its variant, and every event no code reads, is [`Typed::Other`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typed<'a> {
+    /// The stage's commit, `commit=<sha>`.
     Commit {
+        /// The commit's sha.
         sha: &'a str,
     },
+    /// A full gauntlet, `gauntlet=pass|fail`.
     Gauntlet {
+        /// Whether it passed.
         result: Verdict,
+        /// The commit it ran on.
         sha: Option<&'a str>,
+        /// The line coverage a pass measured.
         cov: Option<&'a str>,
+        /// The step that failed.
         step: Option<&'a str>,
+        /// Why it failed, `timeout`.
         reason: Option<&'a str>,
     },
     /// `ferrule pr push` pushed the commit `sha` after its fast checks.
     Pushed {
+        /// The commit's sha.
         sha: &'a str,
     },
+    /// The PR's state, `pr=draft|ready`.
     Pr(PrState),
+    /// The exit code of the PR's checks, `ci=<code>`.
     Ci(&'a str),
+    /// The user waived green CI.
     CiWaived,
+    /// The user waived the check of the tracking issue.
     IssueWaived,
     /// The user approved starting a slice with open blockers, which `blockers` lists.
     BlockedStart {
+        /// The open blockers as logged.
         blockers: &'a str,
     },
     /// A parent's stop for the user.
     Stop {
+        /// `question`, `blocked`, `stage` or `approval`.
         kind: Option<&'a str>,
+        /// The gate of an `approval` stop.
         gate: Option<&'a str>,
     },
     /// A stage card's stop decision, `stop=<rule>`.
     StageStop(&'a str),
     /// A stage card's auto-continue decision, `auto=…`.
     Auto,
+    /// A re-plan was started.
     Replan {
+        /// The first stage re-planned, `s<n>`.
         from: Option<&'a str>,
     },
+    /// The new plan was approved, `replan=…`.
     ReplanApproved(Grant),
+    /// A spec entry changed after the brief.
     SpecDelta {
+        /// The entry's ID.
         id: &'a str,
+        /// What happened to the entry.
         change: Option<Change>,
+        /// Who caused the change: `user`, `review` or `impl`.
         origin: Option<&'a str>,
+        /// The words that asked for it.
         quote: Option<&'a str>,
+        /// The free text after `--`.
         text: Option<&'a str>,
     },
+    /// The spec revision the user approved.
     SpecRev(&'a str),
+    /// The architecture revision the user approved.
     ArchRev(&'a str),
+    /// How many decision lines the user was shown.
     DecisionsSeen(&'a str),
+    /// The user kept a spec change, `spec-keep=…`.
     SpecKeep,
+    /// A stage, batch or branch review, `review=…`.
     Review {
+        /// The review's result.
         result: Review<'a>,
+        /// What was reviewed, when it is not the card's own stage.
         scope: Option<&'a str>,
+        /// The number of minor findings.
         minors: Option<u64>,
+        /// Which review of this scope it is, from 1.
         round: Option<usize>,
     },
+    /// A plan review's result, `plan-review=…`.
     PlanReview(&'a str),
+    /// The gate the user approved, `approved=<gate>`.
     Approved(&'a str),
+    /// An implementer read a file the plan was too thin on.
     Read {
+        /// The file's path.
         path: Option<&'a str>,
     },
+    /// What a design check came to.
     DesignCheck {
+        /// The check's scope word.
         scope: Option<&'a str>,
+        /// The number of findings shown.
         findings: Option<u64>,
+        /// Findings the user's `change` answer names.
         changed: Option<u64>,
+        /// Findings the architect fixed.
         fixed: Option<u64>,
     },
+    /// The user overturned review findings.
     Overturned {
+        /// How many.
         count: Option<u64>,
     },
+    /// A test failed as the stage's proof.
     TestRed {
+        /// The test's name.
         test: Option<&'a str>,
+        /// What was changed to make the test fail.
         mutation: Option<&'a str>,
     },
+    /// A test pins behavior that already exists.
     TestPins {
+        /// The test's name.
         test: Option<&'a str>,
     },
+    /// A removed or rewritten test has a replacement.
     TestReplaced {
+        /// The test that is gone.
         old: Option<&'a str>,
+        /// The test that takes its place.
         new: Option<&'a str>,
     },
     /// A host write done: `comment` (issue-comment.md, its `sum`, on
     /// `issue`) or `follow-up` (follow-up-`k`.md, filed as `issue`).
     Posted {
+        /// `comment`, `follow-up` or `split`.
         what: &'a str,
         /// The issue as stored: a number or a tracker key.
         issue: Option<&'a str>,
+        /// The hash of the posted text.
         sum: Option<&'a str>,
+        /// The follow-up's number.
         k: Option<u32>,
     },
     /// A rebase of the run's branch, `rebase=<head>`.
     Rebase {
+        /// The head after the rebase.
         head: &'a str,
+        /// The base it was rebased onto.
         base: Option<&'a str>,
+        /// The head before the rebase.
         from: Option<&'a str>,
     },
     /// A merge of the base into the run's branch, `merge=<head>`.
     Merge {
+        /// The head after the merge.
         head: &'a str,
+        /// The base that was merged.
         base: Option<&'a str>,
+        /// The head before the merge.
         from: Option<&'a str>,
     },
     /// The run's live check opened or closed, `live-check=open|closed`.
     LiveCheck {
+        /// Opened, not closed.
         open: bool,
     },
     /// The run was abandoned, `abandoned`.
     Abandoned,
     /// A stage's tier decision, `tier=<tier>` with the `promoted` reason.
     Tier {
+        /// The tier that applies.
         tier: Tier,
+        /// Why it differs from the planned tier.
         promoted: Option<&'a str>,
     },
+    /// Every other line.
     Other,
 }
 

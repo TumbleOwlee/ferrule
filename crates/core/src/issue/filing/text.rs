@@ -28,6 +28,7 @@ fn comments(item: &Item) -> String {
 }
 
 impl<'a> TextFiling<'a> {
+    /// Filing on `tracker`.
     #[must_use]
     pub fn new(tracker: &'a dyn IssueTracker) -> Self {
         TextFiling { tracker }

@@ -35,12 +35,17 @@ macro_rules! topics {
         /// The topics the binary ships.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Topic {
-            $($variant,)*
+            $(
+                #[doc = concat!("The `", $name, "` topic.")]
+                $variant,
+            )*
         }
 
         impl Topic {
+            /// Every topic, in listing order.
             pub const ALL: &[Topic] = &[$(Topic::$variant,)*];
 
+            /// The topic's name on the command line, also its file name without `.md`.
             #[must_use]
             pub fn name(self) -> &'static str {
                 match self {
@@ -100,6 +105,7 @@ impl Topic {
         fragment::expand(self.source())
     }
 
+    /// The topic named `name`.
     #[must_use]
     pub fn parse(name: &str) -> Option<Topic> {
         Topic::ALL.iter().copied().find(|t| t.name() == name)

@@ -38,8 +38,10 @@ pub use crate::issue::filing::Action;
 pub use gate4::PublishRefused;
 pub use post::Filed;
 
+/// Why nothing was published.
 #[derive(Debug)]
 pub enum Error {
+    /// The body could not be assembled.
     Body(body::Error),
     /// An artifact the post needs is absent.
     Missing(PathBuf),
@@ -59,11 +61,15 @@ pub enum Error {
     MilestoneStale(String),
     /// A slice's `Depends on` names something that is no slice number.
     BadDependency(String),
+    /// The host failed.
     Remote(remote::Error),
+    /// The state database failed.
     Sql(rusqlite::Error),
     /// A run file could not be written.
     File {
+        /// The file's path.
         path: PathBuf,
+        /// Why the write failed.
         source: std::io::Error,
     },
     /// The push-level checks could not run.
@@ -250,6 +256,7 @@ pub enum Target {
 /// epic takes the change into its text, the epic and what happened to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commented {
+    /// The issue commented on.
     pub issue: ItemRef,
     /// `Commented`, or `Recorded` when every target carries the text.
     pub action: Action,
@@ -289,6 +296,7 @@ type Posted = (Option<ItemRef>, Option<String>, Option<u32>);
 )]
 pub struct Run<'a> {
     pub(crate) run: RunHandle<'a>,
+    /// The project's settings.
     pub config: &'a Config,
     /// The configured code host and issue tracker.
     pub hosts: &'a Hosts,
@@ -422,7 +430,9 @@ impl Run<'_> {
 /// What re-rendering the PR body did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sync {
+    /// The PR has the new body.
     Pushed,
+    /// The body is the same; nothing was sent.
     Unchanged,
     /// The body names a stage or an agent: the token; the PR keeps its
     /// previous body.

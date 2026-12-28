@@ -11,12 +11,16 @@ use crate::store::{self, Board};
 pub struct RunHandle<'a> {
     /// Open to the crate for a transaction of several writes.
     pub(crate) db: &'a mut Board,
+    /// Where the project keeps its files.
     pub layout: &'a Layout,
+    /// The run's slug.
     pub slug: &'a str,
+    /// The timestamp every log line of this command carries.
     pub now: &'a str,
 }
 
 impl<'a> RunHandle<'a> {
+    /// The run `slug` on the board `db`.
     pub fn new(db: &'a mut Board, layout: &'a Layout, slug: &'a str, now: &'a str) -> Self {
         RunHandle {
             db,

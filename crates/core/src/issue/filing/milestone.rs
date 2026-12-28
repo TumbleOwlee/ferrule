@@ -53,6 +53,7 @@ fn blockers(this: &Slice, filed: &[Option<ItemRef>]) -> Result<Vec<ItemRef>, Err
 }
 
 impl<'a> MilestoneFiling<'a> {
+    /// Filing on `tracker`.
     #[must_use]
     pub fn new(tracker: &'a dyn Milestones) -> Self {
         MilestoneFiling { tracker }

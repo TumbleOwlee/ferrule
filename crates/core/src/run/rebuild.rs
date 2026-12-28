@@ -25,10 +25,15 @@ use crate::store::Board;
 /// Why nothing was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
+    /// The host has no such pull request.
     NoPr,
+    /// The PR body has no `## Stages` list.
     NoStages,
+    /// The PR's branch cannot be found.
     NoBranch,
+    /// The board already has the run.
     BoardExists,
+    /// The tracker has no such issue.
     NoIssue,
     /// A ticked stage's commit is not in the repository.
     Sha(String),
@@ -39,6 +44,7 @@ pub enum Refused {
     /// A `## Stages` line names a stage that is not `s<n>`, one named
     /// twice, or blocks on one that is not `s<n>`.
     BadStage(String),
+    /// The worktree could not be added.
     Worktree(git::GitError),
     /// The host or tracker failed for another reason than a missing item
     /// (auth, network): its error.
@@ -109,12 +115,16 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// Why a rebuild failed.
 #[derive(Debug)]
 pub enum Error {
+    /// Nothing was written.
     Refused(Refused),
+    /// The state database failed.
     Sql(rusqlite::Error),
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),
+    /// A file could not be read or written.
     Io(std::io::Error),
 }
 

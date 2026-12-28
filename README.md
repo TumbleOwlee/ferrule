@@ -409,6 +409,10 @@ Some calls are refused only in some forms: `git update-ref` on branches, `gh api
 
 Ferrule is a Cargo workspace: `ferrule-core` in `crates/core` holds the logic and the shipped guide topics, `ferrule` in `crates/app` the command line.
 
+- [ONBOARDING.md](ONBOARDING.md) takes a new developer from a clone to a first change.
+- [ARCHITECTURE.md](ARCHITECTURE.md) describes the modules, the state and the data flow.
+- `cargo doc --workspace --no-deps --open` builds the API docs.
+
 ```sh
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings

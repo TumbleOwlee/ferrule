@@ -1,3 +1,21 @@
+//! The `ferrule` command line. It parses the arguments, hands them to one
+//! module per command group under `commands`, and turns the result into an
+//! exit code. The rules live in [`ferrule_core`].
+//!
+//! `main` works in this order:
+//!
+//! 1. `legacy::rewrite` maps the old command names to the current ones.
+//! 2. clap parses the arguments into `cli::Cli`.
+//! 3. The version check refuses a binary the project is not pinned to.
+//! 4. The command prints its answer and returns an exit code.
+//!
+//! A refusal is an answer: the command prints it and returns `Ok` with its
+//! exit code. An `Err` is an internal failure and exits with code 4.
+
+// Doc comments on clap types are help text, where `<slug>` and
+// `[default: …]` are no markup.
+#![allow(rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags)]
+
 mod cli;
 mod commands;
 mod legacy;

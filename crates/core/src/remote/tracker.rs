@@ -26,8 +26,11 @@ pub fn title_query(title: &str) -> String {
 /// Which issues [`IssueTracker::search`] covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchState {
+    /// Open issues.
     Open,
+    /// Closed issues.
     Closed,
+    /// Both.
     All,
 }
 
@@ -46,8 +49,11 @@ impl SearchState {
 /// One hit of [`IssueTracker::search`].
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Found {
+    /// The issue's number.
     pub number: u64,
+    /// Its title.
     pub title: String,
+    /// Its state word as the host gives it.
     pub state: String,
 }
 
@@ -65,6 +71,7 @@ pub trait IssueTracker {
     /// Replaces an issue's title and body.
     fn edit(&self, issue: &ItemRef, title: &str, body: &str) -> Result<(), Error>;
 
+    /// Adds a comment to `issue`.
     fn comment(&self, issue: &ItemRef, body: &str) -> Result<(), Error>;
 
     /// The open issue titled exactly `title`, if one exists among the

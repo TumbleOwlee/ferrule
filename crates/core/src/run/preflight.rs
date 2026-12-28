@@ -9,9 +9,15 @@ use crate::remote::{self, Error};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Preflight {
     /// `gh` is logged in as `login`.
-    Ok { login: String },
+    Ok {
+        /// The GitHub account.
+        login: String,
+    },
     /// The code host is not GitHub: no check.
-    Skipped { host: &'static str },
+    Skipped {
+        /// The configured code host.
+        host: &'static str,
+    },
     /// `gh` is not logged in.
     LoggedOut,
     /// `gh` did not start or did not answer: its error.

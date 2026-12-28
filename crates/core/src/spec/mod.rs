@@ -11,13 +11,17 @@ use crate::markdown;
 /// The two entry files of a spec area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryFile {
+    /// `requirements.md`
     Requirements,
+    /// `edge-cases.md`
     EdgeCases,
 }
 
 impl EntryFile {
+    /// Both files, requirements first.
     pub const ALL: [EntryFile; 2] = [EntryFile::Requirements, EntryFile::EdgeCases];
 
+    /// The file's name in an area's directory.
     #[must_use]
     pub fn file_name(self) -> &'static str {
         match self {
@@ -30,9 +34,11 @@ impl EntryFile {
 /// One requirement or edge case as a spec file states it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecEntry {
+    /// The entry's fixed ID.
     pub id: String,
     /// The `## ` heading the entry sits under, if any.
     pub heading: Option<String>,
+    /// The entry's text.
     pub text: String,
 }
 
@@ -201,9 +207,11 @@ pub fn markdown_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
 /// A line of a spec file that mentions `**<id>**`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdHit {
+    /// The spec file.
     pub path: PathBuf,
     /// 1-based.
     pub line: usize,
+    /// The whole line.
     pub text: String,
 }
 

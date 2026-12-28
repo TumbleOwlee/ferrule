@@ -11,7 +11,9 @@ use crate::project::Layout;
 /// One of the two design checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {
+    /// Whether a reader understands the brief and the architecture.
     Comprehension,
+    /// Whether the architecture fits the system around it.
     ZoomOut,
 }
 
@@ -157,8 +159,11 @@ fn lines(outcomes: &[Outcome], lp: &State, root: &Path) -> Vec<String> {
 /// One `design-check` event to log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Logged {
+    /// The check.
     pub check: Check,
+    /// The number of findings shown.
     pub findings: usize,
+    /// Findings the user's `change` answer names, in a stop event.
     pub changed: u64,
     /// Findings the architect fixed, in a round event.
     pub fixed: u64,
@@ -478,7 +483,9 @@ pub enum AfterChecks {
     /// The findings of check run `check_run` go back to the architect, with
     /// the result files that hold them.
     PassBack {
+        /// The number of the check run, from 1.
         check_run: u32,
+        /// The result files with the findings.
         results: Vec<PathBuf>,
     },
     /// The architecture or epic stop is next.
@@ -508,6 +515,7 @@ pub struct Step<'a> {
 }
 
 impl Step<'_> {
+    /// The events to log with this step.
     #[must_use]
     pub fn events(&self) -> &[Logged] {
         &self.events
@@ -544,6 +552,7 @@ pub struct Loop<'a> {
 }
 
 impl<'a> Loop<'a> {
+    /// The loop of run `slug`, read from its files.
     #[must_use]
     pub fn load(layout: &'a Layout, slug: &'a str) -> Self {
         Loop {
@@ -731,7 +740,9 @@ impl<'a> Loop<'a> {
 /// The architect's answer to a pass-back: finding IDs fixed and marked.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Verdict {
+    /// The findings fixed, each a check and its number.
     pub fixed: Vec<(Check, usize)>,
+    /// The findings left for the user, each a check and its number.
     pub needs_user: Vec<(Check, usize)>,
 }
 

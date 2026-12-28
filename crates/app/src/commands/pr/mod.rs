@@ -1,3 +1,6 @@
+//! `ferrule pr`: reading, assembling, pushing and publishing the pull
+//! request.
+
 mod feedback;
 
 use ferrule_core::card::board::Slug;

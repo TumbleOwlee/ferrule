@@ -23,6 +23,7 @@ pub enum Exit {
 }
 
 impl Exit {
+    /// The process exit code.
     #[must_use]
     pub const fn code(self) -> u8 {
         self as u8
@@ -116,16 +117,19 @@ impl Refusal {
         self
     }
 
+    /// The word before `=`.
     #[must_use]
     pub fn verb(&self) -> &str {
         &self.verb
     }
 
+    /// The word after `reason=`.
     #[must_use]
     pub fn reason(&self) -> &str {
         &self.reason
     }
 
+    /// The exit code the command ends with.
     #[must_use]
     pub fn code(&self) -> u8 {
         self.exit.code()

@@ -26,11 +26,14 @@ use crate::store::{Board, Reader, Writer};
 /// Why a run's metrics are refused: its CI is not known green.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CiRefusal {
+    /// No CI result is logged.
     NoCi,
+    /// The last CI result is not green.
     CiRed,
 }
 
 impl CiRefusal {
+    /// The word after `reason=`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -70,7 +73,12 @@ pub enum CleanupRefusal {
     /// The run opened no PR and its issue is still open.
     IssueOpen(ItemRef),
     /// The run opened no PR and its issue's state could not be read.
-    IssueUnreadable { issue: ItemRef, error: String },
+    IssueUnreadable {
+        /// The issue.
+        issue: ItemRef,
+        /// Why it could not be read.
+        error: String,
+    },
     /// `git worktree remove` failed.
     WorktreeRemoveFailed(git::GitError),
     /// `git branch -D` failed.
@@ -123,13 +131,18 @@ impl CleanupRefusal {
     }
 }
 
+/// Why a run's end did not go through.
 #[derive(Debug)]
 pub enum Error {
+    /// The run has no card.
     Card,
+    /// CI is not known green.
     Ci(CiRefusal),
     /// A clean-up refused before it changed anything.
     Refused(CleanupRefusal),
+    /// A file could not be read, written or removed.
     Io(std::io::Error),
+    /// The state database failed.
     Sql(rusqlite::Error),
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),

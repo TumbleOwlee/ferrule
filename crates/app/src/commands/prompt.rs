@@ -1,3 +1,5 @@
+//! `ferrule prompt`: what the user is shown at a stop.
+
 use ferrule_core::card::board::Slug;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

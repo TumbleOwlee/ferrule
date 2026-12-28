@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+/// What a redirection does with its target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RedirectKind {
     /// `>`, `>|`, `&>`, `<>`.
@@ -22,9 +23,12 @@ pub enum RedirectKind {
     Dup,
 }
 
+/// One redirection of a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redirect {
+    /// What it does.
     pub kind: RedirectKind,
+    /// The word after the operator.
     pub target: String,
     /// A heredoc's body, every line ending in `\n`.
     pub body: Option<String>,
@@ -33,12 +37,15 @@ pub struct Redirect {
     heredoc: Option<usize>,
 }
 
+/// One simple command of a shell line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Command {
+    /// The program and its arguments, unquoted.
     pub words: Vec<String>,
     /// Where each word sits in the source, in chars; empty for a command
     /// inside backticks, whose source is the unescaped substitution.
     pub spans: Vec<Range<usize>>,
+    /// Its redirections in source order.
     pub redirects: Vec<Redirect>,
     /// Its stdout feeds the next command through `|` or `|&`.
     pub piped: bool,
@@ -900,11 +907,15 @@ pub fn find_execs(name: &str, args: &[String]) -> Vec<Vec<String>> {
 /// after it, the global options skipped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Git<'a> {
+    /// The directory after `-C`.
     pub dir: Option<&'a str>,
+    /// The subcommand.
     pub sub: &'a str,
+    /// The arguments after the subcommand.
     pub args: &'a [String],
 }
 
+/// Reads `args`, the words after `git`; `None` without a subcommand.
 #[must_use]
 pub fn git(args: &[String]) -> Option<Git<'_>> {
     let mut dir = None;

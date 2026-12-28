@@ -14,21 +14,30 @@ use crate::remote::ItemRef;
 /// One `## Stages` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StageLine {
+    /// The stage's id, `s<n>`.
     pub sid: String,
+    /// The stage's title.
     pub title: String,
+    /// Where the stage is.
     pub status: Status,
+    /// The ids of the stages it waits for.
     pub blocked_by: Vec<String>,
     /// The tier word as written; `None` for own.
     pub tier: Option<String>,
+    /// The plan marks the stage to stop for the user.
     pub stop: bool,
     /// `beyond unit tests:` items with their sub-lines.
     pub verification: Vec<(String, Vec<String>)>,
 }
 
+/// Where a stage of the list is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     /// `None` prints and reads `(no commit)`.
-    Done { commit: Option<String> },
+    Done {
+        /// The stage's commit.
+        commit: Option<String>,
+    },
     /// `None` for a line with no status word.
     Open(Option<Word>),
 }
@@ -36,9 +45,13 @@ pub enum Status {
 /// The status word of an open line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Word {
+    /// In review.
     InReview,
+    /// Being implemented.
     Implementing,
+    /// Waiting for another stage.
     Blocked,
+    /// Ready to start.
     Next,
 }
 

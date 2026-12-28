@@ -1,3 +1,6 @@
+//! `ferrule pr feedback`: the pull request's review threads, fetched,
+//! answered and routed back to their stages.
+
 use ferrule_core::card::board::Slug;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

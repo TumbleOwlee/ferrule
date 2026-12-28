@@ -14,8 +14,11 @@ use super::{Action, Commented, Error, ItemRef, Run, Target, attribution, body, r
 /// What a post filed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Filed {
+    /// An issue, and what happened to it.
     Issue(ItemRef, Action),
+    /// An epic, and what happened to it.
     Epic(EpicId, Action),
+    /// A comment on the tracking issue.
     Comment(Commented),
 }
 

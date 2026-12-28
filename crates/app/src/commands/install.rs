@@ -1,3 +1,6 @@
+//! `ferrule setup`: installing and checking the project's files, and the
+//! version check that runs before every other command.
+
 use std::io::{self, Write};
 
 use clap::{Args, Subcommand};

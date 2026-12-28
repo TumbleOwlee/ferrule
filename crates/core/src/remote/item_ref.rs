@@ -18,7 +18,12 @@ pub enum ItemRef {
     Key(String),
     /// A GitHub or Bitbucket URL whose last segment is the number: handed
     /// to `gh` as given, only its number ever goes into an API path.
-    Url { url: String, number: u64 },
+    Url {
+        /// The URL as given.
+        url: String,
+        /// Its last segment.
+        number: u64,
+    },
 }
 
 /// The run's `issue` as text cites it: `#42` or `KEY-1`, and `#<issue>` for

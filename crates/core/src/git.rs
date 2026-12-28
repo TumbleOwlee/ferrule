@@ -24,9 +24,11 @@ fn command<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Command {
 /// A git command that failed, with what it said on stderr.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitError {
+    /// The arguments git was called with.
     pub args: Vec<String>,
     /// The exit code; `None` when git was killed or did not start.
     pub code: Option<i32>,
+    /// What git printed on stderr.
     pub stderr: String,
 }
 
@@ -181,7 +183,9 @@ pub fn rebase_in_progress(dir: &Path) -> bool {
 /// What is stopped in a checkout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Underway {
+    /// A rebase.
     Rebase,
+    /// A merge.
     Merge,
 }
 

@@ -122,6 +122,7 @@ fn jira_comments(mut get: impl FnMut(usize) -> Result<Value, Error>) -> Result<V
     )))
 }
 
+/// The Jira issue tracker.
 pub struct Jira {
     root: PathBuf,
     /// The credentials, or why they could not be read.
@@ -129,6 +130,7 @@ pub struct Jira {
 }
 
 impl Jira {
+    /// The tracker for the project at `root`. Credentials are read on first use.
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Jira {

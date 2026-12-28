@@ -9,9 +9,13 @@ use crate::run::tier::Tier;
 /// One stage card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StageCard {
+    /// The stage number, `3` for `s3`.
     pub n: u32,
+    /// The card's id, `<slug>.s<n>`.
     pub id: String,
+    /// The card's state.
     pub state: State,
+    /// The stage's title from the plan.
     pub title: Option<String>,
     /// `s<n>` each, whichever form the card holds.
     pub blocked_by: Vec<String>,
@@ -19,6 +23,7 @@ pub struct StageCard {
     pub blocked: bool,
     /// `None` without the field, which is not an empty list.
     pub files: Option<Vec<String>>,
+    /// The plan marks the stage to stop for the user.
     pub stop: bool,
     /// The planned tier, `Own` when absent or unknown.
     pub tier: Tier,

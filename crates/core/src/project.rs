@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use crate::artifacts::RunDir;
 
+/// The directory ferrule keeps its files in, at the project root.
 pub const DIR: &str = ".ferrule";
 
 /// The project root: `$CLAUDE_PROJECT_DIR` when the agent host sets it,
@@ -71,10 +72,12 @@ pub fn toplevel() -> PathBuf {
 /// Where a run's files live under the main checkout.
 #[derive(Debug, Clone)]
 pub struct Layout {
+    /// The project root of the main checkout.
     pub root: PathBuf,
 }
 
 impl Layout {
+    /// The layout of the project at `root`.
     #[must_use]
     pub fn new(root: PathBuf) -> Self {
         Layout { root }

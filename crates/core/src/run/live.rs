@@ -14,7 +14,10 @@ pub enum LiveRefused {
     /// RU-E-019: the run names no `live-repo`.
     NoRepo,
     /// RU-E-038: a code stage of the run has no logged commit.
-    OpenStage { stage: u32 },
+    OpenStage {
+        /// The stage's number.
+        stage: u32,
+    },
 }
 
 fn log(

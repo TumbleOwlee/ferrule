@@ -24,16 +24,21 @@ pub enum Part {
     Deferred,
 }
 
+/// One scenario of the brief.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scenario {
+    /// The scenario's ID.
     pub id: String,
+    /// Its title.
     pub title: String,
     /// The `Given` / `When` / `Then` / `And` lines, verbatim.
     pub steps: Vec<String>,
 }
 
+/// One spec entry the run adds, changes or drops.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
+    /// The entry's ID, local before gate 2 and fixed after.
     pub id: String,
     /// The word after `—` in the heading (`new`, `changed`, `dropped`,
     /// `violated`, …); `new` when the heading has none.
@@ -49,16 +54,22 @@ pub struct Entry {
 /// One dated revision line: its `; `-separated items and who decided them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Revision {
+    /// The items the revision changed.
     pub items: Vec<String>,
+    /// Who decided them.
     pub who: String,
 }
 
+/// A parsed `spec-diff.md`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SpecDiff {
     /// Fixed ID → the local ID it had before gate 2 (`· was R1`).
     pub was: HashMap<String, String>,
+    /// The scenarios in file order.
     pub scenarios: Vec<Scenario>,
+    /// The spec entries in file order.
     pub entries: Vec<Entry>,
+    /// The revisions in file order.
     pub revisions: Vec<Revision>,
     /// `## Other spec changes` items without their `- `.
     pub other: Vec<String>,
@@ -130,6 +141,7 @@ enum Section {
 }
 
 impl SpecDiff {
+    /// Reads the text of a `spec-diff.md`.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut diff = SpecDiff::default();

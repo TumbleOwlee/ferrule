@@ -1,3 +1,5 @@
+//! `ferrule spec`: the spec's entries and the run's spec diff.
+
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

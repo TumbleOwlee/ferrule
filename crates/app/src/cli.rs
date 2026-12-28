@@ -1,3 +1,6 @@
+//! The command tree and its global options. Doc comments on clap types are
+//! the `--help` text, so editing one changes the program's output.
+
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::commands::board::BoardCommand;

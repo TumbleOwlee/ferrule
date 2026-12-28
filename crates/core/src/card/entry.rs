@@ -16,114 +16,194 @@ use crate::run::tier::{Promotion, Tier};
 /// `stop kind=approval gate=<gate>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopKind {
+    /// An agent's question for the user.
     Question,
+    /// A stage that cannot go on.
     Blocked,
+    /// A gate's approval.
     Approval(Gate),
 }
 
 /// One line to log: its event and words, typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Entry {
+    /// `spawn`: an agent was started.
     Spawn {
+        /// The agent's name.
         agent: &'static str,
     },
+    /// `test-red`: a test failed as the stage's proof.
     TestRed {
+        /// The test's name.
         test: String,
+        /// What was changed to make the test fail.
         mutation: Option<String>,
     },
+    /// `test-pins`: a test pins behavior that already exists.
     TestPins {
+        /// The test's name.
         test: String,
+        /// What the test pins.
         why: String,
     },
+    /// `test-replaced`: a removed or rewritten test has a replacement.
     TestReplaced {
+        /// The test that is gone.
         old: String,
+        /// The test that takes its place.
         new: String,
     },
+    /// `commit=`: the stage's commit.
     Commit {
+        /// The commit's sha.
         sha: String,
     },
+    /// `files-outside=`: the commit touches a file the stage does not list.
     FilesOutside {
+        /// The file's path.
         path: String,
     },
+    /// `test-checks=skipped`: the commit's test checks did not apply.
     TestChecksSkipped(Skipped),
+    /// `auto=yes`: the stage goes on without a stop.
     Auto,
+    /// `stop=`: the stage stops for the user.
     StageStop {
+        /// The number of the rule that stops it.
         rule: u8,
     },
+    /// `tier=`: how the stage is reviewed.
     Tier {
+        /// The tier that applies.
         tier: Tier,
+        /// Why it differs from the planned tier.
         promoted: Option<Promotion>,
     },
+    /// `stop`: the run stops for the user.
     Stop(StopKind),
+    /// `spec-rev=`: the spec revision the user approved.
     SpecRev(u32),
+    /// `arch-rev=`: the architecture revision the user approved.
     ArchRev(u32),
+    /// `decisions-seen=`: how many decision lines the user was shown.
     DecisionsSeen(usize),
+    /// `pr=`: the PR's state.
     Pr(PrState),
+    /// `gauntlet=pass`: the full gauntlet passed.
     GauntletPass {
+        /// The line coverage; `?` when no step measures it.
         cov: String,
+        /// The commit it ran on.
         sha: String,
     },
+    /// `gauntlet=fail`: a gauntlet step failed.
     GauntletFail {
+        /// The name of the step that failed.
         step: String,
+        /// The commit it ran on.
         sha: String,
+        /// The step ran out of time.
         timeout: bool,
     },
+    /// `pushed=`: a commit was pushed.
     Pushed {
+        /// The commit's sha.
         sha: String,
     },
+    /// `rebase=`: the branch was rebased.
     Rebase {
+        /// The head after the rebase.
         head: String,
+        /// The base it was rebased onto.
         base: String,
+        /// The head before the rebase.
         from: String,
     },
+    /// `merge=`: the base was merged into the branch.
     Merge {
+        /// The head after the merge.
         head: String,
+        /// The base that was merged.
         base: String,
+        /// The head before the merge.
         from: String,
     },
+    /// `live-check=`: the run's live check was opened or closed.
     LiveCheck {
+        /// Opened, not closed.
         open: bool,
     },
+    /// `abandoned`: the user gave the run up.
     Abandoned,
+    /// `design-check`: what a design check came to.
     DesignCheck(check::Logged),
+    /// `replan`: a re-plan was started.
     Replan {
+        /// The first stage re-planned.
         from: u32,
     },
+    /// `replan=`: the new plan was approved.
     ReplanApproved(Grant),
     /// `findings`: `None` for a clean review.
     PlanReview {
+        /// The number of blocking findings; `None` for a clean review.
         findings: Option<u64>,
+        /// Which plan review this is, from 1.
         round: usize,
+        /// The number of minor findings.
         minors: u64,
     },
+    /// `approved=`: the user approved a gate.
     Approved(Gate),
+    /// `review=`: a stage, batch or branch review.
     Review {
+        /// The review's result.
         result: Review<'static>,
+        /// What was reviewed, when it is not the card's own stage.
         scope: Option<&'static str>,
+        /// Which review of this scope it is, from 1.
         round: Option<usize>,
+        /// The number of minor findings.
         minors: u64,
     },
+    /// `rebuild`: the board was recreated from the hosts and git.
     Rebuild,
+    /// `follow-ups=`: the follow-up issues filed.
     FollowUps(Vec<ItemRef>),
+    /// `posted=`: a comment or an issue was posted.
     Posted {
+        /// What was posted: `comment`, `follow-up` or `split`.
         what: &'static str,
+        /// The issue commented on or filed.
         issue: ItemRef,
+        /// The hash of the posted text.
         sum: Option<String>,
+        /// The follow-up's number.
         k: Option<u32>,
     },
+    /// `ci=`: what the PR's checks came to.
     Ci {
+        /// The host's exit code; `0` is green.
         code: String,
     },
+    /// `blocked-start`: the user approved a slice with open blockers.
     BlockedStart {
+        /// The open blockers.
         blockers: String,
     },
+    /// `feedback=`: review threads were fetched from the PR.
     Feedback {
+        /// The number of threads.
         count: usize,
     },
+    /// `spec-delta … retired`: a spec entry was added and retired in the same run.
     SpecRetired {
+        /// The entry's ID.
         id: String,
+        /// Where the change comes from.
         origin: String,
     },
+    /// `moved=`: the card changed its state.
     Moved(State),
 }
 

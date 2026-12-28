@@ -29,7 +29,9 @@ pub struct AbandonPlan {
     pub pr: Option<ItemRef>,
     /// The branch on origin to delete; `None` when origin lacks it.
     pub remote_branch: Option<String>,
+    /// The local branch to delete.
     pub local_branch: Option<String>,
+    /// The worktree to remove.
     pub worktree: Option<PathBuf>,
     /// The abandoned archive when the cards are already archived (rerun).
     pub archived: Option<i64>,
@@ -55,6 +57,7 @@ impl AbandonPlan {
 /// What an abandon did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Abandoned {
+    /// The archive the run's cards went into.
     pub archive: Option<i64>,
     /// The issue the run references, left open.
     pub issue: Option<ItemRef>,
@@ -64,6 +67,7 @@ pub struct Abandoned {
     pub already: bool,
 }
 
+/// Why nothing was abandoned, or how far it got.
 #[derive(Debug)]
 pub enum AbandonRefused {
     /// No live card and no abandoned archive.
@@ -76,7 +80,9 @@ pub enum AbandonRefused {
     PrUnreadable(remote::Error),
     /// The remote branch could not be looked up.
     RemoteUnreadable(String),
+    /// The PR could not be closed.
     ClosePr(remote::Error),
+    /// The remote branch could not be deleted.
     DeleteRemote(git::GitError),
     /// Worktree or local branch removal failed after the archive.
     Local(CleanupRefusal),

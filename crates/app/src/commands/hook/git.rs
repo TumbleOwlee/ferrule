@@ -1,3 +1,5 @@
+//! `ferrule hook git`: the hooks git calls.
+
 use std::io::{self, Read};
 
 use clap::ValueEnum;

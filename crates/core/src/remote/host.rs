@@ -14,8 +14,11 @@ use crate::config::{Config, Host};
 /// closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrState {
+    /// Not merged and not closed.
     Open,
+    /// Merged.
     Merged,
+    /// Closed without a merge.
     Closed,
 }
 
@@ -31,6 +34,7 @@ impl PrState {
         }
     }
 
+    /// The state's word.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -44,8 +48,11 @@ impl PrState {
 /// A pull request's state as `pr_status` reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrStatus {
+    /// Open, merged or closed.
     pub state: PrState,
+    /// The PR is a draft.
     pub draft: bool,
+    /// The PR's body.
     pub body: String,
 }
 
@@ -61,6 +68,7 @@ pub struct Checks {
 }
 
 impl Checks {
+    /// Whether every check passed.
     #[must_use]
     pub fn green(&self) -> bool {
         self.code == 0
@@ -95,6 +103,7 @@ pub trait CodeHost {
     /// Posts `comment` on an open pull request, then closes it unmerged.
     fn close(&self, pr: &ItemRef, comment: &str) -> Result<(), Error>;
 
+    /// The state, the draft flag and the body of `pr`.
     fn status(&self, pr: &ItemRef) -> Result<PrStatus, Error>;
 
     /// Waits for a pull request's checks and what they came to.

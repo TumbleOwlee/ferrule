@@ -8,12 +8,17 @@ macro_rules! fragments {
         /// The shared texts the binary ships.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum Fragment {
-            $($variant,)*
+            $(
+                #[doc = concat!("The `", $name, "` shared text.")]
+                $variant,
+            )*
         }
 
         impl Fragment {
+            /// Every fragment.
             pub const ALL: &[Fragment] = &[$(Fragment::$variant,)*];
 
+            /// The fragment's file name without `.md`.
             #[must_use]
             pub fn name(self) -> &'static str {
                 match self {
@@ -29,6 +34,7 @@ macro_rules! fragments {
                 }
             }
 
+            /// The fragment named `name`.
             #[must_use]
             pub fn parse(name: &str) -> Option<Fragment> {
                 Fragment::ALL.iter().copied().find(|f| f.name() == name)

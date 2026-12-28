@@ -23,6 +23,7 @@ pub struct Gh {
 }
 
 impl Gh {
+    /// The host for the project at `root`, where `gh` runs.
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Gh {

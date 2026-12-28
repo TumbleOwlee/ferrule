@@ -33,57 +33,84 @@ use crate::store::{Board, Reader};
 pub enum Request {
     /// `epic`: the brief proposes one, for `reason`.
     Gate1 {
+        /// The brief proposes an epic.
         epic: bool,
+        /// Why it is too big for one run.
         reason: Option<String>,
     },
+    /// The architecture's approval.
     Arch,
     /// `issue`: `new`, or the number or Jira key of an issue the run reuses.
     Epic {
+        /// The issue argument as given.
         issue: Option<String>,
     },
+    /// The plan's approval, with the issue it files.
     Gate2 {
+        /// `new`, or the number or Jira key of an issue the run reuses.
         issue: Option<String>,
     },
+    /// A stage's stop.
     Stage {
+        /// The stage that stops.
         stage: Option<u32>,
+        /// The reason word of the stop rule.
         reason: Option<String>,
+        /// What the rule found.
         detail: Option<String>,
     },
     /// `from`: the first stage re-planned.
     Replan {
+        /// The first stage re-planned.
         from: Option<u32>,
     },
+    /// The PR's approval.
     Gate4 {
+        /// The pull request to show.
         pr: Option<String>,
     },
     /// `at`: where the run is, a gate or `s<n>`.
     Question {
+        /// A gate or `s<n>`.
         at: Option<String>,
+        /// The agent that asks.
         agent: Option<String>,
     },
     /// An implementer cannot go on with a stage.
     Blocked {
+        /// The stage that cannot go on.
         stage: Option<u32>,
+        /// Why it cannot go on.
         reason: Option<String>,
     },
     /// The local and remote branch have split; their head shas.
     Diverged {
+        /// The local head.
         local: String,
+        /// The remote head.
         remote: String,
     },
     /// A sha push refusal; its `mismatch=`.
     PushRefused {
+        /// The word after `mismatch=`.
         mismatch: String,
     },
+    /// A notice that a stage goes on without a stop.
     Auto {
+        /// The stage that goes on.
         stage: Option<u32>,
     },
+    /// A notice that gate 2 passed without a stop.
     Gate2Notice {
+        /// `new`, or the number or Jira key of an issue the run reuses.
         issue: Option<String>,
     },
+    /// A notice that a re-plan passed without a stop.
     ReplanNotice {
+        /// The first stage re-planned.
         from: Option<u32>,
     },
+    /// The record of what the user approved.
     Approved,
 }
 
@@ -109,19 +136,25 @@ fn sid(stage: Option<u32>) -> String {
 /// What the viewer made of the files a stop shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Viewed {
+    /// The viewer showed every file.
     Opened,
+    /// The viewer did not start or failed.
     Failed,
     /// No viewer is configured; the paths to open by hand.
     Unavailable(Vec<PathBuf>),
 }
 
+/// Why no message was rendered.
 #[derive(Debug)]
 pub enum Error {
+    /// The arguments lack what this prompt needs.
     Usage,
+    /// The run has no card.
     Card,
     /// The viewer step refused (a file unreadable, a summary over its
     /// cap); it reported why and answers its own exit code.
     Show,
+    /// The state database failed.
     Sql(rusqlite::Error),
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),

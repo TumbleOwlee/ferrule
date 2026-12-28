@@ -28,7 +28,9 @@ pub enum PushRefused {
     /// After a rebase, origin's branch is not the head ferrule last pushed:
     /// its short sha (`none` when absent) and the one ferrule pushed.
     Lease {
+        /// The remote head's short sha, or `none`.
         remote: String,
+        /// The head ferrule last pushed, when it pushed one.
         pushed: Option<String>,
     },
     /// A rebase is in progress in the worktree.
@@ -113,6 +115,7 @@ impl std::fmt::Display for PushRefused {
 /// What `pr push` did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pushed {
+    /// The pushed commit's short sha.
     pub sha: String,
     /// The push-level steps' pass was cached.
     pub cached: bool,
@@ -120,6 +123,7 @@ pub struct Pushed {
     pub forced: bool,
     /// The push level selected no configured step.
     pub no_step: bool,
+    /// What happened to the PR body.
     pub body: Body,
 }
 

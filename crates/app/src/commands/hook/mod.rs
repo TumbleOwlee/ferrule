@@ -1,3 +1,6 @@
+//! `ferrule hook`: the hooks Claude Code calls, answered from the JSON
+//! payload on stdin.
+
 mod git;
 
 use std::io::{self, Read, Write};

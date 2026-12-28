@@ -10,60 +10,88 @@ use crate::prompt::approval;
 use crate::run::archive;
 use crate::store::Reader;
 
+/// The version of the JSON document's shape.
 pub const VERSION: u32 = 1;
 
+/// The whole board as `board dump` prints it.
 #[derive(Serialize)]
 pub struct Dump {
+    /// The document's shape, [`VERSION`].
     pub version: u32,
+    /// One entry per run.
     pub runs: Vec<RunEntry>,
 }
 
+/// A run with its cards and events.
 #[derive(Serialize)]
 pub struct RunEntry {
+    /// The run's slug.
     pub slug: String,
     /// `None` for stage cards on the board without their run card, and for
     /// an archive without a parent card file.
     pub card: Option<CardEntry>,
+    /// The stage cards in stage order.
     pub stages: Vec<CardEntry>,
+    /// The log lines of the run's cards.
     pub events: Vec<EventEntry>,
+    /// The stop the user has not answered yet.
     pub waiting: Option<Waiting>,
+    /// Set on a run read from an archive.
     pub archived: Option<Archived>,
 }
 
+/// One card.
 #[derive(Serialize)]
 pub struct CardEntry {
+    /// The card's id, `<slug>` or `<slug>.s<n>`.
     pub id: String,
     /// `s<n>` on a stage card; absent from the run card's JSON.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
+    /// The card's state word.
     pub state: String,
     /// Serialized as a JSON object in stored order.
     pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
+/// One log line.
 #[derive(Serialize)]
 pub struct EventEntry {
+    /// The id of the card that carries the line.
     pub card: String,
+    /// When it was logged, `YYYY-MM-DDTHH:MM`.
     pub at: String,
+    /// The event's name.
     pub name: String,
+    /// The value after the name's `=`.
     pub value: Option<String>,
     /// Keyed args in logged order; a repeated key keeps its last value.
     pub args: serde_json::Map<String, serde_json::Value>,
+    /// The arguments without a key, in logged order.
     pub positional: Vec<String>,
+    /// The free text after `--`.
     pub text: Option<String>,
 }
 
+/// A stop that waits for the user.
 #[derive(Serialize)]
 pub struct Waiting {
+    /// The stop's `kind=`.
     pub kind: Option<String>,
+    /// The stop's `gate=`, for an approval.
     pub gate: Option<String>,
+    /// When the run stopped.
     pub at: String,
+    /// The files the stop shows.
     pub files: Vec<String>,
 }
 
+/// The archive a run was read from.
 #[derive(Serialize)]
 pub struct Archived {
+    /// When the run was archived.
     pub at: String,
+    /// The run was abandoned, not finished.
     pub abandoned: bool,
 }
 

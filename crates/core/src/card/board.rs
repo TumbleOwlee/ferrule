@@ -14,17 +14,24 @@ use crate::card::typed::{Change, Name, Typed, Verdict};
 use crate::card::vocab::{self, Context, Reject};
 use crate::store::{Board, Reader, Writer};
 
+/// Where a card is on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
+    /// Not started.
     Open,
+    /// Being worked on.
     InProgress,
+    /// Waiting for a review or an approval.
     InReview,
+    /// Finished.
     Done,
 }
 
 impl State {
+    /// Every state, in board order.
     pub const ALL: [State; 4] = [State::Open, State::InProgress, State::InReview, State::Done];
 
+    /// The word the board stores and prints.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -35,6 +42,7 @@ impl State {
         }
     }
 
+    /// The state a stored word names.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         State::ALL.into_iter().find(|st| st.as_str() == s)
@@ -50,7 +58,9 @@ impl fmt::Display for State {
 /// A card id split into its run and, for a stage card, the stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardId<'a> {
+    /// The whole id, `<slug>` or `<slug>.s<n>`.
     pub id: &'a str,
+    /// The run's slug.
     pub run: &'a str,
     /// `3` of `<slug>.s3`.
     pub stage: Option<&'a str>,
@@ -127,6 +137,7 @@ pub const SLUG_HINT: &str = "a slug is letters, digits, -, _ and single dots, st
 pub struct Slug(String);
 
 impl Slug {
+    /// The slug as text.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -405,13 +416,19 @@ fn fields(conn: &Connection, id: &str) -> rusqlite::Result<Vec<(String, String)>
 /// for an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
+    /// The line's row id, ascending in logged order.
     pub id: i64,
+    /// The id of the card that carries the line.
     pub card: String,
+    /// When it was logged, `YYYY-MM-DDTHH:MM`.
     pub at: String,
+    /// The event's name, `=` included for a valued event.
     pub name: String,
+    /// The value after the name's `=`.
     pub value: Option<String>,
     /// `(key, value)` in logged order; a positional has no key.
     pub args: Vec<(Option<String>, String)>,
+    /// The free text after `--`.
     pub text: Option<String>,
 }
 
@@ -756,6 +773,7 @@ pub(super) fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32,
 pub struct WriteError {
     /// Empty when the database failed outside a card's write.
     pub card: String,
+    /// Why the write failed.
     pub cause: Cause,
 }
 
@@ -774,11 +792,14 @@ pub enum Cause {
     Rejected(Reject),
     /// A move the board's rules forbid.
     Refused {
+        /// The state the card is in.
         from: State,
+        /// The rule that forbids the move.
         reason: Refusal,
         /// The stage commit an `Unverified` refusal names.
         commit: Option<String>,
     },
+    /// The state database failed.
     Sql(rusqlite::Error),
 }
 
@@ -889,8 +910,11 @@ fn on(id: &str) -> impl FnOnce(Cause) -> WriteError + '_ {
 /// A card to create with its first log lines.
 #[derive(Debug, Clone)]
 pub struct NewCard {
+    /// The card's id, `<slug>` or `<slug>.s<n>`.
     pub id: String,
+    /// The state it starts in.
     pub state: State,
+    /// The frontmatter fields in their order.
     pub fields: Vec<(String, String)>,
     /// Each checked against the vocabulary.
     pub log: Vec<Entry>,
@@ -1074,14 +1098,20 @@ pub(crate) fn event_args(
 /// Why a move was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// The board has no such move for this kind of card.
     Transition,
+    /// A card in the stage's `blocked-by` is not done.
     BlockedBy,
+    /// The stage has no logged `commit=`.
     Commit,
+    /// No passed gauntlet and no push covers the stage's commit.
     Unverified,
+    /// Gate 2 is not approved.
     Gate2,
 }
 
 impl Refusal {
+    /// The word after `reason=`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -1181,6 +1211,7 @@ fn refusal(
 /// A card file of a markdown board: frontmatter and log lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardFile {
+    /// The frontmatter fields in their order.
     pub fields: Vec<(String, String)>,
     /// `(at, body)` per log line.
     pub events: Vec<(String, String)>,
@@ -1209,16 +1240,22 @@ pub fn parse_card(text: &str) -> CardFile {
     CardFile { fields, events }
 }
 
+/// Why a markdown board was not imported.
 #[derive(Debug)]
 pub enum ImportError {
     /// A card file's frontmatter disagrees with its name, or carries a key
     /// its kind does not.
     Card {
+        /// The card file's path.
         path: String,
+        /// What is wrong with it.
         problem: String,
     },
+    /// The board already has this card.
     Exists(String),
+    /// A file could not be read.
     Io(std::io::Error),
+    /// The state database failed.
     Sql(rusqlite::Error),
 }
 
@@ -1267,66 +1304,82 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// The state of card `id`; `None` when there is no such card.
     pub fn state(&self, id: &str) -> rusqlite::Result<Option<State>> {
         state(self.conn(), id)
     }
 
+    /// The frontmatter field `key` of card `id`.
     pub fn field(&self, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
         field(self.conn(), id, key)
     }
 
+    /// The frontmatter fields of card `id` in their order.
     pub fn fields(&self, id: &str) -> rusqlite::Result<Vec<(String, String)>> {
         fields(self.conn(), id)
     }
 
+    /// The log lines of card `id` that are one of `names`, oldest first. An empty `names` takes every line.
     pub fn events(&self, id: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
         events(self.conn(), id, names)
     }
 
+    /// The log lines of every card of run `run` that are one of `names`, in logged order. An empty `names` takes every line.
     pub fn run_events(&self, run: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
         run_events(self.conn(), run, names)
     }
 
+    /// Stage `n` of run `run`.
     pub fn stage(&self, run: &str, n: u32) -> rusqlite::Result<Option<StageCard>> {
         stage::one(self.conn(), run, n)
     }
 
+    /// The stage cards of run `run` in stage order.
     pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<StageCard>> {
         stage::all(self.conn(), run)
     }
 
+    /// The newest log line of card `id` that is one of `names`.
     pub fn last_event(&self, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
         last_event(self.conn(), id, names)
     }
 
+    /// The value of the newest `name` line of card `id`.
     pub fn last_value(&self, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
         last_value(self.conn(), id, name)
     }
 
+    /// The value card `id` last logged under `key`: a `<key>=` event's own value or a `key=` argument, whichever is newer.
     pub fn last_logged(&self, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
         last_logged(self.conn(), id, key)
     }
 
+    /// The `sha=` of every `gauntlet=pass` on card `id` since its last `rebase=`, oldest first.
     pub fn pass_shas(&self, id: &str) -> rusqlite::Result<Vec<String>> {
         pass_shas(self.conn(), id)
     }
 
+    /// The commits verified on card `id` since its last `rebase=`, oldest first: each `gauntlet=pass` sha and each `pushed=` value.
     pub fn verified_shas(&self, id: &str) -> rusqlite::Result<Vec<String>> {
         verified_shas(self.conn(), id)
     }
 
+    /// The commit ferrule last pushed for run `run`.
     pub fn last_pushed(&self, run: &str) -> rusqlite::Result<Option<String>> {
         last_pushed(self.conn(), run)
     }
 
+    /// Whether run `run` was rebased after its last push, so the next push has to force.
     pub fn rebased_since_push(&self, run: &str) -> rusqlite::Result<bool> {
         rebased_since_push(self.conn(), run)
     }
 
+    /// The IDs of run `run`'s requirements reworded after filing.
     pub fn reworded_ids(&self, run: &str) -> rusqlite::Result<HashSet<String>> {
         reworded_ids(self.conn(), run)
     }
 
+    /// The log lines of card `id` as `(at, body)`, oldest first. `event` keeps only that event's lines.
     pub fn log_lines(
         &self,
         id: &str,
@@ -1335,6 +1388,7 @@ impl Reader<'_> {
         log_lines(self.conn(), id, event)
     }
 
+    /// The log lines of every card of run `run` as `(card, at, body)`, in logged order. `event` keeps only that event's lines.
     pub fn run_log_lines(
         &self,
         run: &str,
@@ -1343,10 +1397,12 @@ impl Reader<'_> {
         run_log_lines(self.conn(), run, event)
     }
 
+    /// Card `id` as markdown: its frontmatter and its log.
     pub fn show(&self, id: &str) -> rusqlite::Result<Option<String>> {
         show(self.conn(), id)
     }
 
+    /// Every card with its state, a parent before its stages, runs in name order.
     pub fn all(&self) -> rusqlite::Result<Vec<(String, State)>> {
         all(self.conn())
     }
@@ -1354,6 +1410,7 @@ impl Reader<'_> {
 
 /// The board writes, inside the writer's transaction.
 impl Writer<'_> {
+    /// Creates card `id` in `state` with `fields`.
     pub fn create(
         &self,
         id: &str,
@@ -1383,6 +1440,7 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// Sets the given fields of card `id`.
     pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), WriteError> {
         set_in(self.conn(), id, fields).map_err(on(id))
     }

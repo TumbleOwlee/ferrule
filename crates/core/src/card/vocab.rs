@@ -8,8 +8,11 @@ use crate::refusal::{Exit, Refusal};
 /// Which cards an event may appear on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
+    /// Stage cards only.
     Stage,
+    /// Run cards only.
     Parent,
+    /// Either kind.
     Both,
 }
 
@@ -18,13 +21,16 @@ pub enum Scope {
 pub enum Values {
     /// A bare event, no `=`.
     None,
+    /// Any value.
     Any,
+    /// One of these words.
     OneOf(&'static [&'static str]),
 }
 
 /// The positional words after the event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Positional {
+    /// No positional word.
     None,
     /// A fixed spec ID, then `added`, `changed` or `dropped`.
     IdKind,
@@ -35,8 +41,11 @@ pub enum Positional {
 /// Free text after `--`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Text {
+    /// No text is taken.
     No,
+    /// Text may follow.
     Yes,
+    /// Text must follow.
     Required,
 }
 
@@ -49,15 +58,22 @@ pub enum Owner {
     Ferrule(&'static str),
 }
 
+/// One event the log accepts, with the rules its line is checked against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Event {
+    /// The cards it may appear on.
     pub scope: Scope,
     /// The name as written, `=` included for a valued event.
     pub name: &'static str,
+    /// The values it takes.
     pub values: Values,
+    /// The positional words it takes.
     pub positional: Positional,
+    /// The keys its `key=value` words may use.
     pub keys: &'static [&'static str],
+    /// Whether free text may or must follow.
     pub text: Text,
+    /// Who writes it.
     pub owner: Owner,
     /// The line counts against [`MAX_LINE`]; false only for `test-replaced`.
     pub bounded: bool,
@@ -107,6 +123,7 @@ use Positional as P;
 use Scope::{Both, Parent, Stage};
 use Values as V;
 
+/// Every event the log accepts.
 pub const VOCABULARY: &[Event] = &[
     ev(
         Both,
@@ -359,6 +376,7 @@ pub const MAX_LINE: usize = 160;
 /// otherwise.
 pub const READ_BUDGET: usize = 3;
 
+/// The vocabulary's entry for `name`, `=` included for a valued event.
 #[must_use]
 pub fn lookup(name: &str) -> Option<&'static Event> {
     VOCABULARY.iter().find(|e| e.name == name)
@@ -367,11 +385,17 @@ pub fn lookup(name: &str) -> Option<&'static Event> {
 /// Why a line was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
+    /// The vocabulary has no such event.
     Event,
+    /// The event does not take this key.
     Key,
+    /// The event does not go on this kind of card.
     Scope,
+    /// The value, a positional word or the text does not fit the event.
     Value,
+    /// The line is longer than [`MAX_LINE`].
     Length,
+    /// The card already carries its budget of `read` events.
     Budget,
     /// An event only a ferrule command writes, refused from `board log`.
     Owner,
@@ -381,10 +405,12 @@ pub enum Reason {
     InProgress,
 }
 
+/// A refused line, with what the message needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reject {
     /// The event name without its `=`.
     pub event: String,
+    /// Which rule refused it.
     pub reason: Reason,
     /// The event's vocabulary entry, when the name is one.
     pub spec: Option<&'static Event>,
@@ -510,7 +536,9 @@ impl std::error::Error for Reject {}
 /// What a line is checked against beyond its own words.
 #[derive(Debug, Clone, Copy)]
 pub struct Context {
+    /// The card is a stage card.
     pub stage: bool,
+    /// The card is in progress.
     pub in_progress: bool,
     /// `read` events already on the card.
     pub reads: usize,
@@ -524,7 +552,9 @@ pub struct Context {
 /// the value unquoted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arg {
+    /// The key; `None` for a positional word.
     pub key: Option<&'static str>,
+    /// The value, unquoted.
     pub value: String,
 }
 
@@ -533,8 +563,11 @@ pub struct Arg {
 /// text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Parts {
+    /// The value after the event's `=`.
     pub value: Option<String>,
+    /// The positional words, then the `key=value` pairs.
     pub args: Vec<Arg>,
+    /// The free text after `--`.
     pub text: Option<String>,
 }
 
@@ -542,8 +575,11 @@ pub struct Parts {
 /// timestamp.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
+    /// The event's name as the vocabulary writes it.
     pub name: &'static str,
+    /// The event's words, taken apart.
     pub parts: Parts,
+    /// The line without its timestamp.
     pub body: String,
 }
 

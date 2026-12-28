@@ -25,6 +25,7 @@ use crate::stage_list::{self, StageLine, Status, Word};
 use crate::store::Reader;
 use crate::{artifacts, git, markdown, remote};
 
+/// Why a body was not assembled.
 #[derive(Debug)]
 pub enum Error {
     /// An artifact the body needs is absent.
@@ -35,6 +36,7 @@ pub enum Error {
     StageRef(String),
     /// Nothing to print.
     Empty,
+    /// The state database failed.
     Sql(rusqlite::Error),
 }
 

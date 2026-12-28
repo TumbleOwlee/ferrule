@@ -17,16 +17,25 @@ use crate::spec::diff::SpecDiff;
 /// A file of a run directory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Artifact {
+    /// `spec-diff.md`: the brief's scenarios and spec entries.
     SpecDiff,
+    /// `architecture.md`: the approved structure of the change.
     Architecture,
+    /// `architecture.summary.md`: the capped summary the user approves.
     ArchitectureSummary,
+    /// `plan.md`: the stages and their order.
     Plan,
     /// The plan as the last plan review saw it.
     PlanPrev,
+    /// `plan.summary.md`: the capped plan summary the user approves at gate 2.
     PlanSummary,
+    /// `review.verdict.md`: the last review's verdict.
     ReviewVerdict,
+    /// `decisions.md`: one line per decision, with who settled it.
     Decisions,
+    /// `question.md`: an agent's open decisions for the user.
     Question,
+    /// `issue.md`: the tracking issue's draft.
     Issue,
     /// The brief found in the issue the run was started on.
     IssueSpec,
@@ -36,19 +45,28 @@ pub enum Artifact {
     Request,
     /// The line that names a slice's epic, copied into the issue text.
     SliceLine,
+    /// `slices.md`: an epic's cut into slices.
     Slices,
+    /// `epic.md`: the epic's text.
     Epic,
+    /// `pr.md`: the PR text an agent wrote.
     PrBody,
+    /// `pr-feedback.md`: the PR's review threads and their replies.
     PrFeedback,
+    /// `split-issue.md`: a change split off into its own issue.
     SplitIssue,
+    /// `follow-up-<k>.md`: the draft of follow-up issue `k`.
     FollowUp(u32),
     /// A kept change of a slice run: a decision, a summary and the old and
     /// new texts of the epic.
     MilestoneChange,
+    /// The result file of one design check.
     Check(Check),
     /// The state of the design checks before the architecture stop.
     CheckLoop,
+    /// `gauntlet.log`: the output of the last gauntlet.
     GauntletLog,
+    /// `ci.log`: the output of the PR's checks.
     CiLog,
 }
 
@@ -98,11 +116,13 @@ impl RunDir {
         RunDir { dir }
     }
 
+    /// Where `a` lives in the run directory, whether or not it exists.
     #[must_use]
     pub fn path(&self, a: Artifact) -> PathBuf {
         self.dir.join(a.file_name().as_ref())
     }
 
+    /// The file's text; `None` when it cannot be read.
     #[must_use]
     pub fn text(&self, a: Artifact) -> Option<String> {
         std::fs::read_to_string(self.path(a)).ok()
@@ -183,7 +203,9 @@ impl RunDir {
 /// dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item<'a> {
+    /// The item's text, without its `- `.
     pub text: &'a str,
+    /// The sub-items' texts, without their `  - `.
     pub nested: Vec<&'a str>,
 }
 
@@ -268,6 +290,7 @@ pub fn verification(summary: &str, sid: &str) -> Option<String> {
 /// `| s<n> | What | Pins | Files | Stop |`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row<'a> {
+    /// The stage number, `3` for `s3`.
     pub n: u32,
     cells: Vec<&'a str>,
 }
@@ -336,7 +359,9 @@ pub fn follow_ups(dir: &Path) -> Vec<(u32, PathBuf)> {
 /// Who settled a decision: an agent chose it, or the user did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
+    /// `(chosen)`: an agent settled it.
     Chosen,
+    /// `(user)`: the user settled it.
     User,
 }
 
@@ -344,11 +369,15 @@ pub enum By {
 /// `- <choice> (chosen|user)[ [<kind>[ <ID>]]][ — <why>][ · <agent>]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decision<'a> {
+    /// What was decided.
     pub choice: &'a str,
+    /// Who settled it.
     pub by: By,
     /// The tag's kind (`design`, `process`, `scope`, `spec`) and target id.
     pub tag: Option<(&'a str, Option<&'a str>)>,
+    /// The reason; empty when the line gives none.
     pub why: &'a str,
+    /// The agent that wrote the line, when it names one.
     pub agent: Option<&'a str>,
 }
 
@@ -444,8 +473,11 @@ pub fn current(text: &str, from: usize) -> Vec<Decision<'_>> {
 /// lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Slice {
+    /// The slice's number, from 1.
     pub n: u32,
+    /// The heading's text after the number.
     pub title: String,
+    /// The `key: value` lines in their order.
     pub fields: Vec<(String, String)>,
 }
 
@@ -771,7 +803,9 @@ Area: runs — why
 /// top of the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
+    /// The first line, without its `# `.
     pub title: String,
+    /// The text below the title and the metadata lines.
     pub body: String,
     /// From an `Areas:` line under the title; `None` without one.
     pub areas: Option<Vec<String>>,
@@ -779,6 +813,7 @@ pub struct Draft {
     pub milestone: Option<String>,
 }
 
+/// Splits a filed text into title, metadata lines and body.
 #[must_use]
 pub fn draft(text: &str) -> Draft {
     let (title, rest) = crate::pr::publish::split_title(text);

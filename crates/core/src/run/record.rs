@@ -21,8 +21,11 @@ use crate::store::{self, Reader};
 pub enum RunKind {
     /// Any other or no `kind`.
     Plain,
+    /// A `/fe-request` run, which ends with the issue.
     Request,
+    /// An epic's own run.
     Epic,
+    /// A slice of an epic.
     Slice,
 }
 
@@ -46,6 +49,7 @@ impl<'r> Reader<'r> {
 }
 
 impl RunRecord<'_> {
+    /// What kind of run this is.
     pub fn kind(&self) -> Result<RunKind, store::Error> {
         Ok(match self.field("kind")?.as_deref() {
             Some("request") => RunKind::Request,
@@ -60,6 +64,7 @@ impl RunRecord<'_> {
         Ok(self.reader.state(self.slug)?.is_some())
     }
 
+    /// The run's branch.
     pub fn branch(&self) -> Result<Option<String>, store::Error> {
         self.text("branch")
     }

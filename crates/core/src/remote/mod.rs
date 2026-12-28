@@ -36,6 +36,7 @@ use crate::config::Config;
 use crate::project::DIR;
 use crate::refusal::{Exit, Refusal};
 
+/// Why a host call gave no answer.
 #[derive(Debug)]
 pub enum Error {
     /// A program could not run or exited non-zero: its stderr.
@@ -48,7 +49,9 @@ pub enum Error {
     NotFound(String),
     /// The configured host has no implementation of this operation yet.
     Unsupported {
+        /// The configured host.
         host: &'static str,
+        /// The operation it lacks.
         op: &'static str,
     },
     /// Input that is no issue or PR reference, or a reference of the
@@ -59,7 +62,12 @@ pub enum Error {
     /// The pull request has no checks: `gh pr checks`' own words.
     NoChecks(String),
     /// GitHub refused a milestone description.
-    Rejected { length: usize, detail: String },
+    Rejected {
+        /// The refused description's length.
+        length: usize,
+        /// What GitHub answered.
+        detail: String,
+    },
 }
 
 impl Error {
@@ -237,7 +245,9 @@ pub(crate) fn json<T: for<'de> Deserialize<'de>>(text: &str, what: &str) -> Resu
 /// One unresolved inline review thread of a pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thread {
+    /// The host's id of the thread.
     pub id: String,
+    /// The id of the first comment.
     pub comment: String,
     /// `path:line`.
     pub path: String,
@@ -249,15 +259,22 @@ pub struct Thread {
 /// them, with its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetched {
+    /// The pull request's state word.
     pub state: String,
+    /// The pull request is a draft.
     pub draft: bool,
+    /// The unresolved threads.
     pub threads: Vec<Thread>,
 }
 
+/// A comment on an issue or pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
+    /// Who wrote it.
     pub author: String,
+    /// When it was written.
     pub at: String,
+    /// Its text.
     pub body: String,
 }
 
@@ -266,12 +283,16 @@ pub struct Comment {
 pub struct Item {
     /// `#7 Title [OPEN]` or `KEY-1 Summary [In Progress]`.
     pub head: String,
+    /// The item's web address, when the host gives one.
     pub url: Option<String>,
     /// Not closed: `OPEN` on GitHub and Bitbucket, any status outside the
     /// `done` category on Jira.
     pub open: bool,
+    /// Who opened it.
     pub by: String,
+    /// The item's text.
     pub body: String,
+    /// The comments, oldest first.
     pub comments: Vec<Comment>,
 }
 
@@ -369,6 +390,7 @@ impl Select {
         self.comments || !self.pick.is_empty()
     }
 
+    /// Whether the body prints.
     #[must_use]
     pub fn shows_body(&self) -> bool {
         self.body || !self.asks_comments()

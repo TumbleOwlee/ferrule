@@ -57,7 +57,9 @@ pub(super) fn cat_over(args: &[String], cwd: &Path, limits: ReadLimits) -> Optio
 pub struct Replaced {
     /// The program and its leading words (`gh pr create`).
     pub raw: &'static str,
+    /// The ferrule command to run instead.
     pub instead: &'static str,
+    /// What that command does beyond the raw call.
     pub why: &'static str,
 }
 

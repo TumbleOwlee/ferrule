@@ -1,14 +1,18 @@
 //! Milestones and issue relationships: what a tracker with native epics
-//! offers beyond [`IssueTracker`](super::IssueTracker).
+//! offers beyond [`IssueTracker`].
 
 use super::{Error, IssueTracker, ItemRef, SearchState};
 
 /// A milestone with its description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Milestone {
+    /// The milestone's number.
     pub number: u64,
+    /// Its title.
     pub title: String,
+    /// Its description, which holds an epic's text.
     pub description: String,
+    /// It is not closed.
     pub open: bool,
 }
 
@@ -17,18 +21,26 @@ pub struct Milestone {
 pub struct Blocker {
     /// `#7`, or `owner/repo#7` in another repository.
     pub cite: String,
+    /// The issue that blocks.
     pub reference: ItemRef,
+    /// It is not closed.
     pub open: bool,
 }
 
 /// An issue's milestone, labels and relationships.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IssueLinks {
+    /// The issue is not closed.
     pub open: bool,
+    /// The milestone it is in.
     pub milestone: Option<Milestone>,
+    /// Its labels.
     pub labels: Vec<String>,
+    /// The issue it is a sub-issue of.
     pub parent: Option<ItemRef>,
+    /// The issues that block it.
     pub blocked_by: Vec<Blocker>,
+    /// The issues its links name as related.
     pub relates_to: Vec<ItemRef>,
     /// Open blockers GitHub counts but does not show.
     pub unreadable: u32,
@@ -37,9 +49,13 @@ pub struct IssueLinks {
 /// An issue to file with its milestone and labels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewIssue<'a> {
+    /// The issue's title.
     pub title: &'a str,
+    /// The issue's body.
     pub body: &'a str,
+    /// The title of the milestone to put it into.
     pub milestone: Option<&'a str>,
+    /// The labels to put on it.
     pub labels: &'a [String],
 }
 

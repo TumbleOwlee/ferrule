@@ -11,13 +11,17 @@ use rusqlite::{Connection, OpenFlags};
 pub use rusqlite::Error;
 
 pub use crate::project::DIR;
+/// The shared board's file name.
 pub const FILE: &str = "state.db";
+/// The file name of a dev build's copy.
 pub const DEV_FILE: &str = "state.dev.db";
 
 /// Which kind of binary is running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Build {
+    /// A release build, which always works on the shared board.
     Release,
+    /// A debug build, which may work on a copy.
     Dev,
 }
 
@@ -42,10 +46,12 @@ pub struct Site {
     /// The checkout the command runs in: a dev build's copy is
     /// `checkout/.ferrule/state.dev.db`. Equal to `shared` in the main checkout.
     pub checkout: PathBuf,
+    /// The build of the running binary.
     pub build: Build,
 }
 
 impl Site {
+    /// A site from its parts.
     #[must_use]
     pub fn new(shared: PathBuf, checkout: PathBuf, build: Build) -> Self {
         Site {
@@ -80,11 +86,17 @@ pub enum Origin {
     /// The shared board (always for a release build and an in-memory board).
     Shared,
     /// A dev build's copy taken by an earlier command.
-    Copy { path: PathBuf },
+    Copy {
+        /// The copy's path.
+        path: PathBuf,
+    },
     /// A dev build's copy this open took from an older shared board.
     Taken {
+        /// The copy's path.
         path: PathBuf,
+        /// The shared board's schema version.
         shared: u32,
+        /// The copy's schema version, this build's own.
         schema: u32,
     },
 }
@@ -195,16 +207,21 @@ ALTER TABLE archives ADD COLUMN pending_run_dir INTEGER NOT NULL DEFAULT 0;
     Step::Sql("ALTER TABLE archives ADD COLUMN abandoned INTEGER NOT NULL DEFAULT 0;"),
 ];
 
+/// Why the board did not open.
 #[derive(Debug)]
 pub enum OpenError {
     /// No database at the path and none asked for.
     Missing(PathBuf),
     /// The database was written by a newer ferrule.
     Newer {
+        /// The database's schema version.
         found: u32,
+        /// The newest version this build knows.
         known: u32,
     },
+    /// The state database failed.
     Sql(Error),
+    /// A file could not be read or written.
     Io(std::io::Error),
 }
 

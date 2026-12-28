@@ -44,6 +44,7 @@ pub enum Error {
     Card,
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),
+    /// The state database failed.
     Sql(rusqlite::Error),
 }
 
@@ -93,13 +94,18 @@ impl From<WriteError> for Error {
 /// Why a reported commit is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mismatch {
+    /// The run or the stage has no card.
     Card,
+    /// The worktree has no such commit.
     Missing,
+    /// The run's branch does not contain it.
     OffBranch,
+    /// It is not the card's last `commit=`.
     CardCommit,
 }
 
 impl Mismatch {
+    /// The word after `mismatch=`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -276,9 +282,13 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
 /// Why a stage stops for the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
+    /// The review left a decision to the user.
     NeedsUser,
+    /// A verification failed; what it was.
     Verification(String),
+    /// The PR has this many open review threads.
     PrThreads(u32),
+    /// The plan marks the stage to stop.
     PlanMarked,
 }
 

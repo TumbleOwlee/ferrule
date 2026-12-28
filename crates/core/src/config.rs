@@ -10,8 +10,10 @@ use serde::{Deserialize, Deserializer};
 use crate::hook::guard::ReadLimits;
 use crate::run::testproof::TestCommands;
 
+/// The settings file's name inside `.ferrule/`.
 pub const FILE: &str = "ferrule.toml";
 
+/// A project's settings. Every key is optional and an unknown one is an error.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -24,12 +26,19 @@ pub struct Config {
     pub stack: Option<String>,
     /// The branch runs merge into.
     pub main_branch: String,
+    /// `[backend]`: the issue tracker and the code host.
     pub backend: Backend,
+    /// `[gauntlet]`: the build, lint and test steps.
     pub gauntlet: Gauntlet,
+    /// `[viewer]`: how approval files are shown.
     pub viewer: Viewer,
+    /// `[hook]`: the agent guards' own settings.
     pub hook: Hook,
+    /// `[guard]`: the session guard's settings.
     pub guard: Guard,
+    /// `[thresholds]`: the limits commands enforce.
     pub thresholds: Thresholds,
+    /// `[test]`: the commands that run single tests.
     pub test: TestCommands,
 }
 
@@ -62,6 +71,7 @@ impl Default for Config {
     }
 }
 
+/// Which hosts a project works with.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Backend {
@@ -73,6 +83,7 @@ pub struct Backend {
     pub host: Host,
 }
 
+/// An issue tracker ferrule supports.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Tracker {
@@ -83,6 +94,7 @@ pub enum Tracker {
     Jira,
 }
 
+/// A code host ferrule supports.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Host {
@@ -93,6 +105,7 @@ pub enum Host {
     Bitbucket,
 }
 
+/// The project's own checks.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Gauntlet {
@@ -100,6 +113,7 @@ pub struct Gauntlet {
     pub step: Vec<Step>,
 }
 
+/// One command of the gauntlet.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
@@ -122,8 +136,11 @@ pub struct Step {
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
+    /// Before a push.
     Push,
+    /// At a review point.
     Review,
+    /// Every step, at gate 3.
     Full,
 }
 
@@ -131,6 +148,7 @@ fn default_at() -> Vec<Level> {
     vec![Level::Full]
 }
 
+/// How a step's output yields the line coverage.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Coverage {
@@ -240,9 +258,11 @@ pub struct Viewer {
     pub command: Option<Vec<String>>,
 }
 
+/// The settings of the agent hooks.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hook {
+    /// `[hook.readonly]`: the read-only guards.
     pub readonly: Readonly,
 }
 
@@ -269,6 +289,7 @@ impl Default for Guard {
     }
 }
 
+/// What the read-only guards refuse or allow beyond their own lists.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Readonly {
@@ -280,6 +301,7 @@ pub struct Readonly {
     pub allow: Vec<String>,
 }
 
+/// The limits commands enforce.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Thresholds {
@@ -287,6 +309,7 @@ pub struct Thresholds {
     pub read_budget: usize,
     /// A user-facing summary longer than this is refused.
     pub summary_max_lines: usize,
+    /// A user-facing summary with more bytes is refused.
     pub summary_max_bytes: usize,
     /// `spec related`, `spec refs` and `issue search` print at most this
     /// many hits; more is refused.
@@ -308,9 +331,12 @@ impl Default for Thresholds {
     }
 }
 
+/// Why the settings did not load.
 #[derive(Debug)]
 pub enum Error {
+    /// The file exists and could not be read.
     Io(std::io::Error),
+    /// The file is not valid TOML or holds an unknown key.
     Parse(toml::de::Error),
 }
 

@@ -24,6 +24,7 @@ struct BitbucketCreds {
     app_password: String,
 }
 
+/// The Bitbucket code host.
 pub struct Bitbucket {
     root: PathBuf,
     /// The credentials, or why they could not be read.
@@ -31,6 +32,7 @@ pub struct Bitbucket {
 }
 
 impl Bitbucket {
+    /// The host for the project at `root`. Credentials are read on first use.
     #[must_use]
     pub fn new(root: &Path) -> Self {
         Bitbucket {

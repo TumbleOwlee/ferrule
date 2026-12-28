@@ -23,8 +23,11 @@ use template::{Escape, Template};
 /// The tests a diff adds, removes or rewrites, by name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TestChanges {
+    /// New tests.
     pub added: Vec<String>,
+    /// Tests that are gone.
     pub removed: Vec<String>,
+    /// Tests that keep their name with a changed body.
     pub rewritten: Vec<String>,
 }
 
@@ -32,6 +35,7 @@ pub struct TestChanges {
 /// replacements named.
 #[derive(Debug, Clone, Copy)]
 pub struct TestCheck<'a> {
+    /// The project's test commands.
     pub commands: &'a TestCommands,
     /// `--replaced <old>=<new>`.
     pub replaced: &'a [(String, String)],
@@ -94,7 +98,9 @@ pub fn check(
 /// Why `red` or `pins` records nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProofRefused {
+    /// There is no such card.
     Card,
+    /// The card's state takes no proof.
     State(State),
     /// No test command is configured.
     NoCommand,
@@ -237,7 +243,9 @@ pub struct TestCommand {
     /// Source of the failure pattern, `{test}` still in it.
     failed: Option<String>,
     escape: Escape,
+    /// How its tests are found in a diff; `None` when the settings do not say.
     pub detect: Option<Detector>,
+    /// How long one call may take.
     pub timeout: Duration,
 }
 
@@ -332,11 +340,14 @@ impl TryFrom<RawTest> for TestCommands {
 /// The command a test name picks.
 #[derive(Debug)]
 pub enum Pick<'a> {
+    /// A command takes the name.
     Found {
+        /// The command.
         command: &'a TestCommand,
         /// The name without the command's prefix.
         bare: &'a str,
     },
+    /// No test command is configured.
     NoCommand,
     /// The name starts with none of these prefixes.
     Prefix(Vec<String>),
@@ -444,10 +455,12 @@ impl TestCommands {
         }
     }
 
+    /// The commands in the settings' order.
     pub fn iter(&self) -> impl Iterator<Item = &TestCommand> {
         self.commands.iter()
     }
 
+    /// Whether no test command is configured.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.commands.is_empty()

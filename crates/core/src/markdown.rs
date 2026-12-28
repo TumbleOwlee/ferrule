@@ -42,7 +42,9 @@ fn hits(line: &str, level: usize, want: (Option<usize>, &str), how: Match) -> bo
 /// A heading line outside fenced code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Heading<'a> {
+    /// The number of `#`.
     pub level: usize,
+    /// The whole line, `#`s included.
     pub line: &'a str,
 }
 

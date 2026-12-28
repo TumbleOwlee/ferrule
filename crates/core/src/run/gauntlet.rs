@@ -23,21 +23,31 @@ use crate::refusal::Refusal;
 use crate::run::testproof::{TestCommand, TestCommands};
 use crate::store::{Board, Reader, Writer};
 
+/// What a gauntlet run came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
+    /// Every step passed.
     Pass {
+        /// The line coverage; `?` when no step measures it.
         cov: String,
+        /// The commit the worktree is on.
         sha: String,
+        /// The result comes from an earlier run on the same tree.
         cached: bool,
         /// The worktree differs from `HEAD`: the pass is not of the commit.
         dirty: bool,
         /// The level selected no configured step.
         no_step: bool,
     },
+    /// A step failed; the ones after it did not run.
     Fail {
+        /// The step's name.
         step: String,
+        /// The commit the worktree is on.
         sha: String,
+        /// The step ran out of time.
         timeout: bool,
+        /// The file with the step's output.
         log: PathBuf,
     },
     /// The worktree is missing.
@@ -264,12 +274,15 @@ pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<St
 pub enum Scope {
     /// Before a push; with `stage`, that stage's checks.
     Push {
+        /// The stage whose checks also run.
         stage: Option<u32>,
     },
     /// `stage_tests`: also run the tests the diff since the review base adds.
     Review {
+        /// Also run the tests the diff adds.
         stage_tests: bool,
     },
+    /// Every step.
     Full,
 }
 

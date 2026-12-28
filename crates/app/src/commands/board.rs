@@ -1,3 +1,5 @@
+//! `ferrule board`: the task board's cards, fields, moves and log.
+
 use ferrule_core::card::board::Slug;
 use ferrule_core::remote::Hosts;
 use std::fmt::Write as _;

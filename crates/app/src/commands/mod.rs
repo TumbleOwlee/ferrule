@@ -1,3 +1,6 @@
+//! One module per command group, plus what they share: the project's layout
+//! and settings, printing documents and refusals, and the exit codes.
+
 pub mod board;
 pub mod ci;
 pub mod file;

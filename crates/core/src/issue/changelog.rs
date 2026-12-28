@@ -9,24 +9,33 @@ pub const HEADING: &str = "## Changelog";
 /// One replacement in the description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Edit {
+    /// The text to replace, never empty.
     pub old: String,
+    /// The text that takes its place.
     pub new: String,
 }
 
 /// A parsed `milestone-change.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
+    /// The decision behind the change.
     pub decision: String,
+    /// The change in one line.
     pub summary: String,
+    /// The replacements in their order.
     pub edits: Vec<Edit>,
 }
 
 /// One changelog line.
 #[derive(Debug, Clone, Copy)]
 pub struct Entry<'a> {
+    /// When the change was made.
     pub at: &'a str,
+    /// Who made it.
     pub author: &'a str,
+    /// The decision behind it.
     pub decision: &'a str,
+    /// The change in one line.
     pub summary: &'a str,
     /// Hidden in the entry, so a rerun finds it.
     pub sum: &'a str,
@@ -36,6 +45,7 @@ pub struct Entry<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stale(pub String);
 
+/// Reads a `milestone-change.md`; `None` when it is malformed.
 #[must_use]
 pub fn parse(text: &str) -> Option<Change> {
     let mut lines = text.lines();
@@ -94,6 +104,7 @@ fn split(description: &str) -> (&str, &str) {
     (description, "")
 }
 
+/// Whether `description` already carries the entry with hash `sum`.
 #[must_use]
 pub fn has_entry(description: &str, sum: &str) -> bool {
     description.contains(&format!("ferrule:change sum={sum} -->"))

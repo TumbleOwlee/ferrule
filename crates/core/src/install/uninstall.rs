@@ -8,9 +8,12 @@ use super::lock::{Lock, hash};
 use super::markers::block;
 use super::{Error, GENERATED, LOCK};
 
+/// What uninstall did.
 #[derive(Debug, Default)]
 pub struct Removed {
+    /// The paths removed or cleared of ferrule's block.
     pub removed: Vec<String>,
+    /// The edited files left in place.
     pub kept: Vec<String>,
 }
 
