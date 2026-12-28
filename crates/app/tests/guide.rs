@@ -849,7 +849,7 @@ fn it_reviewer_guide_reads_only_sections_the_shipped_readme_has() {
     std::fs::create_dir_all(root.join("docs/specs")).unwrap();
     std::fs::write(
         root.join("docs/specs/README.md"),
-        include_str!("../../ferrule-core/install/specs-readme.md"),
+        include_str!("../../core/install/specs-readme.md"),
     )
     .unwrap();
     let rules = ok(
@@ -1167,7 +1167,7 @@ fn it_planner_guides_read_the_spec_rules_before_a_spec_edit() {
 /// GA-R-037 — the bootstrap suggests only the override that keeps the guide's text.
 #[test]
 fn it_bootstrap_suggests_no_project_rules_override() {
-    let skill = include_str!("../../ferrule-core/install/claude/skills/fe-bootstrap.md");
+    let skill = include_str!("../../core/install/claude/skills/fe-bootstrap.md");
     assert!(!skill.contains("## Project rules"), "{skill}");
     assert!(skill.contains("with a `## Checks` section"), "{skill}");
 }

@@ -284,7 +284,7 @@ The names before the topic split still run for one release, hidden from help:
 
 ## Guide topics
 
-The workflow's instructions ship inside the binary as topics (`ferrule-core/guide/<topic>.md`): one per orchestrator step (`gate2`, `stages`, `gate4`, …) and one per agent (`implementer`, `planner`, …). `ferrule gate next` names the topic for what comes next as a `guide:` line, so an agent reads each step's instructions when it gets there and never ahead.
+The workflow's instructions ship inside the binary as topics (`crates/core/guide/<topic>.md`): one per orchestrator step (`gate2`, `stages`, `gate4`, …) and one per agent (`implementer`, `planner`, …). `ferrule gate next` names the topic for what comes next as a `guide:` line, so an agent reads each step's instructions when it gets there and never ahead.
 
 ### Tags and placeholders
 
@@ -407,7 +407,7 @@ Some calls are refused only in some forms: `git update-ref` on branches, `gh api
 
 ## Development
 
-Ferrule is a Cargo workspace: `ferrule-core` holds the logic and the shipped guide topics, `ferrule` the command line.
+Ferrule is a Cargo workspace: `ferrule-core` in `crates/core` holds the logic and the shipped guide topics, `ferrule` in `crates/app` the command line.
 
 ```sh
 cargo fmt --check
@@ -415,7 +415,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Golden tests compare a command's stdout and exit code with `ferrule/tests/fixtures/expected/<name>.out`. `UPDATE=1 cargo test` rewrites them from the current output; review every rewritten file before committing.
+Golden tests compare a command's stdout and exit code with `crates/app/tests/fixtures/expected/<name>.out`. `UPDATE=1 cargo test` rewrites them from the current output; review every rewritten file before committing.
 
 ## License
 

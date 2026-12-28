@@ -11,33 +11,33 @@ use golden::Run;
 
 /// Source file to the commands whose `--help` documents its status tokens.
 const SOURCES: &[(&str, &[&str])] = &[
-    ("ferrule-core/src/body.rs", &["issue body", "pr body"]),
-    ("ferrule-core/src/card/board.rs", &["board move"]),
-    ("ferrule-core/src/card/vocab.rs", &["board log"]),
+    ("crates/core/src/body.rs", &["issue body", "pr body"]),
+    ("crates/core/src/card/board.rs", &["board move"]),
+    ("crates/core/src/card/vocab.rs", &["board log"]),
     (
-        "ferrule-core/src/guide/mod.rs",
+        "crates/core/src/guide/mod.rs",
         &["guide show", "guide check"],
     ),
-    ("ferrule-core/src/run/check.rs", &["gate approve"]),
-    ("ferrule-core/src/run/abandon.rs", &["run abandon"]),
-    ("ferrule-core/src/run/diverged.rs", &["run reconcile"]),
-    ("ferrule-core/src/run/live.rs", &["run live-check"]),
-    ("ferrule-core/src/run/rebase.rs", &["run rebase"]),
-    ("ferrule-core/src/run/merge.rs", &["run merge"]),
+    ("crates/core/src/run/check.rs", &["gate approve"]),
+    ("crates/core/src/run/abandon.rs", &["run abandon"]),
+    ("crates/core/src/run/diverged.rs", &["run reconcile"]),
+    ("crates/core/src/run/live.rs", &["run live-check"]),
+    ("crates/core/src/run/rebase.rs", &["run rebase"]),
+    ("crates/core/src/run/merge.rs", &["run merge"]),
     (
-        "ferrule-core/src/install/githooks.rs",
+        "crates/core/src/install/githooks.rs",
         &["setup install", "setup check"],
     ),
     (
-        "ferrule-core/src/install/mod.rs",
+        "crates/core/src/install/mod.rs",
         &["setup install", "setup check"],
     ),
     (
-        "ferrule-core/src/install/version.rs",
+        "crates/core/src/install/version.rs",
         &["setup install", "setup check"],
     ),
     (
-        "ferrule-core/src/pr/publish/gate4.rs",
+        "crates/core/src/pr/publish/gate4.rs",
         &[
             "issue post",
             "pr open",
@@ -47,7 +47,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule-core/src/pr/publish/mod.rs",
+        "crates/core/src/pr/publish/mod.rs",
         &[
             "issue post",
             "pr open",
@@ -57,7 +57,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule-core/src/pr/publish/open.rs",
+        "crates/core/src/pr/publish/open.rs",
         &[
             "issue post",
             "pr open",
@@ -67,7 +67,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule-core/src/pr/publish/post.rs",
+        "crates/core/src/pr/publish/post.rs",
         &[
             "issue post",
             "pr open",
@@ -77,7 +77,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule-core/src/pr/publish/route.rs",
+        "crates/core/src/pr/publish/route.rs",
         &[
             "issue post",
             "pr open",
@@ -87,7 +87,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule-core/src/run/push.rs",
+        "crates/core/src/run/push.rs",
         &[
             "issue post",
             "pr open",
@@ -96,13 +96,13 @@ const SOURCES: &[(&str, &[&str])] = &[
             "pr feedback route",
         ],
     ),
-    ("ferrule-core/src/prompt/render.rs", &["prompt render"]),
+    ("crates/core/src/prompt/render.rs", &["prompt render"]),
     (
-        "ferrule-core/src/run/archive.rs",
+        "crates/core/src/run/archive.rs",
         &["run metrics", "run cleanup"],
     ),
     (
-        "ferrule-core/src/run/gate.rs",
+        "crates/core/src/run/gate.rs",
         &[
             "run init",
             "gate approve",
@@ -111,24 +111,24 @@ const SOURCES: &[(&str, &[&str])] = &[
             "stage replan",
         ],
     ),
-    ("ferrule-core/src/run/ci.rs", &["ci wait"]),
-    ("ferrule-core/src/run/commit.rs", &["stage commit"]),
-    ("ferrule-core/src/run/ids.rs", &["spec next"]),
+    ("crates/core/src/run/ci.rs", &["ci wait"]),
+    ("crates/core/src/run/commit.rs", &["stage commit"]),
+    ("crates/core/src/run/ids.rs", &["spec next"]),
     (
-        "ferrule-core/src/run/testproof/mod.rs",
+        "crates/core/src/run/testproof/mod.rs",
         &["stage red", "stage pins"],
     ),
-    ("ferrule-core/src/run/gauntlet.rs", &["ci gauntlet"]),
+    ("crates/core/src/run/gauntlet.rs", &["ci gauntlet"]),
     (
-        "ferrule-core/src/run/inspect.rs",
+        "crates/core/src/run/inspect.rs",
         &["run status", "run diff", "run log", "run plan-diff"],
     ),
-    ("ferrule-core/src/run/mod.rs", &["stage stop"]),
-    ("ferrule-core/src/run/tier.rs", &["stage tier"]),
-    ("ferrule-core/src/run/next.rs", &["gate next"]),
-    ("ferrule-core/src/run/rebuild.rs", &["run rebuild"]),
+    ("crates/core/src/run/mod.rs", &["stage stop"]),
+    ("crates/core/src/run/tier.rs", &["stage tier"]),
+    ("crates/core/src/run/next.rs", &["gate next"]),
+    ("crates/core/src/run/rebuild.rs", &["run rebuild"]),
     (
-        "ferrule/src/commands/board.rs",
+        "crates/app/src/commands/board.rs",
         &[
             "board events",
             "board import",
@@ -143,27 +143,27 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/ci.rs",
+        "crates/app/src/commands/ci.rs",
         &["ci gauntlet", "ci wait", "ci failed"],
     ),
     (
-        "ferrule/src/commands/file.rs",
+        "crates/app/src/commands/file.rs",
         &["file headings", "file section"],
     ),
     (
-        "ferrule/src/commands/gate.rs",
+        "crates/app/src/commands/gate.rs",
         &["gate approve", "gate change", "gate ready", "gate next"],
     ),
     (
-        "ferrule/src/commands/guide.rs",
+        "crates/app/src/commands/guide.rs",
         &["guide show", "guide list", "guide check"],
     ),
     (
-        "ferrule/src/commands/install.rs",
+        "crates/app/src/commands/install.rs",
         &["setup install", "setup check"],
     ),
     (
-        "ferrule/src/commands/issue.rs",
+        "crates/app/src/commands/issue.rs",
         &[
             "issue body",
             "issue milestones",
@@ -179,7 +179,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/pr/feedback.rs",
+        "crates/app/src/commands/pr/feedback.rs",
         &[
             "pr feedback fetch",
             "pr feedback reply",
@@ -187,11 +187,11 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/pr/mod.rs",
+        "crates/app/src/commands/pr/mod.rs",
         &["pr view", "pr open", "pr push", "pr publish", "ci failed"],
     ),
     (
-        "ferrule/src/commands/run/mod.rs",
+        "crates/app/src/commands/run/mod.rs",
         &[
             "run abandon",
             "run cleanup",
@@ -211,15 +211,15 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/run/finish.rs",
+        "crates/app/src/commands/run/finish.rs",
         &["run abandon", "run cleanup", "run export", "run metrics"],
     ),
     (
-        "ferrule/src/commands/run/inspect.rs",
+        "crates/app/src/commands/run/inspect.rs",
         &["run status", "run diff", "run log", "run plan-diff"],
     ),
     (
-        "ferrule/src/commands/run/start.rs",
+        "crates/app/src/commands/run/start.rs",
         &[
             "run init",
             "run live-check",
@@ -231,7 +231,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/stage.rs",
+        "crates/app/src/commands/stage.rs",
         &[
             "stage commit",
             "stage red",
@@ -243,7 +243,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/hook/mod.rs",
+        "crates/app/src/commands/hook/mod.rs",
         &[
             "hook shell",
             "hook reviewer",
@@ -252,90 +252,90 @@ const SOURCES: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "ferrule/src/commands/prompt.rs",
+        "crates/app/src/commands/prompt.rs",
         &["prompt render", "prompt lines", "prompt show"],
     ),
     (
-        "ferrule/src/commands/spec.rs",
+        "crates/app/src/commands/spec.rs",
         &["spec collisions", "spec next", "spec refs", "spec related"],
     ),
-    ("ferrule/src/commands/uninstall.rs", &["setup uninstall"]),
+    ("crates/app/src/commands/uninstall.rs", &["setup uninstall"]),
 ];
 
 /// Tokens that are not CLI output: a file, or `file:token`, and why.
 const IGNORED: &[(&str, &str)] = &[
     (
-        "ferrule-core/src/run/abandon.rs:remotes=",
+        "crates/core/src/run/abandon.rs:remotes=",
         "a git log argument, not a status line",
     ),
     (
-        "ferrule-core/src/run/abandon.rs:untracked-files=normal",
+        "crates/core/src/run/abandon.rs:untracked-files=normal",
         "a git status argument, not a status line",
     ),
     (
-        "ferrule-core/src/issue/changelog.rs",
+        "crates/core/src/issue/changelog.rs",
         "a hidden marker inside milestone text, not a status line",
     ),
     (
-        "ferrule-core/src/card/board.rs:gauntlet=pass",
+        "crates/core/src/card/board.rs:gauntlet=pass",
         "matched in the card log, not printed",
     ),
     (
-        "ferrule-core/src/pr/feedback.rs",
+        "crates/core/src/pr/feedback.rs",
         "gh api arguments and GraphQL variables",
     ),
     (
-        "ferrule-core/src/project.rs",
+        "crates/core/src/project.rs",
         "an argument to git, `--path-format=absolute`",
     ),
     (
-        "ferrule-core/src/prompt/render.rs:gauntlet=pass",
+        "crates/core/src/prompt/render.rs:gauntlet=pass",
         "matched in the card log, not printed",
     ),
     (
-        "ferrule-core/src/prompt/render.rs:replan=pre-authorized",
+        "crates/core/src/prompt/render.rs:replan=pre-authorized",
         "matched in the card log, not printed",
     ),
     (
-        "ferrule-core/src/remote/mod.rs",
+        "crates/core/src/remote/mod.rs",
         "host failures; each command reaching a host documents reason=host and its kin",
     ),
     (
-        "ferrule-core/src/refusal.rs",
+        "crates/core/src/refusal.rs",
         "the refusal renderer's own format; each verb documents its refusals",
     ),
     (
-        "ferrule/src/cli.rs",
+        "crates/app/src/cli.rs",
         "the root help's own description of status lines and refusals",
     ),
     (
-        "ferrule-core/src/remote/bitbucket.rs",
+        "crates/core/src/remote/bitbucket.rs",
         "query strings of the code host's API calls",
     ),
     (
-        "ferrule-core/src/remote/github.rs",
+        "crates/core/src/remote/github.rs",
         "gh api arguments and GraphQL variables",
     ),
     (
-        "ferrule-core/src/remote/jira.rs",
+        "crates/core/src/remote/jira.rs",
         "query strings of the issue tracker's API calls",
     ),
     (
-        "ferrule-core/src/run/archive.rs:kind=",
+        "crates/core/src/run/archive.rs:kind=",
         "matched in the card log (`stop kind=`), not printed",
     ),
     (
-        "ferrule-core/src/run/gauntlet.rs:path-format=absolute",
+        "crates/core/src/run/gauntlet.rs:path-format=absolute",
         "an argument to git",
     ),
     (
-        "ferrule-core/src/run/next.rs:gate=gate4",
+        "crates/core/src/run/next.rs:gate=gate4",
         "matched in the card log, not printed",
     ),
 ];
 
 fn workspace() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn is_key(c: char) -> bool {
@@ -509,8 +509,8 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn all_sources() -> Vec<String> {
     let root = workspace().canonicalize().expect("workspace");
     let mut paths = Vec::new();
-    rust_files(&root.join("ferrule/src"), &mut paths);
-    rust_files(&root.join("ferrule-core/src"), &mut paths);
+    rust_files(&root.join("crates/app/src"), &mut paths);
+    rust_files(&root.join("crates/core/src"), &mut paths);
     let mut files: Vec<String> = paths
         .iter()
         .map(|p| p.strip_prefix(&root).unwrap().display().to_string())
@@ -638,7 +638,7 @@ fn it_help_hook_checker_states_guard() {
 /// with the commands whose help documents them.
 const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
     (
-        "ferrule-core/src/body.rs",
+        "crates/core/src/body.rs",
         &[
             "board move",
             "gate approve",
@@ -648,13 +648,13 @@ const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
             "stage replan",
         ],
     ),
-    ("ferrule-core/src/card/vocab.rs", &["board move"]),
+    ("crates/core/src/card/vocab.rs", &["board move"]),
     (
-        "ferrule-core/src/install/mod.rs",
+        "crates/core/src/install/mod.rs",
         &["hook shell", "hook reviewer", "hook checker"],
     ),
     (
-        "ferrule-core/src/install/version.rs",
+        "crates/core/src/install/version.rs",
         &[
             "hook shell",
             "hook reviewer",
@@ -662,11 +662,11 @@ const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
             "setup install",
         ],
     ),
-    ("ferrule-core/src/pr/publish/mod.rs", &["gate approve"]),
-    ("ferrule-core/src/pr/publish/post.rs", &["gate approve"]),
-    ("ferrule-core/src/run/gauntlet.rs", &["pr push"]),
+    ("crates/core/src/pr/publish/mod.rs", &["gate approve"]),
+    ("crates/core/src/pr/publish/post.rs", &["gate approve"]),
+    ("crates/core/src/run/gauntlet.rs", &["pr push"]),
     (
-        "ferrule-core/src/remote/mod.rs",
+        "crates/core/src/remote/mod.rs",
         &[
             "ci failed",
             "ci wait",

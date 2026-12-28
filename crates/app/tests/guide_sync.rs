@@ -69,7 +69,7 @@ fn command_paths(help: &mut Help, path: &[&str], out: &mut Vec<Vec<String>>) {
 }
 
 fn core() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../ferrule-core")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../core")
 }
 
 fn markdown(dir: &Path, out: &mut Vec<(String, String)>) {
@@ -529,7 +529,7 @@ fn it_skills_cite_no_agents_guide() {
 #[test]
 fn it_readme_cites_no_agents_guide() {
     let readme =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md")).unwrap();
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md")).unwrap();
     assert!(!cites_agent_guide(&readme));
     assert!(readme.contains("| Stage | Title"));
 }
