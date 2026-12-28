@@ -10,6 +10,8 @@ description: Once per repository after `ferrule setup install` — read the code
 
 `ferrule setup install` wrote only workflow rules (`docs/specs/README.md` holds the ID and numbering rules). Everything about this project is yours to draft and the user's to approve — one file at a time, each shown before it is written.
 
+The documents you draft are text for people: `## Text for people` below binds them.
+
 1. **Read the codebase** — build files, entry points, module layout, existing docs and tests. Never more than the structure needs.
 2. **`PRD.md`** — what the product does, for whom, its capabilities as a list. Ask what the code cannot tell.
 3. **`ARCHITECTURE.md`** — packages or modules, their responsibilities, the data flow, the concurrency model if any.
@@ -19,3 +21,21 @@ description: Once per repository after `ferrule setup install` — read the code
 7. **`AGENTS.md`** — the project's rules outside the ferrule block: build, test, conventions, where to look for what.
 
 Commit with `ferrule stage commit --no-run -m <msg>` on a branch, push with `ferrule pr push --no-run`, and tell the user the branch to open the PR from.
+
+## Text for people
+
+Binds every text a person reads: README and other docs, `docs/specs/`, issue, PR, comments and replies, epic text, summaries, verdicts, questions, help and error texts. Agent-only files (`plan.md`, card lines, status lines) are exempt. A shape or separator a template fixes stays as given; these rules bind the words you fill in.
+
+- **Reader first:** the reader has not seen the run. Start with what they need: what it is, or what changes for them. Explain or avoid a term they cannot know.
+- **Sentences:** one statement each, active voice, subject and verb, at most about 20 words. Never join statements with `;` or a dash aside: write two sentences or a list. No nested parentheses.
+- **Form follows content:**
+  - list: 3 or more parallel items, conditions or facts, one idea per item, at most 2 sentences each
+  - numbered list: steps in order
+  - table: items compared on the same fields, a cell holds a phrase or two short sentences, details go below the table
+  - paragraph: one connected thought, at most 4 sentences
+  - code block: commands, config, output
+- **Sections:** short noun headings, one topic per section, most used first, at most 3 heading levels. A list or table longer than a screen is split by topic.
+- **Compact:** no filler, buzzwords, history, praise or repetition. State a fact once and link to it. Cut words, never facts.
+- **Consistent:** one term per thing, the same form for the same kind of item, the terms and style the document already has.
+
+Reread the text as its reader before you hand it over: split what needs a second reading, cut what tells them nothing.
