@@ -33,6 +33,8 @@ pub enum PushRefused {
     },
     /// A rebase is in progress in the worktree.
     Rebasing,
+    /// The run's worktree is not on the run's branch: that branch.
+    OffBranch(String),
     /// A push-level step did not pass: its outcome.
     Gauntlet(Outcome),
     /// `git push` failed.
@@ -67,6 +69,9 @@ impl PushRefused {
             PushRefused::Rebasing => Refusal::new("push", "rebasing").hint(
                 "a rebase is in progress in the worktree: resolve and GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>; or git rebase --abort",
             ),
+            PushRefused::OffBranch(b) => Refusal::new("push", "off-branch")
+                .field("want", b)
+                .hint(format!("check out {b} in the run's worktree, then push again")),
             PushRefused::Dirty => Refusal::new("push", "dirty")
                 .hint("commit the changes through `ferrule stage commit`, then push again"),
             PushRefused::Gauntlet(outcome) => match outcome {
@@ -228,6 +233,9 @@ impl Run<'_> {
         let wt = self.run.read(|r| r.worktree())?;
         if git::rebase_in_progress(&wt) {
             return Ok(Err(PushRefused::Rebasing));
+        }
+        if wt.is_dir() && git::branch(&wt).as_deref() != Some(branch.as_str()) {
+            return Ok(Err(PushRefused::OffBranch(branch)));
         }
         if gauntlet::dirty(&wt) {
             return Ok(Err(PushRefused::Dirty));

@@ -7501,3 +7501,54 @@ fn it_approve_keeps_the_approval_when_a_check_file_stays() {
     assert!(!file.exists());
     assert!(!p.run_dir().join("check-comprehension.md").exists());
 }
+
+/// The `pushed=` lines on the run's cards.
+fn pushed_lines(p: &Project) -> usize {
+    ["demo", "demo.s0", "demo.s1"]
+        .iter()
+        .map(|c| p.ok(&["board", "show", c]).matches("pushed=").count())
+        .sum()
+}
+
+const OFF_BRANCH: &str = "push=refused reason=off-branch want=feat/demo hint=check out feat/demo in \
+     the run's worktree, then push again\nexit=1";
+
+/// GW-R-164 — the head is the stage's verified commit, but the branch holds
+/// a newer one.
+#[test]
+fn it_push_refuses_a_detached_worktree() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    std::fs::write(p.worktree().join("src/more.rs"), "more\n").unwrap();
+    git(&p.worktree(), &["add", "."]);
+    git(&p.worktree(), &["commit", "-qm", "more"]);
+    git(&p.worktree(), &["checkout", "-q", "--detach", "HEAD~1"]);
+    let origin = p.origin_head("feat/demo");
+    let pushed = pushed_lines(&p);
+    assert!(pushed > 0);
+    assert_eq!(push_text(&p), OFF_BRANCH);
+    assert_eq!(p.origin_head("feat/demo"), origin);
+    assert_eq!(pushed_lines(&p), pushed);
+}
+
+/// GW-R-164 — the refusal comes before the one for a dirty worktree.
+#[test]
+fn it_push_refuses_another_branch() {
+    let (p, _) = pushed_run();
+    git(&p.worktree(), &["checkout", "-q", "-b", "other"]);
+    std::fs::write(p.worktree().join("loose.txt"), "loose\n").unwrap();
+    let origin = p.origin_head("feat/demo");
+    let pushed = pushed_lines(&p);
+    assert_eq!(push_text(&p), OFF_BRANCH);
+    assert_eq!(p.origin_head("feat/demo"), origin);
+    assert_eq!(pushed_lines(&p), pushed);
+}
+
+/// A worktree that is gone has no branch to compare.
+#[test]
+fn it_push_without_a_worktree_says_dirty() {
+    let (p, _) = pushed_run();
+    std::fs::remove_dir_all(p.worktree()).unwrap();
+    let got = push_text(&p);
+    assert!(got.starts_with("push=refused reason=dirty hint="), "{got}");
+}

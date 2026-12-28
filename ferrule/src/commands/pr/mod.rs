@@ -178,6 +178,9 @@ Refusals (stdout, exit 1):
       never forces.
   push=refused reason=rebasing hint=a rebase is in progress in the worktree: resolve and GIT_EDITOR=true git rebase --continue, then ferrule run rebase <slug>; or git rebase --abort
       A rebase is in progress in the run's worktree.
+  push=refused reason=off-branch want=<branch> hint=check out <branch> in the run's worktree, then push again
+      The run's worktree has no branch or another branch checked out.
+      Nothing is pushed or logged. Fix: check out the run's branch.
   push=refused reason=dirty hint=commit the changes through `ferrule stage commit`, then push again
       The worktree holds changes beyond HEAD (modified or untracked
       files). Fix: commit them through `ferrule stage commit`, push again.
