@@ -14,13 +14,17 @@ impl Run<'_> {
     /// The PR, the thread count, the stages moved and, when any moved, the
     /// PR body's sync.
     pub fn route_feedback(&mut self) -> Result<(u64, usize, Vec<u32>, Option<Sync>), Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
-        let pr = self.pr_number()?.ok_or(Error::NoPr)?;
+        let pr = self.run.read(|r| r.pr())?.ok_or(Error::NoPr)?;
         let fetched = self.hosts.code.threads(&ItemRef::Number(pr))?;
-        let file = self.layout.run(self.slug).path(Artifact::PrFeedback);
-        let mut text = fetched.file(self.now);
+        let file = self
+            .run
+            .layout
+            .run(self.run.slug)
+            .path(Artifact::PrFeedback);
+        let mut text = fetched.file(self.run.now);
         if let Ok(old) = std::fs::read_to_string(&file) {
             text = crate::pr::feedback::carry_over(&old, &text);
         }
@@ -29,7 +33,7 @@ impl Run<'_> {
         if count == 0 {
             return Ok((pr, 0, Vec::new(), None));
         }
-        let stages = self.db.read(|r| r.stages(self.slug))?;
+        let stages = self.run.read(|r| r.stages())?;
         let mut owners: Vec<u32> = Vec::new();
         for t in &fetched.threads {
             let path = t.path.rsplit_once(':').map_or(t.path.as_str(), |(p, _)| p);
@@ -47,12 +51,12 @@ impl Run<'_> {
         owners.sort_unstable();
         // The stages back to inprogress and the count in one transaction,
         // the count last: a refused move logs nothing and moves nothing.
-        self.db.write(|w| {
+        self.run.db.write(|w| {
             for n in &owners {
                 match w.move_card(
-                    &format!("{}.s{n}", self.slug),
+                    &format!("{}.s{n}", self.run.slug),
                     board::State::InProgress,
-                    self.now,
+                    self.run.now,
                     &|_, _| false,
                 ) {
                     Ok(()) => {}
@@ -68,7 +72,7 @@ impl Run<'_> {
                     },
                 }
             }
-            w.record(self.slug, &Entry::Feedback { count }, self.now)?;
+            w.record(self.run.slug, &Entry::Feedback { count }, self.run.now)?;
             Ok(())
         })?;
         let sync = if owners.is_empty() {

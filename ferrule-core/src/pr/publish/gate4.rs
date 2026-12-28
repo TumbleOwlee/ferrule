@@ -67,13 +67,13 @@ impl Run<'_> {
         &mut self,
         keep: Option<&[u32]>,
     ) -> Result<Result<(u64, Vec<ItemRef>), PublishRefused>, Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
-        if self.field("gate4")?.is_none() {
+        if self.run.read(|r| r.text("gate4"))?.is_none() {
             return Ok(Err(PublishRefused::Gate4));
         }
-        let pr = match self.pr_number()? {
+        let pr = match self.run.read(|r| r.pr())? {
             Some(n) => n,
             None => self.open_pr()?.0,
         };
@@ -82,7 +82,7 @@ impl Run<'_> {
         if threads > 0 {
             return Ok(Err(PublishRefused::Threads(threads)));
         }
-        let wt = self.worktree()?;
+        let wt = self.run.read(|r| r.worktree())?;
         let main = self.config.main_branch.clone();
         let fetched = git::ok(&wt, &["fetch", "-q", "origin", &main]);
         let hits = match spec::collisions(&wt, &format!("origin/{main}")) {
@@ -92,10 +92,15 @@ impl Run<'_> {
         if !hits.is_empty() {
             return Ok(Err(PublishRefused::Collide(hits)));
         }
-        let rendered = match self
-            .db
-            .read(|r| body::pr(r, self.layout, self.slug, Form::Full, &main))
-        {
+        let rendered = match self.run.read(|r| {
+            body::pr(
+                r.reader(),
+                self.run.layout,
+                self.run.slug,
+                Form::Full,
+                &main,
+            )
+        }) {
             Ok(r) => r,
             Err(body::Error::StageRef(t)) => return Ok(Err(PublishRefused::StageRef(t))),
             Err(e) => return Err(e.into()),
@@ -113,11 +118,11 @@ impl Run<'_> {
             self.hosts.code.ready(&pr_ref)?;
         }
         if !logged {
-            self.log(&Entry::Pr(PrState::Ready))?;
+            self.run.log(&Entry::Pr(PrState::Ready))?;
         }
         let mut filed = Vec::new();
         let mut new = false;
-        for (k, _) in self.layout.run(self.slug).follow_ups() {
+        for (k, _) in self.run.layout.run(self.run.slug).follow_ups() {
             if keep.is_some_and(|keep| !keep.contains(&k)) {
                 continue;
             }
@@ -128,7 +133,7 @@ impl Run<'_> {
             filed.push(n);
         }
         if new {
-            self.log(&Entry::FollowUps(filed.clone()))?;
+            self.run.log(&Entry::FollowUps(filed.clone()))?;
         }
         Ok(Ok((pr, filed)))
     }
@@ -136,12 +141,12 @@ impl Run<'_> {
     /// Waits for the PR's checks and what they came to; their output is
     /// written to the run's ci.log.
     pub fn wait_ci(&self) -> Result<remote::Checks, Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
-        let pr = self.pr_number()?.ok_or(Error::NoPr)?;
+        let pr = self.run.read(|r| r.pr())?.ok_or(Error::NoPr)?;
         let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
-        let path = self.layout.run(self.slug).path(Artifact::CiLog);
+        let path = self.run.layout.run(self.run.slug).path(Artifact::CiLog);
         std::fs::write(&path, &checks.raw).map_err(|source| Error::File { path, source })?;
         Ok(checks)
     }

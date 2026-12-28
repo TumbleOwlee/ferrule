@@ -790,14 +790,7 @@ fn approve_gate2(
     let branch = recorded
         .or_else(|| gate2.branch.clone())
         .unwrap_or_else(|| format!("feat/{slug}"));
-    let mut run = publish::Run {
-        db,
-        layout,
-        config,
-        slug,
-        now,
-        hosts,
-    };
+    let mut run = publish::Run::new(db, layout, config, slug, now, hosts);
     out.issue = Some(run.file_run(reuse)?.0);
     let wt = db.read(|r| r.run(layout, slug).worktree())?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)

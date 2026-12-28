@@ -26,11 +26,13 @@ impl Run<'_> {
     /// # Errors
     /// No card for the run, a missing artifact or a host failure.
     pub fn post(&mut self, target: Target, reuse: Option<ItemRef>) -> Result<Filed, Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
         let (n, action) = match target {
-            Target::Run if self.kind()? == RunKind::Epic => return self.file_epic(reuse.as_ref()),
+            Target::Run if self.run.read(|r| r.kind())? == RunKind::Epic => {
+                return self.file_epic(reuse.as_ref());
+            }
             Target::Run => self.file_run(reuse)?,
             Target::Slice(n) => self.file_slice(n)?,
             Target::Split => self.file_split()?,
@@ -49,8 +51,8 @@ impl Run<'_> {
         let hosts = self.hosts;
         let filing = hosts.tracker.filing();
         let text = self.body(None, &*filing)?;
-        let current = self.linked_issue()?;
-        let is_epic = self.kind()? == RunKind::Epic;
+        let current = self.run.read(|r| r.issue())?;
+        let is_epic = self.run.read(|r| r.kind())? == RunKind::Epic;
         let rewrite = reuse.or_else(|| current.clone().filter(|_| is_epic));
         let (n, action) = match current {
             Some(n) if rewrite.is_none() => (n, Action::Recorded),
@@ -62,7 +64,7 @@ impl Run<'_> {
                 },
             })?,
         };
-        self.set("issue", &n.to_string())?;
+        self.run.set("issue", &n.to_string())?;
         Ok((n, action))
     }
 
@@ -72,8 +74,8 @@ impl Run<'_> {
         let filing = hosts.tracker.filing();
         let text = self.body(None, &*filing)?;
         let epic = self.epic()?;
-        let issue = self.linked_issue()?;
-        let named = remote::refs(self.field("named-issue")?.as_deref())
+        let issue = self.run.read(|r| r.issue())?;
+        let named = remote::refs(self.run.read(|r| r.text("named-issue"))?.as_deref())
             .into_iter()
             .next();
         let draft = EpicDraft {
@@ -84,9 +86,9 @@ impl Run<'_> {
             named: named.as_ref(),
         };
         let (id, action) = filing.file_epic(&draft)?;
-        self.set(id.key, &id.id.to_string())?;
+        self.run.set(id.key, &id.id.to_string())?;
         if let Some(i) = filing.retire(&draft, &id)? {
-            self.set("issue", &i.to_string())?;
+            self.run.set("issue", &i.to_string())?;
         }
         Ok(Filed::Epic(id, action))
     }
@@ -96,18 +98,18 @@ impl Run<'_> {
     fn body(&self, slice: Option<u32>, filing: &dyn IssueFiling) -> Result<String, Error> {
         let metadata = filing.metadata();
         Ok(self
-            .db
-            .read(|r| body::issue(r, self.layout, self.slug, slice, metadata))?)
+            .run
+            .read(|r| body::issue(r.reader(), self.run.layout, self.run.slug, slice, metadata))?)
     }
 
     /// The epic the card records.
     fn epic(&self) -> rusqlite::Result<Option<EpicId>> {
-        self.db.read(|r| r.run(self.layout, self.slug).epic())
+        self.run.read(|r| r.epic())
     }
 
     /// The epic of a slice run.
     fn slice_run_epic(&self) -> rusqlite::Result<Option<EpicId>> {
-        if self.kind()? != RunKind::Slice {
+        if self.run.read(|r| r.kind())? != RunKind::Slice {
             return Ok(None);
         }
         self.epic()
@@ -132,7 +134,7 @@ impl Run<'_> {
                     slice_run: false,
                 },
             };
-            filing.link(&draft, &n, self.now)?;
+            filing.link(&draft, &n, self.run.now)?;
             return Ok((n, Action::Recorded));
         }
         let text = self.artifact(Artifact::FollowUp(k))?;
@@ -142,12 +144,12 @@ impl Run<'_> {
             labels: &labels,
             purpose: Purpose::FollowUp {
                 of: &issue,
-                slice_run: self.kind()? == RunKind::Slice,
+                slice_run: self.run.read(|r| r.kind())? == RunKind::Slice,
             },
         };
         let (n, action) = filing.file(&draft)?;
-        self.log(&filed_follow_up(&n, k))?;
-        filing.link(&draft, &n, self.now)?;
+        self.run.log(&filed_follow_up(&n, k))?;
+        filing.link(&draft, &n, self.run.now)?;
         Ok((n, action))
     }
 
@@ -173,13 +175,16 @@ impl Run<'_> {
         let mut amended = None;
         if let Some(epic) = self.slice_run_epic()? {
             let change = self.artifact(Artifact::MilestoneChange).ok();
-            match filing.amend_epic(&epic, change.as_deref(), self.now) {
+            match filing.amend_epic(&epic, change.as_deref(), self.run.now) {
                 Ok(Some(done)) => amended = Some(done),
                 Ok(None) => targets.push(epic.id),
                 Err(filing::Error::NoEpic) => {}
                 Err(filing::Error::NoChange) => {
                     return Err(Error::Missing(
-                        self.layout.run(self.slug).path(Artifact::MilestoneChange),
+                        self.run
+                            .layout
+                            .run(self.run.slug)
+                            .path(Artifact::MilestoneChange),
                     ));
                 }
                 Err(e) => return Err(e.into()),
@@ -207,7 +212,7 @@ impl Run<'_> {
             if !on_issue {
                 hosts.tracker.comment(&t, &body)?;
             }
-            self.log(&Entry::Posted {
+            self.run.log(&Entry::Posted {
                 what: "comment",
                 issue: t.clone(),
                 sum: Some(sum.clone()),
@@ -227,7 +232,7 @@ impl Run<'_> {
     fn draft_labels(&self, areas: Option<&[String]>) -> Vec<String> {
         match areas {
             Some(a) if !a.is_empty() => {
-                artifacts::area_labels(&self.layout.root.join("docs").join("specs"), a)
+                artifacts::area_labels(&self.run.layout.root.join("docs").join("specs"), a)
             }
             _ => self.run_labels(),
         }
@@ -236,14 +241,14 @@ impl Run<'_> {
     /// The labels of the specs areas the brief names.
     fn run_labels(&self) -> Vec<String> {
         artifacts::area_labels(
-            &self.layout.root.join("docs").join("specs"),
-            &self.layout.run(self.slug).brief_areas(),
+            &self.run.layout.root.join("docs").join("specs"),
+            &self.run.layout.run(self.run.slug).brief_areas(),
         )
     }
 
     /// Slice `n` of slices.md; one it no longer holds depends on nothing.
     fn slice(&self, n: u32) -> Result<Slice, std::path::PathBuf> {
-        let all = self.layout.run(self.slug).slices()?;
+        let all = self.run.layout.run(self.run.slug).slices()?;
         Ok(all.into_iter().find(|s| s.n == n).unwrap_or_else(|| Slice {
             n,
             title: String::new(),
@@ -257,7 +262,7 @@ impl Run<'_> {
         };
         let hosts = self.hosts;
         let filing = hosts.tracker.filing();
-        let mut slots = remote::slots(self.field("slices")?.as_deref());
+        let mut slots = remote::slots(self.run.read(|r| r.text("slices"))?.as_deref());
         let epic = self.epic()?;
         if let Some(Some(n)) = slots.get(at) {
             let this = self.slice(slice).ok();
@@ -270,9 +275,9 @@ impl Run<'_> {
                     epic: epic.as_ref(),
                 },
             };
-            filing.link(&draft, n, self.now).map_err(|e| match e {
+            filing.link(&draft, n, self.run.now).map_err(|e| match e {
                 filing::Error::NoSlices => {
-                    Error::Missing(self.layout.run(self.slug).path(Artifact::Slices))
+                    Error::Missing(self.run.layout.run(self.run.slug).path(Artifact::Slices))
                 }
                 other => other.into(),
             })?;
@@ -301,7 +306,7 @@ impl Run<'_> {
             slots.resize(at + 1, None);
         }
         slots[at] = Some(n.clone());
-        self.set("slices", &remote::slot_list(&slots))?;
+        self.run.set("slices", &remote::slot_list(&slots))?;
         let draft = Draft {
             text: &text,
             labels: &labels,
@@ -311,7 +316,7 @@ impl Run<'_> {
                 epic: epic.as_ref(),
             },
         };
-        filing.link(&draft, &n, self.now)?;
+        filing.link(&draft, &n, self.run.now)?;
         Ok((n, action))
     }
 
@@ -341,22 +346,22 @@ impl Run<'_> {
             },
         };
         if let Some(n) = filed {
-            filing.link(&draft, &n, self.now)?;
+            filing.link(&draft, &n, self.run.now)?;
             return Ok((n, Action::Recorded));
         }
         let (n, action) = filing.file(&draft)?;
-        let mut split = remote::refs(self.field("split")?.as_deref());
+        let mut split = remote::refs(self.run.read(|r| r.text("split"))?.as_deref());
         if !split.contains(&n) {
             split.push(n.clone());
-            self.set("split", &remote::ref_list(&split))?;
+            self.run.set("split", &remote::ref_list(&split))?;
         }
-        self.log(&Entry::Posted {
+        self.run.log(&Entry::Posted {
             what: "split",
             issue: n.clone(),
             sum: Some(sum),
             k: None,
         })?;
-        filing.link(&draft, &n, self.now)?;
+        filing.link(&draft, &n, self.run.now)?;
         Ok((n, action))
     }
 }

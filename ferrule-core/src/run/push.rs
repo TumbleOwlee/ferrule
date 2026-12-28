@@ -157,8 +157,8 @@ impl Run<'_> {
             return Ok(Ok(None));
         }
         let pushed = self
-            .db
-            .read(|r| r.last_pushed(self.slug))?
+            .run
+            .read(|r| r.reader().last_pushed(self.run.slug))?
             .and_then(|s| git::commit(wt, &s));
         let short = |sha: &str| git::short(wt, sha).unwrap_or_default();
         let moved = match remote {
@@ -178,22 +178,23 @@ impl Run<'_> {
     /// `head` is a stage's last verified commit or the run's recorded merge
     /// head.
     fn verified(&self, head: &str) -> Result<Result<(), PushRefused>, Error> {
-        self.db.read(|r| {
+        self.run.read(|run| {
+            let r = run.reader();
             let mut stage = None;
-            for card in r.stages(self.slug)? {
+            for card in run.stages()? {
                 if card.commit.is_some_and(|c| board::same_commit(head, &c)) {
                     stage = Some(card.n);
                 }
             }
             let merged = r
-                .last_value(self.slug, Name::Merge)?
+                .last_value(self.run.slug, Name::Merge)?
                 .is_some_and(|m| board::same_commit(head, &m));
             match stage {
                 Some(stage) => {
                     if let Err(m) = crate::run::sha_check(
                         r,
-                        self.layout,
-                        self.slug,
+                        self.run.layout,
+                        self.run.slug,
                         &format!("s{stage}"),
                         head,
                     )? {
@@ -210,17 +211,21 @@ impl Run<'_> {
     /// Pushes the worktree's head once it is a stage's verified commit or the
     /// run's recorded merge head and the push-level steps pass on it, logs the
     /// push, and updates the draft PR (the first push opens it).
+    #[allow(
+        clippy::redundant_closure_for_method_calls,
+        reason = "a `RunRecord` method path does not compile as a read closure"
+    )]
     pub fn push(&mut self) -> Result<Result<Pushed, PushRefused>, Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
-        let Some(branch) = self.branch()? else {
+        let Some(branch) = self.run.read(|r| r.branch())? else {
             return Ok(Err(PushRefused::NoBranch));
         };
         if branch == self.config.main_branch {
             return Ok(Err(PushRefused::Main));
         }
-        let wt = self.worktree()?;
+        let wt = self.run.read(|r| r.worktree())?;
         if git::rebase_in_progress(&wt) {
             return Ok(Err(PushRefused::Rebasing));
         }
@@ -233,7 +238,10 @@ impl Run<'_> {
         if let Err(refused) = self.verified(&head)? {
             return Ok(Err(refused));
         }
-        let lease = if self.db.read(|r| r.rebased_since_push(self.slug))? {
+        let lease = if self
+            .run
+            .read(|r| r.reader().rebased_since_push(self.run.slug))?
+        {
             match self.lease(&wt, &branch)? {
                 Ok(lease) => lease,
                 Err(refused) => return Ok(Err(refused)),
@@ -245,13 +253,13 @@ impl Run<'_> {
         };
         let forced = lease.is_some();
         let outcome = gauntlet::run(
-            self.db,
-            self.layout,
+            self.run.db,
+            self.run.layout,
             self.config,
-            self.slug,
+            self.run.slug,
             Scope::Push { stage: None },
             false,
-            self.now,
+            self.run.now,
         )
         .map_err(Error::Checks)?;
         let Outcome::Pass {
@@ -272,7 +280,7 @@ impl Run<'_> {
         if let Err(e) = pushed {
             return Ok(Err(PushRefused::Push(e)));
         }
-        self.log(&Entry::Pushed { sha: sha.clone() })?;
+        self.run.log(&Entry::Pushed { sha: sha.clone() })?;
         let body = match self.sync_body()? {
             Some(sync) => Body::Synced(sync),
             None => Body::Opened(self.open_pr()?.0),

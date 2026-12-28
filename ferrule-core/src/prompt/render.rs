@@ -3,15 +3,19 @@
 //! orchestrator relays it verbatim and composes nothing itself. Approval
 //! and question stops are logged on the parent card.
 
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "a `RunRecord` method path does not compile as a read closure"
+)]
+
 use crate::artifacts::{Artifact, RunDir};
-use crate::card::board::{Cause, Event, WriteError};
+use crate::card::board::{Cause, WriteError};
 use crate::card::entry::{Entry, StopKind};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::artifacts;
 use crate::body::Metadata;
-use crate::card::stage::StageCard;
 use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
@@ -19,6 +23,7 @@ use crate::prompt::{approval, lines};
 use crate::remote::cite_text;
 use crate::run::check::{self, Check};
 use crate::run::gate::Gate;
+use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
 use crate::store::{Board, Reader};
@@ -262,46 +267,24 @@ fn confirm_only(lines: &[String]) -> Vec<String> {
 }
 
 struct Run<'a> {
-    db: &'a mut Board,
-    layout: &'a Layout,
-    slug: &'a str,
-    now: &'a str,
+    run: RunHandle<'a>,
     /// Who holds an epic and its links.
     metadata: Metadata,
 }
 
 impl Run<'_> {
     fn run_files(&self) -> RunDir {
-        self.layout.run(self.slug)
+        self.run.layout.run(self.run.slug)
     }
 
     fn art(&self, a: Artifact) -> PathBuf {
         self.run_files().path(a)
     }
 
-    /// One read of the board.
-    fn read<T>(&self, f: impl FnOnce(&Reader<'_>) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
-        self.db.read(f)
-    }
-
-    /// The stored field, an empty value included.
-    fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        self.read(|r| r.run(self.layout, self.slug).field(key))
-    }
-
     /// The value of the parent's newest `name` line.
     fn value(&self, name: Name) -> rusqlite::Result<Option<String>> {
-        self.read(|r| r.last_value(self.slug, name))
-    }
-
-    /// The run card's lines that are one of `names`, oldest first.
-    fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
-        self.read(|r| r.events(self.slug, names))
-    }
-
-    fn log(&mut self, entry: &Entry) -> Result<(), Error> {
-        self.db.write(|w| w.record(self.slug, entry, self.now))?;
-        Ok(())
+        self.run
+            .read(|r| r.reader().last_value(self.run.slug, name))
     }
 
     fn needs_user(&self) -> bool {
@@ -310,7 +293,9 @@ impl Run<'_> {
 
     /// A `replan=pre-authorized` line newer than the last gate 4 stop.
     fn replan_unseen(&self) -> rusqlite::Result<bool> {
-        let events = self.events(&[Name::ReplanApproved, Name::Stop])?;
+        let events = self
+            .run
+            .read(|r| r.events(&[Name::ReplanApproved, Name::Stop]))?;
         let replan = events
             .iter()
             .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::PreAuthorized));
@@ -331,7 +316,7 @@ impl Run<'_> {
     /// The minors the newest review of kind `review` left, when no stop was
     /// logged since.
     fn minors_fixed(&self, review: Name) -> rusqlite::Result<Option<u64>> {
-        let events = self.events(&[review, Name::Stop])?;
+        let events = self.run.read(|r| r.events(&[review, Name::Stop]))?;
         let Some(at) = events
             .iter()
             .rposition(|e| !matches!(e.typed(), Typed::Stop { .. }))
@@ -350,13 +335,9 @@ impl Run<'_> {
             .filter(|&n| n > 0))
     }
 
-    fn stages(&self) -> rusqlite::Result<Vec<StageCard>> {
-        self.read(|r| r.stages(self.slug))
-    }
-
     /// Whether a stage card of the run has no `commit=` logged yet.
     fn stage_left(&self) -> rusqlite::Result<bool> {
-        for card in self.stages()? {
+        for card in self.run.read(|r| r.stages())? {
             if card.commit.is_none() {
                 return Ok(true);
             }
@@ -401,10 +382,7 @@ fn issue_word(issue: Option<&str>) -> String {
 impl Run<'_> {
     fn facts(&self) -> rusqlite::Result<Facts> {
         let spec = self.art(Artifact::SpecDiff);
-        let brief_pending = self
-            .read(|r| r.run(self.layout, self.slug).gate(Gate::Gate1))?
-            .is_none()
-            && spec.is_file();
+        let brief_pending = self.run.read(|r| r.gate(Gate::Gate1))?.is_none() && spec.is_file();
         let since: u32 = if brief_pending {
             0
         } else {
@@ -416,7 +394,7 @@ impl Run<'_> {
             .unwrap_or_default();
         let rows = artifacts::rows(&summary);
         Ok(Facts {
-            stops: stops::early_stops(self.layout, self.slug),
+            stops: stops::early_stops(self.run.layout, self.run.slug),
             has_brief: spec.is_file(),
             brief_pending,
             want_spec: spec.is_file()
@@ -535,7 +513,7 @@ fn viewer_note(
     }
     let viewed = view(show);
     if viewed.is_some() {
-        approval::record(run.db, run.layout, show, run.now)?;
+        approval::record(run.run.db, run.run.layout, show, run.run.now)?;
     }
     match viewed {
         Some(Viewed::Opened) => Ok(None),
@@ -609,10 +587,7 @@ pub fn render(
         return Err(Error::Card);
     }
     let mut run = Run {
-        db,
-        layout,
-        slug,
-        now,
+        run: RunHandle::new(db, layout, slug, now),
         metadata,
     };
     match request {
@@ -678,9 +653,10 @@ pub fn render(
         _ => None,
     };
     if matches!(request, Request::Stage { .. }) {
-        run.log(&Entry::Stop(StopKind::Approval(Gate::Stage)))?;
+        run.run.log(&Entry::Stop(StopKind::Approval(Gate::Stage)))?;
     } else {
-        run.log(&Entry::Stop(StopKind::Approval(request.gate())))?;
+        run.run
+            .log(&Entry::Stop(StopKind::Approval(request.gate())))?;
     }
     let mut out = vec![header(&approval.title, slug, &show, request)];
     out.extend(note);
@@ -734,10 +710,10 @@ fn header(title: &str, slug: &str, show: &[PathBuf], request: &Request) -> Strin
 fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<String>, Error> {
     let q = run.run_files().text(Artifact::Question).unwrap_or_default();
     let n = artifacts::questions(&q);
-    run.log(&Entry::Stop(StopKind::Question))?;
+    run.run.log(&Entry::Stop(StopKind::Question))?;
     let mut out = vec![format!(
         "Question · {} · {} · {} · {n} decision{}",
-        run.slug,
+        run.run.slug,
         at.unwrap_or("-"),
         agent.unwrap_or("-"),
         plural(n)
@@ -752,14 +728,14 @@ fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<
 }
 
 fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
-    run.log(&Entry::Stop(StopKind::Blocked))?;
+    run.run.log(&Entry::Stop(StopKind::Blocked))?;
     let mut out = vec![
-        format!("Question · {} · 1 decision", run.slug),
+        format!("Question · {} · 1 decision", run.run.slug),
         format!("## 1. the push is refused: mismatch={mismatch}"),
         "The push stays refused until a stage commit lands on top of the current head.".to_owned(),
         format!(
             "A merge of the base made by hand is recorded with ferrule run merge {}; push again after it.",
-            run.slug
+            run.run.slug
         ),
         "Options:".to_owned(),
     ];
@@ -781,9 +757,9 @@ fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
 }
 
 fn diverged(run: &mut Run, local: &str, remote: &str) -> Result<Vec<String>, Error> {
-    run.log(&Entry::Stop(StopKind::Blocked))?;
+    run.run.log(&Entry::Stop(StopKind::Blocked))?;
     Ok(vec![
-        format!("Question · {} · 1 decision", run.slug),
+        format!("Question · {} · 1 decision", run.run.slug),
         format!("## 1. the branch has diverged: local={local} remote={remote}"),
         "Rebase or merge it through ferrule, or resolve it outside ferrule and record it with the rebase or merge command; never force-push by hand."
             .to_owned(),
@@ -799,11 +775,11 @@ fn diverged(run: &mut Run, local: &str, remote: &str) -> Result<Vec<String>, Err
 fn blocked(run: &mut Run, stage: Option<u32>, reason: Option<&str>) -> Result<Vec<String>, Error> {
     let sid = sid(stage);
     let reason = reason.unwrap_or("");
-    run.log(&Entry::Stop(StopKind::Blocked))?;
+    run.run.log(&Entry::Stop(StopKind::Blocked))?;
     Ok(vec![
         format!(
             "Question · {} · {sid} · fe-implementer · 1 decision",
-            run.slug
+            run.run.slug
         ),
         format!("## 1. {sid} is blocked: {reason}"),
         "Options:".to_owned(),
@@ -890,11 +866,11 @@ fn stage(run: &Run, me: Option<u32>) -> Result<Approval, Error> {
     };
     let batch = match me {
         Some(me) => {
-            let main = Config::load(&run.layout.root)
+            let main = Config::load(&run.run.layout.root)
                 .map_or_else(|_| "main".to_owned(), |c| c.main_branch);
-            let point = run.read(|r| {
-                let wt = r.run(run.layout, run.slug).worktree()?;
-                crate::run::tier::review_point(r, &wt, run.slug, me, &main)
+            let point = run.run.read(|r| {
+                let wt = r.worktree()?;
+                crate::run::tier::review_point(r.reader(), &wt, run.run.slug, me, &main)
             })?;
             match point {
                 crate::run::tier::ReviewPoint::Batch(v) => Some(v),
@@ -1006,9 +982,10 @@ fn gate2(run: &Run, issue: Option<&str>, facts: &Facts) -> Result<Approval, Erro
         None | Some("" | "new") => "file the issue".to_owned(),
         Some(i) => format!("rewrite issue {}", cite_text(i)),
     };
-    let slug = run.slug;
+    let slug = run.run.slug;
     let branch = run
-        .field("branch")?
+        .run
+        .read(|r| r.field("branch"))?
         .unwrap_or_else(|| format!("<type>/{slug}"));
     let mut w = brief(facts);
     w.push(format!("- {iw}"));
@@ -1041,7 +1018,7 @@ fn follow_up_line(k: u32, text: &str, slice_run: bool) -> String {
 fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
     let pr = match pr {
         Some(p) if !p.is_empty() => Some(p.to_owned()),
-        _ => run.field("pr")?,
+        _ => run.run.read(|r| r.field("pr"))?,
     };
     let k = run.run_files().follow_ups().len();
     let mut w = vec![format!(
@@ -1051,7 +1028,7 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
     if k > 0 {
         w.push(format!("- file the {k} follow-up issues"));
         if run.metadata == Metadata::Native {
-            let slice_run = run.read(|r| r.run(run.layout, run.slug).kind())? == RunKind::Slice;
+            let slice_run = run.run.read(|r| r.kind())? == RunKind::Slice;
             for (n, path) in run.run_files().follow_ups() {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
                 w.push(follow_up_line(n, &text, slice_run));
@@ -1080,8 +1057,11 @@ fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
 /// files in its approval marker, and decisions.md's line count.
 fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
     let mut out = String::from("approved");
-    for e in run.read(|r| seen(r, run.layout, run.slug))? {
-        run.log(&e)?;
+    for e in run
+        .run
+        .read(|r| seen(r.reader(), run.run.layout, run.run.slug))?
+    {
+        run.run.log(&e)?;
         let _ = write!(out, " {e}");
     }
     Ok(vec![out])
@@ -1109,7 +1089,8 @@ pub(crate) fn seen(r: &Reader<'_>, layout: &Layout, slug: &str) -> rusqlite::Res
 /// The stage after `me`, if any.
 fn next_stage(run: &Run, me: u32) -> Result<Option<u32>, Error> {
     Ok(run
-        .stages()?
+        .run
+        .read(|r| r.stages())?
         .into_iter()
         .map(|card| card.n)
         .find(|&n| n > me))
@@ -1122,7 +1103,9 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
     let me = stage.ok_or(Error::Usage)?;
     let sid = sid(stage);
     let next = next_stage(run, me)?.map_or_else(|| "gate 4".to_owned(), |n| format!("s{n}"));
-    let events = run.events(&[Name::Gauntlet, Name::Pushed, Name::Rebase])?;
+    let events = run
+        .run
+        .read(|r| r.events(&[Name::Gauntlet, Name::Pushed, Name::Rebase]))?;
     let after: Vec<_> = events
         .iter()
         .rev()
@@ -1155,7 +1138,7 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
         .map_or_else(String::new, |n| format!(" · minors fixed {n}"));
     Ok(vec![format!(
         "Landed {sid} · {} · review clean · gauntlet pass {} · pushed {} · spec detail: {detail}{minors} · next: {next} (auto-continue — say stop to hold)",
-        run.slug,
+        run.run.slug,
         cov.flatten().unwrap_or("-"),
         sha.unwrap_or("-")
     )])
@@ -1269,14 +1252,11 @@ mod tests {
         board::insert_body(&mut db, "r", "t", "note replan=pre-authorized");
         let layout = Layout::new(PathBuf::from("."));
         let run = Run {
-            db: &mut db,
-            layout: &layout,
-            slug: "r",
-            now: "t",
+            run: RunHandle::new(&mut db, &layout, "r", "t"),
             metadata: Metadata::Prose,
         };
         assert!(!run.replan_unseen().unwrap());
-        board::insert_body(run.db, "r", "t", "replan=pre-authorized");
+        board::insert_body(run.run.db, "r", "t", "replan=pre-authorized");
         assert!(run.replan_unseen().unwrap());
     }
 

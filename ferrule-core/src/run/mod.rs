@@ -10,6 +10,7 @@ pub mod commit;
 pub mod diverged;
 pub mod gate;
 pub mod gauntlet;
+pub mod handle;
 pub mod ids;
 pub mod inspect;
 pub mod live;
