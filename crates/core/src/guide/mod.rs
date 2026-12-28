@@ -70,6 +70,7 @@ topics! {
     Handoff "handoff",
     Approval "approval",
     Question "question",
+    Prototype "prototype",
     Gate1 "gate1",
     Diagnosis "diagnosis",
     Architecture "architecture",
@@ -100,6 +101,7 @@ topics! {
     CheckComprehension "check-comprehension",
     CheckZoomOut "check-zoom-out",
     ProberDiagnosis "prober-diagnosis",
+    ProberPrototype "prober-prototype",
 }
 
 impl Topic {
@@ -133,6 +135,7 @@ impl Topic {
                 | Topic::CheckComprehension
                 | Topic::CheckZoomOut
                 | Topic::ProberDiagnosis
+                | Topic::ProberPrototype
         )
     }
 }

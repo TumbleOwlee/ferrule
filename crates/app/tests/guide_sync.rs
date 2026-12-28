@@ -29,7 +29,7 @@ const AGENTS: &[&[&str]] = &[
     &["reviewer", "reviewer-plan"],
     &["check-comprehension"],
     &["check-zoom-out"],
-    &["prober-diagnosis"],
+    &["prober-diagnosis", "prober-prototype"],
 ];
 
 /// Every guide an agent reads, flattened.
@@ -419,6 +419,7 @@ fn it_agent_files_name_one_guide_per_job() {
         "fe-planner",
         "fe-reviewer",
         "fe-checker",
+        "fe-prober",
     ] {
         let (_, text) = files
             .iter()

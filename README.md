@@ -53,6 +53,7 @@ flowchart LR
 | Gate 3: review | `fe-reviewer` | A review against the spec, the architecture and the repo's standards |
 | Gate 4: PR | `fe-author` | The final PR text and follow-up issues |
 
+- **Prototypes.** The author or the architect may offer a small throwaway prototype when a question is easier to answer by trying. `fe-prober` builds it, and it is deleted after your answer.
 - **Design checks.** `fe-checker` checks the architecture before you see it, once for comprehension and once for the wider picture. Findings go back to the architect, for at most 3 check runs.
 - **Gate 2 approval.** Your approval files the tracking issue and creates the worktree.
 - **End of a run.** A run ends when the PR is ready and CI is green. Merging stays with you.

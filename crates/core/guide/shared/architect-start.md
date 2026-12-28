@@ -18,6 +18,8 @@ The user's own design (a trait shape, a struct layout, a module cut, a method si
 
 Never ask stage order, test layout or file-level steps — the planner's.
 
+A question that only trying can settle may offer a small throwaway prototype as one option. Small means: one question, one start command, no new dependency, at most about 200 lines. Anything larger is not offered. Record the answer it brings as a `(user)` line in `decisions.md`.
+
 ## Questions
 
 Title line of `question.md`: `# {slug} — questions (architecture)`.

@@ -26,6 +26,8 @@ Ask only what changes scope (in/out), the user-visible flow, an edge-case outcom
 
 Stop asking once no scope, flow or conflict decision remains. After the second batch, propose stopping in the next `question.md`: every open point goes to `## Deferred` unless the user wants another round.
 
+**Prototype.** Trying it out would settle a question that text cannot: offer it as one option, `<letter>) try a small throwaway prototype first`. Offer it only when it answers this one question, starts with one command, adds no dependency and needs at most about 200 lines. A question only a larger prototype could settle gets no such option. Its answer comes back to you with the others: append it to `decisions.md` as a `(user)` line.
+
 **Slice IDs.** In a slice run, local IDs you add start at the slice number times 100 (`R301` in slice 3; the number is `ferrule board field {slug} slice`), never colliding with the epic's or another slice's.
 
 **Size.** A brief with more than about 8 scenarios, more than about 12 `R`/`E` entries, or entries in more than one area is too big for one run: add `size=epic reason=<the counts>` to the `ready` line — the user decides between an epic and a single run. Never for a slice (`epic.md` present). An epic's brief is complete for the whole feature but stays coarse: slicing it is the architect's.

@@ -2280,3 +2280,79 @@ fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
         ],
     );
 }
+
+/// GA-R-244, GA-E-062 — the author and the architect offer a prototype as one
+/// option, and only a small one.
+#[test]
+fn it_author_and_architect_guides_offer_only_small_prototypes() {
+    says(
+        "author",
+        &[
+            "offer it as one option, `<letter>) try a small throwaway prototype first`.",
+            "starts with one command, adds no dependency and needs at most about 200 lines.",
+            "A question only a larger prototype could settle gets no such option.",
+        ],
+    );
+    says(
+        "architect",
+        &[
+            "may offer a small throwaway prototype as one option.",
+            "Anything larger is not offered.",
+        ],
+    );
+}
+
+/// GA-R-244, GA-R-245, GA-R-246 — a chosen prototype is built, deleted once
+/// answered, and its answer is recorded as a decision.
+#[test]
+fn it_prototype_guide_deletes_it_and_relays_the_answer() {
+    says(
+        "prototype",
+        &[
+            "The user picked a prototype as the answer",
+            "`ferrule run scratch demo --remove`",
+            "Relay the answer with the other answers to the agent that asked.",
+            "It records the answer in `decisions.md`.",
+        ],
+    );
+    says(
+        "author",
+        &["append it to `decisions.md` as a `(user)` line."],
+    );
+    says(
+        "question",
+        &["An answer that picks a prototype → `ferrule guide show prototype`"],
+    );
+}
+
+/// GA-R-252, GA-E-065 — the prototype stays within its limits, or is given up
+/// and its question asked again without the option.
+#[test]
+fn it_prober_prototype_guide_states_the_limits() {
+    says(
+        "prober-prototype",
+        &[
+            "- it answers one question",
+            "- one command starts it",
+            "- it adds no dependency to the project",
+            "- it has at most about 200 lines",
+            "`status=blocked reason=<which limit, and why>`",
+        ],
+    );
+    says(
+        "prototype",
+        &["it asks the question again without the prototype option."],
+    );
+}
+
+/// A resumed run keeps the scratch checkout of an unfinished prototype.
+#[test]
+fn it_resume_guide_keeps_an_unfinished_scratch_checkout() {
+    says(
+        "resume",
+        &[
+            "starts `prototype for`: the prototype was interrupted.",
+            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 2).",
+        ],
+    );
+}
