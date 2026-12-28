@@ -3953,6 +3953,13 @@ fn use_jira(p: &Project) {
 /// Jira answers for issue `key`, its description the one paragraph of
 /// `content`, without comments.
 fn serve_jira_issue(gh: &FakeGh, key: &str, content: &serde_json::Value) {
+    let blocks = serde_json::json!([{"type": "paragraph", "content": content}]);
+    serve_jira_doc(gh, key, &blocks);
+}
+
+/// Jira answers for issue `key`, its description the document of `blocks`,
+/// without comments.
+fn serve_jira_doc(gh: &FakeGh, key: &str, blocks: &serde_json::Value) {
     let issue = serde_json::json!({
         "key": key,
         "fields": {
@@ -3962,7 +3969,7 @@ fn serve_jira_issue(gh: &FakeGh, key: &str, content: &serde_json::Value) {
             "description": {
                 "type": "doc",
                 "version": 1,
-                "content": [{"type": "paragraph", "content": content}],
+                "content": blocks,
             },
         },
     });
@@ -4029,8 +4036,8 @@ fn it_init_on_a_jira_issue_is_a_slice_of_its_epic() {
     }
 }
 
-/// RU-E-042 — Jira holds a key it turned into a link preview as a card without
-/// text, so the line names no epic and the run starts as a plain run.
+/// RU-E-042 — a link preview that leads to another Jira site names no epic, so
+/// the run starts as a plain run.
 #[test]
 fn it_init_on_a_jira_link_preview_runs_plain() {
     let p = Project::new();
@@ -4038,15 +4045,128 @@ fn it_init_on_a_jira_link_preview_runs_plain() {
     serve_jira_issue(
         &p.gh,
         "KEY-2",
-        &serde_json::json!([
-            jira_text("**Part of epic** "),
-            {"type": "inlineCard", "attrs": {"url": "http://jira.test/browse/KEY-1"}},
-            jira_text(" · **Slice** 1 of 3 · **Depends on** none"),
-        ]),
+        &preview_line("http://other.test/browse/KEY-1"),
     );
     assert_eq!(jira_init(&p, "sl"), "init=done slug=sl\nexit=0");
     let card = p.ok(&["board", "show", "sl"]);
     assert!(!card.contains("kind:"), "{card}");
+}
+
+/// A slice line whose epic is a link preview of `url`.
+fn preview_line(url: &str) -> serde_json::Value {
+    serde_json::json!([
+        jira_text("**Part of epic** "),
+        {"type": "inlineCard", "attrs": {"url": url}},
+        jira_text(" · **Slice** 1 of 3 · **Depends on** none"),
+    ])
+}
+
+/// RU-R-083 — a link preview of an issue on the same site names the epic.
+#[test]
+fn it_init_on_a_jira_link_preview_is_a_slice() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(&p.gh, "KEY-1", &serde_json::json!([jira_text("The epic.")]));
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &preview_line("http://jira.test/browse/KEY-1"),
+    );
+    assert_eq!(
+        jira_init(&p, "sl"),
+        "init=done slug=sl kind=slice epic=KEY-1\nexit=0"
+    );
+    assert_eq!(
+        std::fs::read_to_string(p.root.join(".ferrule/runs/sl/slice-line.md")).unwrap(),
+        "**Part of epic** KEY-1 · **Slice** 1 of 3 · **Depends on** none\n"
+    );
+}
+
+fn jira_heading(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "heading", "attrs": {"level": 2}, "content": [jira_text(text)]})
+}
+
+fn jira_paragraph(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "paragraph", "content": [jira_text(text)]})
+}
+
+/// RU-R-082 — the headings of a Jira epic reach the slice run's `epic.md`.
+#[test]
+fn it_a_jira_slice_run_holds_its_epics_spec() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_doc(
+        &p.gh,
+        "KEY-1",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Requirements"),
+            jira_paragraph("The need."),
+            jira_heading("Scenarios"),
+            jira_paragraph("The flow."),
+        ]),
+    );
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([jira_text("**Part of epic** KEY-1")]),
+    );
+    jira_init(&p, "sl");
+    let epic = std::fs::read_to_string(p.root.join(".ferrule/runs/sl/epic.md")).unwrap();
+    assert!(epic.contains("## Requirements\nThe need."), "{epic}");
+    assert!(epic.contains("## Scenarios\nThe flow."), "{epic}");
+    assert!(!epic.contains("## Goal"), "{epic}");
+}
+
+/// RU-R-085 — a hand-written Jira issue with a scenarios heading stays the
+/// run's request.
+#[test]
+fn it_init_keeps_the_text_of_a_jira_issue_with_scenarios() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_doc(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Scenarios"),
+            jira_paragraph("The flow."),
+        ]),
+    );
+    jira_init(&p, "sl");
+    let request = std::fs::read_to_string(p.root.join(".ferrule/runs/sl/request.md")).unwrap();
+    for text in ["## Goal", "The aim.", "## Scenarios", "The flow."] {
+        assert!(request.contains(text), "{text}: {request}");
+    }
+}
+
+/// RU-E-043 — Jira returns a numbered scenario item without its bold marks,
+/// which still marks ferrule's own body.
+#[test]
+fn it_init_takes_no_request_from_a_ferrule_issue_on_jira() {
+    let p = Project::new();
+    use_jira(&p);
+    let item = serde_json::json!({"type": "paragraph", "content": [
+        {"type": "text", "text": "S1", "marks": [{"type": "strong"}]},
+        jira_text(" — Restart"),
+    ]});
+    serve_jira_doc(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Scenarios"),
+            {"type": "bulletList", "content": [{"type": "listItem", "content": [item]}]},
+        ]),
+    );
+    jira_init(&p, "sl");
+    let dir = p.root.join(".ferrule/runs/sl");
+    assert!(!dir.join("request.md").exists());
+    let spec = std::fs::read_to_string(dir.join("issue-spec.md")).unwrap();
+    assert!(spec.contains("- S1 — Restart"), "{spec}");
 }
 
 /// S10, RU-R-081 — on a Jira epic, a slice's text names the epic by its bare key.

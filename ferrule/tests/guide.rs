@@ -1961,3 +1961,22 @@ fn it_implementer_guide_checks_git_status_before_blocked() {
         .unwrap_or_else(|| panic!("{text}"));
     assert!(bullet.contains("`status=blocked`"), "{bullet}");
 }
+
+/// The issue and author guides state which text a reused issue gives as its
+/// original request.
+#[test]
+fn it_issue_guides_state_the_original_request() {
+    says(
+        "issue",
+        &[
+            "the text of its \"Original request\" block. Without that block: the body as filed, or nothing when ferrule wrote it.",
+            "Ferrule recognises its own body by numbered scenario items (`- **S1** — …`) or a `## Spec (rev` heading",
+        ],
+    );
+    says(
+        "author",
+        &[
+            "A reused body with an \"Original request\" block keeps that request. A body ferrule wrote without the block gives none.",
+        ],
+    );
+}

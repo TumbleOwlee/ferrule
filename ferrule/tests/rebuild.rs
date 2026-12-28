@@ -270,6 +270,26 @@ fn it_rebuild_refuses_and_writes_nothing() {
     check("run-rebuild-exists-artifacts", &r.rebuild());
 }
 
+/// RU-R-087 — the original request inside the issue adds nothing to the run.
+#[test]
+fn it_rebuild_skips_the_original_request() {
+    let r = Repo::new();
+    let block = "<details><summary>Original request</summary>\n\n## Goal\nOld goal.\n\
+                 ## Out of scope\n- Old limit\n## Scenarios\n- **S9** — Old\n</details>\n";
+    let text = std::fs::read_to_string(fixtures().join("issue/rebuild.txt")).unwrap();
+    let end = "--- 0 comment(s) ---";
+    let text = text.replace(end, &format!("{block}{end}"));
+    let key = ["issue", "view", "21", "--json", GH_FIELDS];
+    r.gh.clear(&key);
+    r.gh.serve(&key, &gh_json(&text));
+    r.rebuild();
+    let read = |f: &str| std::fs::read_to_string(r.root.join(".ferrule/runs/rb").join(f)).unwrap();
+    let issue = read("issue.md");
+    assert!(!issue.contains("## Out of scope"), "{issue}");
+    let diff = read("spec-diff.md");
+    assert!(diff.contains("S1") && !diff.contains("S9"), "{diff}");
+}
+
 #[test]
 fn it_rebuild_re_adds_a_missing_worktree_and_refuses_a_blocked_one() {
     let r = Repo::new();

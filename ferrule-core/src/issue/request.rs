@@ -1,5 +1,7 @@
 //! A reused issue's original request, read back from its body: the text
-//! the user wrote, never a body this workflow assembled around it.
+//! the user wrote, never a body this workflow assembled around it. A body
+//! with an "Original request" block gives that block's text. A body without
+//! it that the workflow wrote gives nothing. Any other body is the request.
 
 use crate::remote::ItemRef;
 
@@ -16,13 +18,54 @@ pub enum Part {
     SliceLine,
 }
 
+const REQUEST_BLOCK: &str = "<summary>Original request</summary>";
+
+/// The body up to the first line of its "Original request" block, or all of
+/// it.
+pub(crate) fn before_request(body: &str) -> &str {
+    let end: usize = body
+        .split_inclusive('\n')
+        .take_while(|l| !l.contains(REQUEST_BLOCK))
+        .map(str::len)
+        .sum();
+    &body[..end]
+}
+
+/// Whether `line` is a numbered scenario item, `- **S1** — ` or, without the
+/// bold marks Jira drops, `- S1 — `.
+fn scenario_item(line: &str) -> bool {
+    let Some((id, _)) = line
+        .strip_prefix("- ")
+        .and_then(|item| item.split_once(" — "))
+    else {
+        return false;
+    };
+    id.strip_prefix("**")
+        .and_then(|id| id.strip_suffix("**"))
+        .unwrap_or(id)
+        .strip_prefix('S')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Whether ferrule wrote the text: a spec heading, or a numbered scenario
+/// item under `## Scenarios`.
+fn own_text(lines: &[&str]) -> bool {
+    let mut scenarios = false;
+    lines.iter().any(|l| {
+        if l.starts_with("## ") {
+            scenarios = *l == "## Scenarios";
+        }
+        l.starts_with("## Spec (rev") || scenarios && scenario_item(l)
+    })
+}
+
 /// Whether this workflow assembled the body (or an older one did: those
 /// start `**Status** `).
 fn assembled(body: &str) -> bool {
     body.contains("## Spec (rev")
         || body.contains("## Scenarios")
         || body.starts_with("**Status** ")
-        || body.contains("<summary>Original request</summary>")
+        || body.contains(REQUEST_BLOCK)
 }
 
 fn drop_first_blank(mut lines: Vec<&str>) -> Vec<&str> {
@@ -103,7 +146,7 @@ pub fn part(body: &str, part: Part) -> Vec<String> {
             }
             let mut on = false;
             let mut out = Vec::new();
-            for l in lines {
+            for l in lines.into_iter().take_while(|l| !l.contains(REQUEST_BLOCK)) {
                 if l.starts_with("## Spec (rev")
                     || ["## Architecture", "## Requirements", "## Scenarios"].contains(&l)
                 {
@@ -118,19 +161,23 @@ pub fn part(body: &str, part: Part) -> Vec<String> {
             out
         }
         Part::Request => {
-            if !assembled(&lines.join("\n")) {
-                return owned(lines);
+            if !lines.iter().any(|l| l.contains(REQUEST_BLOCK)) {
+                return if own_text(&lines) {
+                    Vec::new()
+                } else {
+                    owned(lines)
+                };
             }
             let mut on = false;
             let mut out = Vec::new();
             for l in lines {
-                if l.starts_with("</details>") {
+                if on && l.starts_with("</details>") {
                     break;
                 }
                 if on {
                     out.push(l);
                 }
-                if l.contains("<summary>") {
+                if l.contains(REQUEST_BLOCK) {
                     on = true;
                 }
             }
@@ -148,6 +195,59 @@ mod tests {
         let body = "## Goal\nx\n\n<details><summary>Original request</summary>\n\nplease retry\n</details>\n";
         assert_eq!(part(body, Part::Request), ["please retry"]);
         assert_eq!(part("\nplain\n\n", Part::Request), ["plain"]);
+    }
+
+    const BLOCK: &str =
+        "<details><summary>Original request</summary>\n\nplease retry\n</details>\n";
+
+    fn request(body: &str) -> Vec<String> {
+        part(body, Part::Request)
+    }
+
+    fn whole(body: &str) -> Vec<&str> {
+        body.trim_end().lines().collect()
+    }
+
+    /// RU-R-085 — a hand-written issue without the block is its own request.
+    #[test]
+    fn ut_request_without_a_block_is_the_whole_text() {
+        let body =
+            "## Goal\nbuild\n\n## Scenarios\n- the server restarts\n- **Setup** — a client\n";
+        assert_eq!(request(body), whole(body));
+        let logs = format!("{body}\n<details><summary>Logs</summary>\n\nlog\n</details>\n");
+        assert_eq!(request(&logs), whole(&logs));
+        assert_eq!(request(&format!("{logs}\n{BLOCK}")), ["please retry"]);
+    }
+
+    /// RU-E-043 — numbered scenario items or a spec heading mark ferrule's
+    /// own body, which holds no request without the block.
+    #[test]
+    fn ut_an_issue_ferrule_wrote_gives_no_request() {
+        let ticket = "## Goal\nx\n\n## Requirements\n- **R1** y\n\n## Scenarios\n";
+        for item in ["- **S1** — Restart", "- S12 — Restart"] {
+            let body = format!("{ticket}{item}\n");
+            assert!(request(&body).is_empty(), "{body}");
+        }
+        assert!(request("## Spec (rev 1)\nx\n").is_empty());
+        let outside = "## Scenarios\n- a\n## Notes\n- S1 — x\n";
+        assert_eq!(request(outside), whole(outside));
+    }
+
+    /// RU-E-044 — nothing marks a ferrule body without scenarios.
+    #[test]
+    fn ut_a_ferrule_issue_without_scenarios_is_whole() {
+        let body = "## Goal\nx\n\n## Requirements\n- **R1** y\n";
+        assert_eq!(request(body), whole(body));
+    }
+
+    /// RU-R-086 — the brief reads nothing from the block.
+    #[test]
+    fn ut_spec_stops_at_the_original_request() {
+        let body = "## Requirements\n- **R1** a\n\n<details><summary>Original request</summary>\n\n## Requirements\nold\n## Scenarios\nold\n## Architecture\nold\n</details>\n";
+        assert_eq!(
+            part(body, Part::Spec),
+            ["## Requirements", "- **R1** a", ""]
+        );
     }
 
     #[test]

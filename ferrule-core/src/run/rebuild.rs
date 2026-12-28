@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::card::board::{self, NewCard, State};
 use crate::git;
+use crate::issue::request;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::remote::Item;
@@ -438,17 +439,18 @@ fn artifacts(
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
     let run = layout.run(slug);
-    let goal = trim_blank_end(section(&issue.body, "Goal"));
+    let body = request::before_request(&issue.body);
+    let goal = trim_blank_end(section(body, "Goal"));
     let mut text = format!("# {}\n\n## Goal\n{}\n", issue.title(), goal.join("\n"));
-    if issue.body.lines().any(|l| l == "## Out of scope") {
-        let oos = trim_blank_end(section(&issue.body, "Out of scope"));
+    if body.lines().any(|l| l == "## Out of scope") {
+        let oos = trim_blank_end(section(body, "Out of scope"));
         let _ = write!(text, "\n## Out of scope\n{}\n", oos.join("\n"));
     }
     run.write(Artifact::Issue, &text)?;
 
     let first_goal = goal.iter().find(|l| !l.is_empty()).copied().unwrap_or("");
     let mut text = format!("# {slug} — spec diff (rev 1)\n\n## Summary\nGoal: {first_goal}\n");
-    for l in section(&issue.body, "Scenarios") {
+    for l in section(body, "Scenarios") {
         if let Some(rest) = l.strip_prefix("- **")
             && let Some((id, title)) = rest.split_once("** — ")
         {

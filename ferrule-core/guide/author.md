@@ -102,7 +102,7 @@ Given candidate issues: read each (`ferrule issue view <n>`: the body, then one 
 
 `## Out of scope` is optional, one `- <item>` per line; omit it when there is none.
 
-Reuse: the orchestrator stores the original body as `{run_dir}/request.md`; the assembled body folds it in. A reused body already assembled by this workflow keeps its stored request.
+Reuse: the orchestrator stores the original body as `{run_dir}/request.md`; the assembled body folds it in. A reused body with an "Original request" block keeps that request. A body ferrule wrote without the block gives none.
 
 ## Spec changes after gate 1
 

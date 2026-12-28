@@ -16,6 +16,12 @@
 
 **RU-E-003** — A run started with `ferrule run init --request` is a `/fe-request` run even when its `--issue` is a slice of an epic; it is not a slice run.
 
+## Issue reference
+
+**RU-E-043** — An issue without an "Original request" block gives no original request when it has numbered scenario items or a "## Spec (rev" heading, because ferrule wrote it.
+
+**RU-E-044** — An issue that ferrule wrote without scenarios and without an "Original request" block gives its whole text as the original request, because nothing marks it as ferrule's own.
+
 ## Epic milestones
 
 **RU-E-004** — An issue in a milestone not made by ferrule, such as a release milestone, runs as a slice with that milestone's description as its only epic context.
@@ -38,7 +44,7 @@
 
 **RU-E-041** — A "Part of epic" line with a Jira key is also read without the bold marks, which ferrule does not get back from Jira.
 
-**RU-E-042** — A "Part of epic" line is not read when Jira has turned the key into a link preview, because ferrule gets no text for it, and the run starts as a plain run.
+**RU-E-042** — A "Part of epic" line whose link preview leads to another Jira site names no epic, and the run starts as a plain run.
 
 ## Issue metadata
 

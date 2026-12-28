@@ -38,6 +38,18 @@
 
 **RU-R-007** — A `/fe-feature` run that files its tracking issue references the filed issue.
 
+**RU-R-082** — A heading in a Jira text reads as a Markdown heading of the same level.
+
+**RU-R-083** — A link preview in a Jira text that leads to an issue on the same Jira site reads as that issue's key.
+
+**RU-R-084** — Any other link preview in a Jira text reads as its URL.
+
+**RU-R-085** — A hand-written issue without an "Original request" block gives its whole text as the original request.
+
+**RU-R-086** — The brief read from an issue holds nothing from its "Original request" block.
+
+**RU-R-087** — A run rebuilt from its issue takes nothing from the issue's "Original request" block.
+
 ## Closing notice
 
 **RU-R-008** — The closing notice of a run without a PR that references an issue reads `Done · <slug> · issue #<n> · cleaned up · archived`.
