@@ -8,19 +8,22 @@
 //! comment target and follow-up done is logged (`posted=`), so a rerun
 //! after a partial failure does only what is missing.
 
-use std::path::{Path, PathBuf};
-
-use rusqlite::Connection;
+use crate::artifacts::Artifact;
+use crate::card::entry::Entry;
+use crate::card::vocab::Reject;
+use crate::run::record::RunKind;
+use std::path::PathBuf;
 
 use crate::body::{self, Form};
 use crate::card::board::{self, CardId};
 use crate::card::typed::{Name, PrState, Typed};
 use crate::config::Config;
 use crate::hook::attribution;
+use crate::issue::filing::{self, EpicId};
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
-use crate::remote::{CodeHost, IssueTracker, ItemRef, PrStatus};
-use crate::store::{Board, snapshot};
+use crate::remote::{Hosts, ItemRef, PrStatus};
+use crate::store::Board;
 use crate::{git, remote, spec};
 
 mod gate4;
@@ -28,7 +31,9 @@ mod open;
 mod post;
 mod route;
 
+pub use crate::issue::filing::Action;
 pub use gate4::PublishRefused;
+pub use post::Filed;
 
 #[derive(Debug)]
 pub enum Error {
@@ -53,6 +58,8 @@ pub enum Error {
     BadDependency(String),
     Remote(remote::Error),
     Sql(rusqlite::Error),
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
 }
 
 impl Error {
@@ -105,7 +112,7 @@ impl Error {
                     )
                     .hint("write the run artifact first; `ferrule prompt render` names it"),
             ),
-            Error::Sql(_) => None,
+            Error::Sql(_) | Error::Rejected(_) => None,
         }
     }
 }
@@ -125,6 +132,7 @@ impl std::fmt::Display for Error {
             Error::BadDependency(d) => write!(f, "`Depends on` names `{d}`, not a slice number"),
             Error::Remote(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
         }
     }
 }
@@ -135,6 +143,7 @@ impl std::error::Error for Error {
             Error::Body(e) => Some(e),
             Error::Remote(e) => Some(e),
             Error::Sql(e) => Some(e),
+            Error::Rejected(r) => Some(r),
             Error::Missing(_)
             | Error::NoIssue
             | Error::NoBranch
@@ -154,6 +163,16 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
+impl From<board::LogError> for Error {
+    fn from(e: board::LogError) -> Self {
+        match e {
+            board::LogError::Card => Error::Card,
+            board::LogError::Reject(r) => Error::Rejected(r),
+            board::LogError::Sql(e) => Error::Sql(e),
+        }
+    }
+}
+
 impl From<remote::Error> for Error {
     fn from(e: remote::Error) -> Self {
         Error::Remote(e)
@@ -163,6 +182,28 @@ impl From<remote::Error> for Error {
 impl From<body::Error> for Error {
     fn from(e: body::Error) -> Self {
         Error::Body(e)
+    }
+}
+
+impl From<filing::Error> for Error {
+    fn from(e: filing::Error) -> Self {
+        match e {
+            filing::Error::Remote(e) => Error::Remote(e),
+            // Only a milestone is ever closed, and a milestone has a number.
+            filing::Error::EpicClosed(epic) => {
+                Error::MilestoneClosed(epic.id.number().unwrap_or_default())
+            }
+            filing::Error::EpicStale(old) => Error::MilestoneStale(old),
+            filing::Error::NoEpic => Error::NoIssue,
+            filing::Error::NoChange => Error::Missing(PathBuf::from(
+                Artifact::MilestoneChange.file_name().as_ref(),
+            )),
+            filing::Error::BadDependency(d) => Error::BadDependency(d),
+            filing::Error::Unfiled(n) => Error::Body(body::Error::NoSlice(n)),
+            filing::Error::NoSlices => {
+                Error::Missing(PathBuf::from(Artifact::Slices.file_name().as_ref()))
+            }
+        }
     }
 }
 
@@ -183,39 +224,15 @@ pub enum Target {
     Comment,
 }
 
-/// What a comment post did: the issue commented and, on a slice run in a
-/// milestone, the milestone and what happened to its description.
+/// What a comment post did: the issue commented and, on a slice run whose
+/// epic takes the change into its text, the epic and what happened to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commented {
     pub issue: ItemRef,
     /// `Commented`, or `Recorded` when every target carries the text.
     pub action: Action,
     /// `Edited` the kept change was applied, `Recorded` its entry was there.
-    pub milestone: Option<(u64, Action)>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    Created,
-    Edited,
-    /// An open issue with the same title, now the run's.
-    Adopted,
-    Commented,
-    /// The card already names the issue; nothing posted.
-    Recorded,
-}
-
-impl Action {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Action::Created => "created",
-            Action::Edited => "edited",
-            Action::Adopted => "adopted",
-            Action::Commented => "commented",
-            Action::Recorded => "recorded",
-        }
-    }
+    pub epic: Option<(EpicId, Action)>,
 }
 
 /// `# <title>` then the body, as the body renderers and the agents write
@@ -245,39 +262,32 @@ type Posted = (Option<ItemRef>, Option<String>, Option<u32>);
 
 /// The run's parent card, its artifacts and its hosts.
 pub struct Run<'a> {
-    pub(crate) conn: &'a mut Connection,
+    pub(crate) db: &'a mut Board,
     pub layout: &'a Layout,
     pub config: &'a Config,
-    /// Where `gh` runs: the repository's checkout.
-    pub root: &'a Path,
     pub slug: &'a str,
     pub now: &'a str,
-    /// The configured code host, the PR's.
-    pub host: Box<dyn CodeHost>,
-    /// The configured issue tracker, the issues'.
-    pub tracker: Box<dyn IssueTracker>,
+    /// The configured code host and issue tracker.
+    pub hosts: &'a Hosts,
 }
 
 impl<'a> Run<'a> {
-    /// The publish run for `slug` over the board `db`, on the configured
-    /// code host and issue tracker.
+    /// The publish run for `slug` over the board `db`, on `hosts`.
     pub fn new(
         db: &'a mut Board,
         layout: &'a Layout,
         config: &'a Config,
-        root: &'a Path,
         slug: &'a str,
         now: &'a str,
+        hosts: &'a Hosts,
     ) -> Self {
         Run {
-            conn: db.conn_mut(),
+            db,
             layout,
             config,
-            root,
             slug,
             now,
-            host: crate::remote::code_host(config, root),
-            tracker: crate::remote::issue_tracker(config, root),
+            hosts,
         }
     }
 }
@@ -285,36 +295,66 @@ impl<'a> Run<'a> {
 impl Run<'_> {
     /// The run's worktree.
     pub(crate) fn worktree(&self) -> rusqlite::Result<PathBuf> {
-        board::worktree(self.conn, self.layout, self.slug, self.slug)
+        self.db.read(|r| r.run(self.layout, self.slug).worktree())
     }
 
+    /// The stored field, an empty value as none.
     pub(crate) fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        Ok(board::field(self.conn, self.slug, key)?.filter(|v| !v.is_empty()))
-    }
-
-    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
-        board::set(self.conn, self.slug, key, value).map_err(|e| match e {
-            board::CardError::Sql(e) => Error::Sql(e),
-            _ => Error::Card,
+        self.db.read(|r| {
+            Ok(r.run(self.layout, self.slug)
+                .field(key)?
+                .filter(|v| !v.is_empty()))
         })
     }
 
-    pub(crate) fn log(&mut self, event: &str, args: &[String]) -> Result<(), Error> {
-        match board::log(self.conn, self.slug, event, args, self.now) {
-            Ok(()) => Ok(()),
-            Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
-            Err(_) => Err(Error::Card),
-        }
+    pub(crate) fn kind(&self) -> rusqlite::Result<RunKind> {
+        self.db.read(|r| r.run(self.layout, self.slug).kind())
     }
 
-    fn artifact(&self, name: &str) -> Result<String, Error> {
-        let p = self.layout.run_dir(self.slug).join(name);
-        std::fs::read_to_string(&p).map_err(|_| Error::Missing(p))
+    pub(crate) fn branch(&self) -> rusqlite::Result<Option<String>> {
+        self.db.read(|r| r.run(self.layout, self.slug).branch())
+    }
+
+    pub(crate) fn pr_number(&self) -> rusqlite::Result<Option<u64>> {
+        self.db.read(|r| r.run(self.layout, self.slug).pr())
+    }
+
+    /// The run's issue, `None` when it has none.
+    pub(crate) fn linked_issue(&self) -> rusqlite::Result<Option<ItemRef>> {
+        self.db.read(|r| r.run(self.layout, self.slug).issue())
+    }
+
+    pub(crate) fn has_card(&self) -> rusqlite::Result<bool> {
+        self.db.read(|r| Ok(r.state(self.slug)?.is_some()))
+    }
+
+    /// The run card's lines that are one of `names`, oldest first.
+    pub(crate) fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<board::Event>> {
+        self.db.read(|r| r.events(self.slug, names))
+    }
+
+    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
+        let fields = [(key.to_owned(), value.to_owned())];
+        self.db.write(|w| {
+            w.set_all(self.slug, &fields).map_err(|e| match e {
+                board::CardError::Sql(e) => Error::Sql(e),
+                _ => Error::Card,
+            })
+        })
+    }
+
+    pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
+        self.db.write(|w| Ok(w.record(self.slug, entry, self.now)?))
+    }
+
+    fn artifact(&self, a: Artifact) -> Result<String, Error> {
+        self.layout.run(self.slug).need(a).map_err(Error::Missing)
     }
 
     /// The `posted=<what>` events logged: `(issue, sum, k)` each.
     fn posted(&self, what: &str) -> rusqlite::Result<Vec<Posted>> {
-        Ok(board::events(self.conn, self.slug, &[Name::Posted])?
+        Ok(self
+            .events(&[Name::Posted])?
             .iter()
             .filter_map(|e| match e.typed() {
                 Typed::Posted {
@@ -333,27 +373,15 @@ impl Run<'_> {
     }
 
     fn issue(&self) -> Result<ItemRef, Error> {
-        remote::refs(self.field("issue")?.as_deref())
-            .into_iter()
-            .next()
-            .ok_or(Error::NoIssue)
-    }
-
-    /// Adopts the user's open issue titled `title`, giving it `body`, else
-    /// files a new one.
-    fn adopt_or_create(&self, title: &str, body: &str) -> Result<(ItemRef, Action), Error> {
-        if let Some(n) = self.tracker.find_open(title)? {
-            self.tracker.edit(&n, title, body)?;
-            return Ok((n, Action::Adopted));
-        }
-        Ok((self.tracker.create(title, body)?, Action::Created))
+        self.linked_issue()?.ok_or(Error::NoIssue)
     }
 }
 
 impl Run<'_> {
     /// `pr=ready` is logged on the run's parent card.
     fn published(&self) -> Result<bool, Error> {
-        Ok(board::events(self.conn, self.slug, &[Name::Pr])?
+        Ok(self
+            .events(&[Name::Pr])?
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Ready)))
     }
@@ -365,14 +393,14 @@ impl Run<'_> {
     /// skipped, not reported.
     pub fn reconcile_remote(&self) -> Result<Vec<String>, Error> {
         let mut differ = Vec::new();
-        if let Some(issue) = remote::refs(self.field("issue")?.as_deref()).first() {
+        if let Some(issue) = &self.linked_issue()? {
             let n = issue.cite();
-            match self.tracker.view(issue) {
+            match self.hosts.tracker.view(issue) {
                 Ok(item) => {
                     if !item.open {
                         differ.push(format!("issue {n} is not open"));
                     }
-                    let kept = board::events(self.conn, self.slug, &[Name::SpecKeep])?.len();
+                    let kept = self.events(&[Name::SpecKeep])?.len();
                     if item.comments.len() < kept {
                         differ.push(format!(
                             "issue {n} has {} comments for {kept} kept spec changes",
@@ -384,9 +412,9 @@ impl Run<'_> {
                 Err(e) => differ.push(format!("issue {n} unreadable: {e}")),
             }
         }
-        if let Some(&n) = numbers(self.field("pr")?.as_deref()).first() {
+        if let Some(n) = self.pr_number()? {
             let ready = self.published()?;
-            match self.host.status(&ItemRef::Number(n)) {
+            match self.hosts.code.status(&ItemRef::Number(n)) {
                 Ok(PrStatus {
                     state,
                     draft,
@@ -397,7 +425,7 @@ impl Run<'_> {
                     } else if ready && draft {
                         differ.push(format!("pr #{n} is a draft but pr=ready is logged"));
                     } else if !ready
-                        && let Ok(rendered) = snapshot(self.conn, |r| {
+                        && let Ok(rendered) = self.db.read(|r| {
                             body::pr(
                                 r,
                                 self.layout,
@@ -417,15 +445,6 @@ impl Run<'_> {
         }
         Ok(differ)
     }
-}
-
-/// The `k` of every follow-up-k.md in the run's directory, sorted.
-#[must_use]
-pub fn follow_up_numbers(dir: &Path) -> Vec<u32> {
-    crate::artifacts::follow_ups(dir)
-        .into_iter()
-        .map(|(k, _)| k)
-        .collect()
 }
 
 /// What re-rendering the PR body did.
@@ -463,6 +482,7 @@ pub fn run_of(card: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
     use crate::pr::feedback::Thread;
     use crate::remote::fake::{FakeHost, FakeTracker};
 
@@ -483,7 +503,7 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         board::create(
-            db.conn_mut(),
+            &mut db,
             "r",
             board::State::InProgress,
             &fields,
@@ -493,16 +513,57 @@ mod tests {
         (dir, db, layout, FakeHost::default())
     }
 
+    fn hosts(host: &FakeHost, tracker: &FakeTracker) -> Hosts {
+        Hosts {
+            code: Box::new(host.clone()),
+            tracker: Box::new(tracker.clone()),
+        }
+    }
+
     fn run_on<'a>(
         db: &'a mut Board,
         layout: &'a Layout,
         config: &'a Config,
-        host: &FakeHost,
+        hosts: &'a Hosts,
     ) -> Run<'a> {
-        let mut run = Run::new(db, layout, config, &layout.root, "r", "2026-01-02T03:04");
-        run.host = Box::new(host.clone());
-        run.tracker = Box::new(FakeTracker::default());
-        run
+        Run::new(db, layout, config, "r", "2026-01-02T03:04", hosts)
+    }
+
+    /// `post`, as the issue it filed or commented.
+    fn filed(
+        run: &mut Run,
+        target: Target,
+        reuse: Option<ItemRef>,
+    ) -> Result<(ItemRef, Action), Error> {
+        Ok(match run.post(target, reuse)? {
+            Filed::Issue(n, action) => (n, action),
+            Filed::Epic(e, action) => (e.id, action),
+            Filed::Comment(c) => (c.issue, c.action),
+        })
+    }
+
+    /// `post` of an epic run on a tracker with milestones.
+    fn epic(run: &mut Run, reuse: Option<ItemRef>) -> Result<(u64, Action), Error> {
+        match run.post(Target::Run, reuse)? {
+            Filed::Epic(e, action) if e.key == "milestone" => Ok((e.id.number().unwrap(), action)),
+            other => panic!("no milestone filed: {other:?}"),
+        }
+    }
+
+    fn commented(run: &mut Run) -> Result<Commented, Error> {
+        match run.post(Target::Comment, None)? {
+            Filed::Comment(c) => Ok(c),
+            other => panic!("no comment posted: {other:?}"),
+        }
+    }
+
+    /// What a comment reports of milestone 4.
+    fn milestone_4(action: Action) -> (EpicId, Action) {
+        let epic = EpicId {
+            key: "milestone",
+            id: ItemRef::Number(4),
+        };
+        (epic, action)
     }
 
     #[test]
@@ -513,14 +574,14 @@ mod tests {
         tracker.0.borrow_mut().open =
             vec![(30, "Retry client".into()), (31, "Retry clients".into())];
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
-            run.file(Target::Run, None).unwrap(),
+            filed(&mut run, Target::Run, None).unwrap(),
             (ItemRef::Number(31), Action::Adopted)
         );
         assert_eq!(
-            run.file(Target::Run, None).unwrap(),
+            filed(&mut run, Target::Run, None).unwrap(),
             (ItemRef::Number(31), Action::Recorded)
         );
         assert_eq!(
@@ -529,9 +590,7 @@ mod tests {
             "adopted by its exact title and given the run's body, never filed"
         );
         assert_eq!(
-            board::field(db.conn_mut(), "r", "issue")
-                .unwrap()
-                .as_deref(),
+            board::field(&db, "r", "issue").unwrap().as_deref(),
             Some("31")
         );
     }
@@ -543,14 +602,14 @@ mod tests {
         tracker.0.borrow_mut().next = 8;
         tracker.0.borrow_mut().no_milestones = true;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
-            run.file(Target::Run, None).unwrap(),
+            filed(&mut run, Target::Run, None).unwrap(),
             (ItemRef::Number(8), Action::Created)
         );
         assert_eq!(
-            run.file(Target::Run, None).unwrap(),
+            filed(&mut run, Target::Run, None).unwrap(),
             (ItemRef::Number(8), Action::Recorded)
         );
         assert_eq!(
@@ -566,14 +625,14 @@ mod tests {
         std::fs::write(layout.run_dir("r").join("issue-comment.md"), "Kept R3.\n").unwrap();
         let tracker = tracker_with(|s| s.no_milestones = true);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(
-            run.file(Target::Comment, None).unwrap(),
+            filed(&mut run, Target::Comment, None).unwrap(),
             (ItemRef::Number(12), Action::Commented)
         );
         assert_eq!(
-            run.file(Target::Comment, None).unwrap(),
+            filed(&mut run, Target::Comment, None).unwrap(),
             (ItemRef::Number(12), Action::Recorded)
         );
         assert_eq!(
@@ -588,9 +647,9 @@ mod tests {
         std::fs::write(layout.run_dir("r").join("issue-comment.md"), "Kept R3.\n").unwrap();
         let tracker = FakeTracker::default();
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        run.file(Target::Comment, None).unwrap();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        filed(&mut run, Target::Comment, None).unwrap();
         let posted = tracker.0.borrow().comments.clone();
         assert!(
             posted[0].1.contains("<!-- ferrule:comment sum="),
@@ -598,13 +657,13 @@ mod tests {
         );
         // The posted= line is lost: the marker on the issue answers instead.
         let deleted = db
-            .conn_mut()
+            .raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         assert_eq!(deleted, 1);
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        run.file(Target::Comment, None).unwrap();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        filed(&mut run, Target::Comment, None).unwrap();
         assert_eq!(tracker.0.borrow().comments.len(), 1);
     }
 
@@ -614,15 +673,15 @@ mod tests {
         let tracker = FakeTracker::default();
         tracker.0.borrow_mut().read_only = true;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        let e = run.file(Target::Run, None).unwrap_err();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        let e = filed(&mut run, Target::Run, None).unwrap_err();
         assert_eq!(
             e.refusal("post").unwrap().to_string(),
             "post=refused reason=unsupported host=Fake \
              hint=issue search is not implemented for Fake yet; do it on Fake by hand"
         );
-        assert_eq!(board::field(db.conn_mut(), "r", "issue").unwrap(), None);
+        assert_eq!(board::field(&db, "r", "issue").unwrap(), None);
     }
 
     #[test]
@@ -635,11 +694,50 @@ mod tests {
             comments: vec![("al".into(), "t".into(), "fix".into())],
         }];
         let config = Config::default();
-        let got = run_on(&mut db, &layout, &config, &host)
+        let fakes = hosts(&host, &FakeTracker::default());
+        let got = run_on(&mut db, &layout, &config, &fakes)
             .publish(None)
             .unwrap();
         assert_eq!(got, Err(PublishRefused::Threads(1)));
         assert_eq!(host.calls(), ["threads 5"]);
+    }
+
+    /// Pins that publishing reads any non-empty `gate4` field as approved,
+    /// and an empty one as not.
+    #[test]
+    fn ut_publish_reads_any_non_empty_gate4_as_approved() {
+        let publish = |gate4: &str| {
+            let (_dir, mut db, layout, host) = setup(&[("gate4", gate4), ("pr", "5")]);
+            host.0.borrow_mut().threads = vec![Thread {
+                id: "T1".into(),
+                comment: "11".into(),
+                path: "a.rs:3".into(),
+                comments: vec![("al".into(), "t".into(), "fix".into())],
+            }];
+            let config = Config::default();
+            let fakes = hosts(&host, &FakeTracker::default());
+            run_on(&mut db, &layout, &config, &fakes)
+                .publish(None)
+                .unwrap()
+        };
+        assert_eq!(publish("yes"), Err(PublishRefused::Threads(1)));
+        assert_eq!(publish(""), Err(PublishRefused::Gate4));
+    }
+
+    /// Pins that an empty `branch` or `pr` field reads as none when pushing
+    /// and routing feedback.
+    #[test]
+    fn ut_publish_reads_an_empty_branch_and_pr_as_none() {
+        let (_dir, mut db, layout, host) = setup(&[("branch", ""), ("pr", "")]);
+        let config = Config::default();
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(
+            run.push().unwrap(),
+            Err(crate::run::push::PushRefused::NoBranch)
+        );
+        assert!(matches!(run.route_feedback(), Err(Error::NoPr)));
+        assert!(host.calls().is_empty());
     }
 
     /// A board with PR 41 on the host (draft per `draft`), a stale body, a
@@ -663,7 +761,7 @@ mod tests {
         )
         .unwrap();
         if ready {
-            board::log(db.conn_mut(), "r", "pr=ready", &[], "t").unwrap();
+            board::log(&mut db, "r", "pr=ready", &[], "t").unwrap();
         }
         (dir, db, layout, host)
     }
@@ -673,7 +771,8 @@ mod tests {
     fn ut_sync_body_before_publish_writes_the_draft_body() {
         let (_dir, mut db, layout, host) = synced(false, true, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.starts_with("Draft"));
         assert!(host.calls().contains(&"edit 41".to_owned()));
@@ -686,7 +785,8 @@ mod tests {
         let (_dir, mut db, layout, host) = synced(true, false, "Retries with backoff.");
         "Kept title".clone_into(&mut host.0.borrow_mut().title);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         let s = host.0.borrow();
         assert!(!s.body.starts_with("Draft"));
@@ -700,10 +800,17 @@ mod tests {
     fn ut_sync_body_after_publish_follows_the_run_state() {
         let (_dir, mut db, layout, host) = synced(true, false, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(!host.0.borrow().body.contains("review clean"));
-        run.log("review=clean", &[]).unwrap();
+        run.log(&Entry::Review {
+            result: crate::card::typed::Review::Clean,
+            scope: None,
+            round: None,
+            minors: 0,
+        })
+        .unwrap();
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.contains("review clean"));
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Unchanged));
@@ -715,7 +822,8 @@ mod tests {
     fn ut_sync_body_keeps_the_draft_body_on_a_host_ready_pr() {
         let (_dir, mut db, layout, host) = synced(false, false, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.starts_with("Draft"));
     }
@@ -726,7 +834,8 @@ mod tests {
     fn ut_sync_body_keeps_the_full_body_on_a_host_draft_pr() {
         let (_dir, mut db, layout, host) = synced(true, true, "Retries with backoff.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         let s = host.0.borrow();
         assert!(!s.body.starts_with("Draft"));
@@ -739,7 +848,8 @@ mod tests {
     fn ut_sync_body_refuses_a_full_body_naming_a_stage() {
         let (_dir, mut db, layout, host) = synced(true, false, "Fixed in s2.");
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert!(matches!(run.sync_body().unwrap(), Some(Sync::Refused(_))));
         assert_eq!(host.0.borrow().body, "stale");
         assert!(!host.calls().iter().any(|c| c.starts_with("edit")));
@@ -755,7 +865,8 @@ mod tests {
             s.draft = true;
         }
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.open_pr().unwrap(), (41, true));
         assert_eq!(run.open_pr().unwrap(), (41, false));
         assert_eq!(
@@ -764,10 +875,7 @@ mod tests {
             "adopted, its body synced, never opened"
         );
         assert!(host.0.borrow().body.starts_with("Draft"));
-        assert_eq!(
-            board::field(db.conn_mut(), "r", "pr").unwrap().as_deref(),
-            Some("41")
-        );
+        assert_eq!(board::field(&db, "r", "pr").unwrap().as_deref(), Some("41"));
     }
 
     #[test]
@@ -775,7 +883,8 @@ mod tests {
         let (_dir, mut db, layout, host) = setup(&[("branch", "feat/r")]);
         host.0.borrow_mut().next = 7;
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
+        let fakes = hosts(&host, &FakeTracker::default());
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.open_pr().unwrap(), (7, true));
         assert_eq!(
             host.calls(),
@@ -857,7 +966,7 @@ mod tests {
     }
 
     fn field(db: &mut Board, key: &str) -> Option<String> {
-        board::field(db.conn_mut(), "r", key).unwrap()
+        board::field(db, "r", key).unwrap()
     }
 
     /// RU-R-013 — an epic files one milestone and no issue.
@@ -866,10 +975,9 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = tracker_with(|s| s.next = 3);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert!(run.files_milestone().unwrap());
-        assert_eq!(run.file_epic(None).unwrap(), (3, Action::Created));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (3, Action::Created));
         assert_eq!(
             tracker.calls(),
             ["list all", "create_milestone Retry clients"]
@@ -883,12 +991,24 @@ mod tests {
     fn ut_only_an_epic_on_a_milestone_tracker_files_a_milestone() {
         let (_dir, mut db, layout, host) = setup(&[]);
         let config = Config::default();
-        let run = run_on(&mut db, &layout, &config, &host);
-        assert!(!run.files_milestone().unwrap());
+        let tracker = FakeTracker::default();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert!(matches!(
+            run.post(Target::Run, None),
+            Ok(Filed::Issue(_, Action::Created))
+        ));
+        assert!(tracker.0.borrow().milestones.is_empty());
         let (_dir, mut db, layout, host) = epic_setup(&[]);
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker_with(|s| s.no_milestones = true));
-        assert!(!run.files_milestone().unwrap());
+        let tracker = tracker_with(|s| s.no_milestones = true);
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert!(matches!(
+            run.post(Target::Run, None),
+            Ok(Filed::Epic(EpicId { key: "issue", .. }, Action::Created))
+        ));
+        assert!(tracker.0.borrow().milestones.is_empty());
+        assert_eq!(field(&mut db, "milestone"), None);
     }
 
     /// RU-R-014 — the description holds the brief and the skeleton, the slice list is not in it.
@@ -897,9 +1017,9 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = FakeTracker::default();
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        run.file_epic(None).unwrap();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        epic(&mut run, None).unwrap();
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("## Goal\nReconnect."), "{d}");
         assert!(d.contains("## Architecture\nuse a pool"), "{d}");
@@ -923,18 +1043,18 @@ mod tests {
             );
         });
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert_eq!(run.file_epic(None).unwrap(), (3, Action::Created));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (3, Action::Created));
         let calls = tracker.calls();
         assert!(calls.contains(&"close 12".to_owned()), "{calls:?}");
         assert!(!calls.iter().any(|c| c.starts_with("edit")), "{calls:?}");
         assert_eq!(field(&mut db, "issue").as_deref(), Some("12"));
         // The issue is closed now: a rerun closes nothing again.
         tracker.0.borrow_mut().links.get_mut(&12).unwrap().open = false;
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        run.file_epic(None).unwrap();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        epic(&mut run, None).unwrap();
         assert_eq!(
             tracker.calls().iter().filter(|c| *c == "close 12").count(),
             1
@@ -947,9 +1067,9 @@ mod tests {
         let (_dir, mut db, layout, host) = epic_setup(&[]);
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "stale", true)]);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert_eq!(run.file_epic(None).unwrap(), (4, Action::Adopted));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (4, Action::Adopted));
         assert_eq!(field(&mut db, "milestone").as_deref(), Some("4"));
         assert!(tracker.calls().contains(&"set_description 4".to_owned()));
         assert!(
@@ -958,9 +1078,9 @@ mod tests {
                 .iter()
                 .any(|c| c.starts_with("create_milestone"))
         );
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert_eq!(run.file_epic(None).unwrap(), (4, Action::Recorded));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (4, Action::Recorded));
         assert_eq!(
             tracker
                 .calls()
@@ -971,9 +1091,9 @@ mod tests {
             "an unchanged description is not written again"
         );
         tracker.0.borrow_mut().milestones[0].description = "edited by hand".into();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert_eq!(run.file_epic(None).unwrap(), (4, Action::Edited));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (4, Action::Edited));
     }
 
     /// RU-R-037 — a rerun keeps the changelog entries the description already holds.
@@ -990,9 +1110,9 @@ mod tests {
         let old = crate::issue::changelog::append("old brief\n", &entry);
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, &old, true)]);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        assert_eq!(run.file_epic(None).unwrap(), (4, Action::Edited));
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        assert_eq!(epic(&mut run, None).unwrap(), (4, Action::Edited));
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("ferrule:change sum=abc"), "{d}");
         assert!(d.contains("## Goal"), "{d}");
@@ -1006,10 +1126,10 @@ mod tests {
         for fields in [&[][..], &[("milestone", "4")]] {
             let (_dir, mut db, layout, host) = epic_setup(fields);
             let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "x", false)]);
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             assert!(matches!(
-                run.file_epic(None),
+                epic(&mut run, None),
                 Err(Error::MilestoneClosed(4))
             ));
             let calls = tracker.calls();
@@ -1029,9 +1149,9 @@ mod tests {
         let tracker = tracker_with(|s| s.milestones = vec![milestone(4, "x", true)]);
         let config = Config::default();
         for _ in 0..2 {
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
-            run.file_epic(None).unwrap();
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
+            epic(&mut run, None).unwrap();
         }
         assert!(
             !tracker.calls().iter().any(|c| c.starts_with("close")),
@@ -1059,9 +1179,9 @@ mod tests {
         n: u32,
     ) -> Result<(ItemRef, Action), Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
-        run.file(Target::Slice(n), None)
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
+        filed(&mut run, Target::Slice(n), None)
     }
 
     /// The writes among the calls after the first `from`.
@@ -1142,6 +1262,65 @@ mod tests {
         assert!(line.contains("value=core"), "{line}");
     }
 
+    /// Pins that filing a slice without slices.md names the file: from the
+    /// body for an unfiled slice, from its blockers for a filed one.
+    #[test]
+    fn ut_slice_filing_without_slices_names_the_file() {
+        let (_dir, mut db, layout, host, tracker) = slice_setup();
+        file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
+        let path = layout.run_dir("r").join("slices.md");
+        std::fs::remove_file(&path).unwrap();
+        let before = tracker.calls();
+        let e = file_slice(&mut db, &layout, &host, &tracker, 1).unwrap_err();
+        assert!(matches!(&e, Error::Missing(p) if *p == path), "{e}");
+        assert_eq!(tracker.calls(), before, "refused before any host call");
+        let e = file_slice(&mut db, &layout, &host, &tracker, 2).unwrap_err();
+        assert!(
+            matches!(&e, Error::Body(body::Error::Missing(p)) if *p == path),
+            "{e}"
+        );
+    }
+
+    /// Pins that on a tracker without milestones a rerun of a filed slice
+    /// answers `recorded` without slices.md and calls no host.
+    #[test]
+    fn ut_text_slice_rerun_needs_no_slices() {
+        let (_dir, mut db, layout, host, tracker) = slice_setup();
+        tracker.0.borrow_mut().no_milestones = true;
+        let (n, _) = file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
+        std::fs::remove_file(layout.run_dir("r").join("slices.md")).unwrap();
+        let before = tracker.calls();
+        assert_eq!(
+            file_slice(&mut db, &layout, &host, &tracker, 1).unwrap(),
+            (n, Action::Recorded)
+        );
+        assert_eq!(tracker.calls(), before);
+    }
+
+    /// Pins that a rerun of a filed slice slices.md no longer lists answers
+    /// `recorded` and writes nothing: a tracker with milestones reads the
+    /// issue's links once, one without calls no host.
+    #[test]
+    fn ut_rerun_of_a_slice_no_longer_listed_writes_nothing() {
+        for prose in [false, true] {
+            let (_dir, mut db, layout, host, tracker) = slice_setup();
+            tracker.0.borrow_mut().no_milestones = prose;
+            let (n, _) = file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
+            std::fs::write(layout.run_dir("r").join("slices.md"), "# Slices\n").unwrap();
+            let before = tracker.calls().len();
+            assert_eq!(
+                file_slice(&mut db, &layout, &host, &tracker, 1).unwrap(),
+                (n.clone(), Action::Recorded)
+            );
+            let expected = if prose {
+                Vec::new()
+            } else {
+                vec![format!("links {n}")]
+            };
+            assert_eq!(tracker.calls()[before..], expected[..], "prose: {prose}");
+        }
+    }
+
     /// RU-R-024 — a slice's `Areas:` key labels it with each area the specs have; the brief's
     /// `Area:` line stands in without the key.
     #[test]
@@ -1164,7 +1343,7 @@ mod tests {
             "Area: ghost — x\n",
         )
         .unwrap();
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM card_fields WHERE key = 'slices'", [])
             .unwrap();
         tracker.0.borrow_mut().open.clear();
@@ -1195,7 +1374,7 @@ mod tests {
             open: true,
         };
         let reset = |db: &mut Board| {
-            board::set(db.conn_mut(), "r", "slices", "[20, -]").unwrap();
+            board::set(db, "r", "slices", "[20, -]").unwrap();
         };
         // Everything is there: the rerun writes nothing.
         reset(&mut db);
@@ -1245,7 +1424,7 @@ mod tests {
         )
         .unwrap();
         file_slice(&mut db, &layout, &host, &tracker, 1).unwrap();
-        let reset = |db: &mut Board| board::set(db.conn_mut(), "r", "slices", "[-]").unwrap();
+        let reset = |db: &mut Board| board::set(db, "r", "slices", "[-]").unwrap();
         reset(&mut db);
         tracker.0.borrow_mut().links.insert(
             20,
@@ -1288,13 +1467,13 @@ mod tests {
         let tracker = tracker_with(|s| s.open = vec![(31, "Retry clients".into())]);
         let config = Config::default();
         for _ in 0..2 {
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
             assert_eq!(
-                run.file(Target::Run, None).unwrap(),
+                filed(&mut run, Target::Run, None).unwrap(),
                 (ItemRef::Number(31), Action::Adopted)
             );
-            db.conn_mut()
+            db.raw()
                 .execute("DELETE FROM card_fields WHERE key = 'issue'", [])
                 .unwrap();
         }
@@ -1323,9 +1502,9 @@ mod tests {
                 s.next = 8;
                 s.open = open;
             });
-            let mut run = run_on(&mut db, &layout, &config, &host);
-            run.tracker = Box::new(tracker.clone());
-            run.file(Target::Run, reuse).unwrap();
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
+            filed(&mut run, Target::Run, reuse).unwrap();
             let calls = tracker.calls();
             assert!(
                 calls.contains(&"ensure_labels area:runs".to_owned()),
@@ -1382,9 +1561,9 @@ mod tests {
         target: Target,
     ) -> Result<(ItemRef, Action), Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
-        run.file(target, None)
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
+        filed(&mut run, target, None)
     }
 
     fn comment_on(
@@ -1394,9 +1573,9 @@ mod tests {
         tracker: &FakeTracker,
     ) -> Result<Commented, Error> {
         let config = Config::default();
-        let mut run = run_on(db, layout, &config, host);
-        run.tracker = Box::new(tracker.clone());
-        run.comment()
+        let fakes = hosts(host, tracker);
+        let mut run = run_on(db, layout, &config, &fakes);
+        commented(&mut run)
     }
 
     /// RU-R-025 — a split-off issue gets the source as its parent and carries no `Split from`
@@ -1438,7 +1617,7 @@ mod tests {
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert!(d.contains("@ann · Split off #8 — Split title"), "{d}");
         // A rerun records no second entry.
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
+        board::set(&mut db, "r", "split", "").unwrap();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
         let d = tracker.0.borrow().milestones[0].description.clone();
         assert_eq!(d.matches("ferrule:change").count(), 1, "{d}");
@@ -1506,9 +1685,9 @@ mod tests {
         std::fs::create_dir_all(layout.root.join("docs/specs/runs")).unwrap();
         let tracker = tracker_with(|s| s.next = 8);
         let config = Config::default();
-        let mut run = run_on(&mut db, &layout, &config, &host);
-        run.tracker = Box::new(tracker.clone());
-        run.file(Target::Run, None).unwrap();
+        let fakes = hosts(&host, &tracker);
+        let mut run = run_on(&mut db, &layout, &config, &fakes);
+        filed(&mut run, Target::Run, None).unwrap();
         let calls = tracker.calls();
         assert!(
             calls.contains(&"create_issue Retry clients milestone=- labels=area:runs".to_owned()),
@@ -1560,7 +1739,7 @@ mod tests {
         );
         let body = tracker.0.borrow().bodies[&8].clone();
         assert!(!body.contains("Areas:"), "{body}");
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
+        board::set(&mut db, "r", "split", "").unwrap();
         std::fs::write(layout.run_dir("r").join("split-issue.md"), SPLIT).unwrap();
         tracker.0.borrow_mut().open.clear();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
@@ -1631,7 +1810,7 @@ mod tests {
         let body = tracker.0.borrow().bodies[&8].clone();
         assert!(!body.contains("Found in"), "{body}");
         assert!(body.contains("Body of follow."), "{body}");
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         tracker.0.borrow_mut().links.insert(
@@ -1827,7 +2006,7 @@ mod tests {
         );
         // The comment goes to the run's issue alone, not an epic.
         assert_eq!(tracker.0.borrow().comments.len(), 1);
-        db.conn_mut()
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         let from = tracker.calls().len();
@@ -1926,12 +2105,12 @@ mod tests {
             Commented {
                 issue: ItemRef::Number(12),
                 action: Action::Commented,
-                milestone: Some((4, Action::Edited)),
+                epic: Some(milestone_4(Action::Edited)),
             }
         );
         let again = comment_on(&mut db, &layout, &host, &tracker).unwrap();
         assert_eq!(again.action, Action::Recorded);
-        assert_eq!(again.milestone, Some((4, Action::Recorded)));
+        assert_eq!(again.epic, Some(milestone_4(Action::Recorded)));
         assert_eq!(tracker.0.borrow().comments.len(), 1);
         assert_eq!(set_descriptions(&tracker), 1);
     }
@@ -1949,7 +2128,7 @@ mod tests {
         assert!(tracker.0.borrow().comments.is_empty());
         tracker.0.borrow_mut().fail_on = None;
         let done = comment_on(&mut db, &layout, &host, &tracker).unwrap();
-        assert_eq!(done.milestone, Some((4, Action::Recorded)));
+        assert_eq!(done.epic, Some(milestone_4(Action::Recorded)));
         assert_eq!(done.action, Action::Commented);
         assert_eq!(tracker.0.borrow().comments.len(), 1);
         assert_eq!(set_descriptions(&tracker), 1);
@@ -1970,7 +2149,7 @@ mod tests {
         );
         tracker.0.borrow_mut().fail_on = None;
         let done = comment_on(&mut db, &layout, &host, &tracker).unwrap();
-        assert_eq!(done.milestone, Some((4, Action::Edited)));
+        assert_eq!(done.epic, Some(milestone_4(Action::Edited)));
         assert_eq!(done.action, Action::Commented);
         assert_eq!(tracker.0.borrow().comments.len(), 1);
     }
@@ -1991,7 +2170,7 @@ mod tests {
             );
         });
         let done = comment_on(&mut db, &layout, &host, &tracker).unwrap();
-        assert_eq!(done.milestone, None);
+        assert_eq!(done.epic, None);
         assert_eq!(done.action, Action::Commented);
         assert!(!tracker.calls().iter().any(|c| c.starts_with("get")));
     }
@@ -2037,8 +2216,8 @@ mod tests {
         );
         assert!(body.ends_with("\n\nSplit from #12\n"), "{body}");
         tracker.0.borrow_mut().open.clear();
-        board::set(db.conn_mut(), "r", "split", "").unwrap();
-        db.conn_mut()
+        board::set(&mut db, "r", "split", "").unwrap();
+        db.raw()
             .execute("DELETE FROM events WHERE name LIKE 'posted%'", [])
             .unwrap();
         file_target(&mut db, &layout, &host, &tracker, Target::Split).unwrap();
@@ -2076,7 +2255,7 @@ mod tests {
         let text = "Kept R3.\n";
         let sum = crate::install::hash(text);
         board::log(
-            db.conn_mut(),
+            &mut db,
             "r",
             "posted=comment",
             &["issue=12".to_owned(), format!("sum={sum}")],
@@ -2088,5 +2267,103 @@ mod tests {
             (ItemRef::Number(12), Action::Commented)
         );
         assert_eq!(tracker.calls(), ["view 9", "comment 9"]);
+    }
+
+    /// BO-R-029 — a publish step or a routed thread count whose line is
+    /// rejected is not a missing card, and a rejected `moved=` line is not a
+    /// stage that cannot move.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let (_dir, mut db, layout, host) = setup(&[("pr", "41")]);
+        host.0.borrow_mut().threads = vec![crate::remote::Thread {
+            id: "t1".to_owned(),
+            comment: "c1".to_owned(),
+            path: "a.rs:1".to_owned(),
+            comments: vec![("u".to_owned(), "t".to_owned(), "b".to_owned())],
+        }];
+        let late = "2026-10-05T09:00".repeat(12);
+        let config = Config::default();
+        let fakes = hosts(&host, &FakeTracker::default());
+        let rejected = |e: Error| {
+            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(e.to_string().contains("reason=length"), "{e}");
+        };
+        let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);
+        rejected(run.log(&Entry::Pr(PrState::Draft)).unwrap_err());
+        rejected(run.route_feedback().unwrap_err());
+        db.write(|w| w.create("r.s1", board::State::InReview, &[], "t"))
+            .unwrap();
+        let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);
+        rejected(run.route_feedback().unwrap_err());
+    }
+
+    /// Pins that a comment on a slice run neither changes nor comments an
+    /// epic that another tracker recorded.
+    #[test]
+    fn ut_an_epic_of_another_tracker_is_left_alone() {
+        for (field, prose) in [(("milestone", "4"), true), (("epic", "9"), false)] {
+            let (_dir, mut db, layout, host) = setup(&[("issue", "12"), ("kind", "slice"), field]);
+            std::fs::write(layout.run_dir("r").join("issue-comment.md"), "Note.\n").unwrap();
+            let tracker = tracker_with(|s| s.no_milestones = prose);
+            let config = Config::default();
+            let fakes = hosts(&host, &tracker);
+            let mut run = run_on(&mut db, &layout, &config, &fakes);
+            let done = commented(&mut run).unwrap();
+            assert_eq!(done.epic, None, "{field:?}");
+            assert_eq!(tracker.calls(), ["view 12", "comment 12"], "{field:?}");
+        }
+    }
+
+    /// Pins the refusal line of each filing error.
+    #[test]
+    fn ut_filing_errors_keep_their_refusals() {
+        let line = |e: filing::Error| Error::from(e).refusal("post").unwrap().to_string();
+        let closed = EpicId {
+            key: "milestone",
+            id: ItemRef::Number(4),
+        };
+        assert_eq!(
+            line(filing::Error::EpicClosed(closed)),
+            "post=refused reason=milestone-closed milestone=4 hint=milestone #4 is closed; \
+             reopen it on GitHub, or retitle the draft or its Milestone: line, and rerun"
+        );
+        assert_eq!(
+            line(filing::Error::EpicStale("old".to_owned())),
+            "post=refused reason=milestone-stale hint=another run changed that text; redraft \
+             milestone-change.md against `ferrule issue milestones --view <n>` and rerun"
+        );
+        assert_eq!(
+            line(filing::Error::NoEpic),
+            "post=refused reason=no-issue \
+             hint=file the tracking issue first: ferrule issue post <slug>"
+        );
+        assert_eq!(
+            line(filing::Error::NoChange),
+            "post=refused reason=missing file=milestone-change.md \
+             hint=write the run artifact first; `ferrule prompt render` names it"
+        );
+        assert_eq!(
+            line(filing::Error::BadDependency("x".to_owned())),
+            "post=refused reason=bad-dependency value=x \
+             hint=write `Depends on:` in slices.md as slice numbers or `none`, and rerun"
+        );
+        assert_eq!(
+            line(filing::Error::NoSlices),
+            "post=refused reason=missing file=slices.md \
+             hint=write the run artifact first; `ferrule prompt render` names it"
+        );
+        assert_eq!(
+            line(filing::Error::Unfiled(2)),
+            "post=refused reason=no-slice slice=2 hint=name a slice slices.md lists"
+        );
+        assert_eq!(
+            line(filing::Error::Remote(remote::Error::NotFound(
+                "m".to_owned()
+            ))),
+            Error::Remote(remote::Error::NotFound("m".to_owned()))
+                .refusal("post")
+                .unwrap()
+                .to_string()
+        );
     }
 }

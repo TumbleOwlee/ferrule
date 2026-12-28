@@ -2,9 +2,9 @@
 //! a resolved merge concluded, a merge made by hand recorded, and the merge
 //! recorded on the run card.
 
+use crate::card::entry::Entry;
 use std::path::Path;
 
-use crate::card::board::{self, LogError};
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::git;
@@ -110,10 +110,6 @@ impl MergeRefused {
     }
 }
 
-fn short(wt: &Path, rev: &str) -> String {
-    git::out(wt, &["rev-parse", "--short", rev]).unwrap_or_default()
-}
-
 fn conflicted_paths(wt: &Path) -> usize {
     git::out(wt, &["diff", "--name-only", "--diff-filter=U"]).map_or(0, |s| s.lines().count())
 }
@@ -136,13 +132,15 @@ pub fn merge(
         Ok(p) => p,
         Err(r) => return Ok(Err(r.into())),
     };
-    let newest = db.read(|r| board::last_value(r.conn(), slug, Name::Merge))?;
-    if git::underway(&wt) == Some(git::Underway::Merge)
-        && let Err(e) = git::run(&wt, &["commit", "-q", "--no-edit"])
-    {
-        return Ok(Err(MergeRefused::Git(e)));
+    let newest = db.read(|r| r.last_value(slug, Name::Merge))?;
+    if git::underway(&wt) == Some(git::Underway::Merge) {
+        let from = git::short(&wt, "HEAD").unwrap_or_default();
+        check(db, slug, &base, &from, now)?;
+        if let Err(e) = git::run(&wt, &["commit", "-q", "--no-edit"]) {
+            return Ok(Err(MergeRefused::Git(e)));
+        }
     }
-    let old = short(&wt, "HEAD");
+    let old = git::short(&wt, "HEAD").unwrap_or_default();
     if git::is_ancestor(&wt, &base, "HEAD") {
         let parents = git::out(&wt, &["rev-list", "--parents", "-n", "1", "HEAD"])
             .map_or(0, |s| s.split_whitespace().count());
@@ -151,12 +149,13 @@ pub fn merge(
             .and_then(|n| git::commit(&wt, n))
             .is_some_and(|n| Some(n) == git::commit(&wt, "HEAD"));
         if parents >= 3 && !recorded {
-            let from = short(&wt, "HEAD^1");
+            let from = git::short(&wt, "HEAD^1").unwrap_or_default();
             log(db, slug, &old, &base, &from, now)?;
             return Ok(Ok(Merged::Recorded { head: old }));
         }
         return Ok(Ok(Merged::Unchanged { head: old }));
     }
+    check(db, slug, &base, &old, now)?;
     if let Err(e) = git::run(&wt, &["merge", "--no-ff", "--no-edit", "-q", &base]) {
         if git::underway(&wt) == Some(git::Underway::Merge) {
             return Ok(Ok(Merged::Conflict {
@@ -165,7 +164,7 @@ pub fn merge(
         }
         return Ok(Err(MergeRefused::Git(e)));
     }
-    let head = short(&wt, "HEAD");
+    let head = git::short(&wt, "HEAD").unwrap_or_default();
     log(db, slug, &head, &base, &old, now)?;
     Ok(Ok(Merged::Done { head, base }))
 }
@@ -178,18 +177,25 @@ fn log(
     from: &str,
     now: &str,
 ) -> Result<(), Error> {
-    db.write(|w| {
-        w.log(
-            slug,
-            &format!("merge={head}"),
-            &[format!("base={base}"), format!("from={from}")],
-            now,
-        )
-    })
-    .map_err(|e: LogError| match e {
-        LogError::Sql(e) => Error::Sql(e),
-        _ => Error::Card,
-    })
+    let entry = Entry::Merge {
+        head: head.to_owned(),
+        base: base.to_owned(),
+        from: from.to_owned(),
+    };
+    db.write(|w| w.record(slug, &entry, now))?;
+    Ok(())
+}
+
+/// Whether the board would take the merge's line, asked before git changes.
+/// `from`, the short head, stands in for the new head, not known yet.
+fn check(db: &Board, slug: &str, base: &str, from: &str, now: &str) -> Result<(), Error> {
+    let entry = Entry::Merge {
+        head: from.to_owned(),
+        base: base.to_owned(),
+        from: from.to_owned(),
+    };
+    db.read(|r| r.check(slug, &entry, now))?;
+    Ok(())
 }
 
 #[cfg(test)]

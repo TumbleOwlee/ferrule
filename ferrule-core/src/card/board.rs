@@ -6,8 +6,9 @@ use std::collections::HashSet;
 use std::fmt::{self, Write as _};
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::card::entry::Entry;
 use crate::card::typed::{Change, Name, Typed, Verdict};
 use crate::card::vocab::{self, Context, Reject};
 use crate::store::{Board, Reader, Writer};
@@ -367,7 +368,7 @@ pub fn stamp_minutes(s: &str) -> Option<i64> {
     Some(days * 1440 + num(11, 13)? * 60 + num(14, 16)?)
 }
 
-pub fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
+fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
     let s: Option<String> = conn
         .query_row("SELECT state FROM cards WHERE id = ?1", [id], |r| r.get(0))
         .optional()?;
@@ -395,7 +396,7 @@ pub fn file_list(value: &str) -> Vec<&str> {
 }
 
 /// One frontmatter field of a card.
-pub fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT value FROM card_fields WHERE card = ?1 AND key = ?2",
         [id, key],
@@ -405,7 +406,7 @@ pub fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<
 }
 
 /// A card's frontmatter fields in their order.
-pub fn fields(conn: &Connection, id: &str) -> rusqlite::Result<Vec<(String, String)>> {
+fn fields(conn: &Connection, id: &str) -> rusqlite::Result<Vec<(String, String)>> {
     let mut st = conn.prepare("SELECT key, value FROM card_fields WHERE card = ?1 ORDER BY pos")?;
     st.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect()
@@ -518,23 +519,23 @@ fn select(conn: &Connection, of: &Of, names: &[Name], last: bool) -> rusqlite::R
 
 /// A card's log lines that are one of `names` (every line when empty),
 /// oldest first.
-pub fn events(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
+fn events(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
     select(conn, &Of::Card(id), names, false)
 }
 
 /// The log lines of every card of run `run` that are one of `names`
 /// (every line when empty), in the order they were logged.
-pub fn run_events(conn: &Connection, run: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
+fn run_events(conn: &Connection, run: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
     select(conn, &Of::Run(run), names, false)
 }
 
 /// A card's newest log line that is one of `names`.
-pub fn last_event(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
+fn last_event(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
     Ok(select(conn, &Of::Card(id), names, true)?.pop())
 }
 
 /// The value of a card's newest `name` line.
-pub fn last_value(conn: &Connection, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+fn last_value(conn: &Connection, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT value FROM events WHERE card = ?1 AND name = ?2 ORDER BY id DESC LIMIT 1",
@@ -547,7 +548,7 @@ pub fn last_value(conn: &Connection, id: &str, name: Name) -> rusqlite::Result<O
 
 /// The value a card last logged under `key`: a `<key>=` event's own value
 /// or a `key=` on any line, whichever is newer; free text never counts.
-pub fn last_logged(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+fn last_logged(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT v FROM (
              SELECT id, -1 AS idx, value AS v FROM events
@@ -565,7 +566,7 @@ pub fn last_logged(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<O
 
 /// The `sha=` of every `gauntlet=pass` on a card logged after its last
 /// `rebase=`, oldest first.
-pub fn pass_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+fn pass_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     let mut shas = Vec::new();
     for e in events(conn, id, &[Name::Gauntlet, Name::Rebase])? {
         match e.typed() {
@@ -583,7 +584,7 @@ pub fn pass_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
 
 /// The `sha=` of every `gauntlet=pass` and the value of every `pushed=` on a
 /// card logged after its last `rebase=`, oldest first.
-pub fn verified_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+fn verified_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
     let mut shas = Vec::new();
     for e in events(conn, id, &[Name::Gauntlet, Name::Pushed, Name::Rebase])? {
         match e.typed() {
@@ -603,7 +604,7 @@ pub fn verified_shas(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String
 /// The value of the run card's newest `pushed=`; a card with none but a
 /// `pr` (a run pushed before `pushed=`) takes the `sha=` of its newest
 /// `gauntlet=pass`, a later `gauntlet=fail` or `rebase=` not hiding it.
-pub fn last_pushed(conn: &Connection, run: &str) -> rusqlite::Result<Option<String>> {
+fn last_pushed(conn: &Connection, run: &str) -> rusqlite::Result<Option<String>> {
     let log = events(conn, run, &[Name::Gauntlet, Name::Pushed])?;
     let pushed = log.iter().rev().find_map(|e| match e.typed() {
         Typed::Pushed { sha } => Some(sha.to_owned()),
@@ -627,7 +628,7 @@ pub fn last_pushed(conn: &Connection, run: &str) -> rusqlite::Result<Option<Stri
 /// Whether the run card's newest `rebase=` is newer than its newest
 /// `pushed=`, or than its newest `gauntlet=pass` when it has no `pushed=` but
 /// a `pr`; a run never pushed has nothing to force.
-pub fn rebased_since_push(conn: &Connection, run: &str) -> rusqlite::Result<bool> {
+fn rebased_since_push(conn: &Connection, run: &str) -> rusqlite::Result<bool> {
     let newest = |name: &str, extra: &str| -> rusqlite::Result<Option<i64>> {
         conn.query_row(
             &format!("SELECT MAX(id) FROM events WHERE card = ?1 AND name = ?2{extra}"),
@@ -648,7 +649,7 @@ pub fn rebased_since_push(conn: &Connection, run: &str) -> rusqlite::Result<bool
 
 /// IDs of run `run`'s requirements reworded after filing, from the
 /// `spec-delta <ID> changed origin=…` lines on any of its cards.
-pub fn reworded_ids(conn: &Connection, run: &str) -> rusqlite::Result<HashSet<String>> {
+fn reworded_ids(conn: &Connection, run: &str) -> rusqlite::Result<HashSet<String>> {
     Ok(run_events(conn, run, &[Name::SpecDelta])?
         .iter()
         .filter_map(|e| match e.typed() {
@@ -669,7 +670,7 @@ const NAMED: &str = "(?2 IS NULL OR rtrim(e.name, '=') = rtrim(?2, '='))";
 
 /// A card's log lines as `(at, body)` for display, oldest first; `event`
 /// (with or without its `=`) keeps that event's lines.
-pub fn log_lines(
+fn log_lines(
     conn: &Connection,
     id: &str,
     event: Option<&str>,
@@ -684,7 +685,7 @@ pub fn log_lines(
 /// Every log line of run `run`'s cards as `(card, at, body)` for display,
 /// in the order they were logged; `event` (with or without its `=`) keeps
 /// that event's lines.
-pub fn run_log_lines(
+fn run_log_lines(
     conn: &Connection,
     run: &str,
     event: Option<&str>,
@@ -700,7 +701,7 @@ pub fn run_log_lines(
 }
 
 /// The card as markdown: frontmatter (with its state) and the log.
-pub fn show(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+fn show(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     let Some(st) = state(conn, id)? else {
         return Ok(None);
     };
@@ -721,7 +722,7 @@ pub fn show(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
 }
 
 /// Every card, parent before its stages, runs in name order.
-pub fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
+fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
     let mut st = conn.prepare(
         "SELECT id, state FROM cards
          ORDER BY run, stage IS NOT NULL, length(stage), stage",
@@ -738,7 +739,7 @@ pub fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
 }
 
 /// A run's stage cards as `(n, id, state)`, in stage order.
-pub fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
     let mut st =
         conn.prepare("SELECT id, stage, state FROM cards WHERE run = ?1 AND stage IS NOT NULL")?;
     let rows = st.query_map([run], |r| {
@@ -799,28 +800,14 @@ impl From<rusqlite::Error> for CardError {
     }
 }
 
-/// Creates a card in `state` with its frontmatter fields.
-pub fn create(
-    conn: &mut Connection,
-    id: &str,
-    state: State,
-    fields: &[(String, String)],
-    now: &str,
-) -> Result<(), CardError> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    insert(&tx, id, state, fields, now)?;
-    tx.commit()?;
-    Ok(())
-}
-
 /// A card to create with its first log lines.
 #[derive(Debug, Clone)]
 pub struct NewCard {
     pub id: String,
     pub state: State,
     pub fields: Vec<(String, String)>,
-    /// `(event, args)`, each checked against the vocabulary.
-    pub log: Vec<(String, Vec<String>)>,
+    /// Each checked against the vocabulary.
+    pub log: Vec<Entry>,
 }
 
 #[derive(Debug)]
@@ -851,77 +838,10 @@ impl std::error::Error for BatchError {
     }
 }
 
-/// Creates every card and logs its lines, all or nothing.
-pub fn create_all(conn: &mut Connection, cards: &[NewCard], now: &str) -> Result<(), BatchError> {
-    let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    insert_all(&tx, cards, now)?;
-    tx.commit().map_err(sql)
-}
-
-/// Sets `fields` on `id`, moves it to `to` (refused as `move_card` refuses)
-/// and creates `create`, all or nothing: a refused move writes no field
-/// and no card.
-pub fn set_move_create(
-    conn: &mut Connection,
-    id: &str,
-    fields: &[(String, String)],
-    to: State,
-    create: &[NewCard],
-    now: &str,
-) -> Result<(), BatchError> {
-    let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    set_in(&tx, id, fields).map_err(|e| BatchError::Card(id.to_owned(), e))?;
-    move_in(&tx, id, to, now, &|_, _| false).map_err(|e| BatchError::Move(id.to_owned(), e))?;
-    insert_all(&tx, create, now)?;
-    tx.commit().map_err(sql)
-}
-
-pub(crate) fn insert_all(
-    conn: &Connection,
-    cards: &[NewCard],
-    now: &str,
-) -> Result<(), BatchError> {
-    for c in cards {
-        insert(conn, &c.id, c.state, &c.fields, now)
-            .map_err(|e| BatchError::Card(c.id.clone(), e))?;
-        for (event, args) in &c.log {
-            append(conn, &c.id, event, args, now, vocab::READ_BUDGET, false)
-                .map_err(|e| BatchError::Log(c.id.clone(), e))?;
-        }
+impl From<rusqlite::Error> for BatchError {
+    fn from(e: rusqlite::Error) -> Self {
+        BatchError::Card(String::new(), CardError::Sql(e))
     }
-    Ok(())
-}
-
-/// Deletes `delete`, logs `parent_log` on `parent` and creates `create`,
-/// all or nothing.
-pub fn replace_cards(
-    conn: &mut Connection,
-    parent: &str,
-    delete: &[String],
-    parent_log: &[(String, Vec<String>)],
-    create: &[NewCard],
-    now: &str,
-) -> Result<(), BatchError> {
-    let sql = |e: rusqlite::Error| BatchError::Card(String::new(), CardError::Sql(e));
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(sql)?;
-    for (event, args) in parent_log {
-        append(&tx, parent, event, args, now, vocab::READ_BUDGET, false)
-            .map_err(|e| BatchError::Log(parent.to_owned(), e))?;
-    }
-    for id in delete {
-        tx.execute("DELETE FROM cards WHERE id = ?1", [id])
-            .map_err(sql)?;
-    }
-    insert_all(&tx, create, now)?;
-    tx.commit().map_err(sql)
 }
 
 fn insert(
@@ -951,25 +871,6 @@ fn insert(
             params![id, pos, k, v],
         )?;
     }
-    Ok(())
-}
-
-/// Sets one frontmatter field; an empty value removes it.
-pub fn set(conn: &mut Connection, id: &str, key: &str, value: &str) -> Result<(), CardError> {
-    set_all(conn, id, &[(key.to_owned(), value.to_owned())])
-}
-
-/// Sets frontmatter fields in one transaction: every key is checked first,
-/// and nothing is written when one is refused. An empty value removes a
-/// field.
-pub fn set_all(
-    conn: &mut Connection,
-    id: &str,
-    fields: &[(String, String)],
-) -> Result<(), CardError> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    set_in(&tx, id, fields)?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -1032,40 +933,9 @@ impl From<rusqlite::Error> for LogError {
     }
 }
 
-/// Appends one event inside the caller's transaction; [`log`] opens its own.
-pub(crate) fn log_in(conn: &Connection, id: &str, event: &str, now: &str) -> Result<(), LogError> {
-    append(conn, id, event, &[], now, vocab::READ_BUDGET, false)
-}
-
-/// Validates one event against the vocabulary and the card, and appends it.
-pub fn log(
-    conn: &mut Connection,
-    id: &str,
-    event: &str,
-    args: &[String],
-    now: &str,
-) -> Result<(), LogError> {
-    log_with_budget(conn, id, event, args, now, vocab::READ_BUDGET, false)
-}
-
-/// [`log`] with the project's `read` budget; `agent` is a line from
-/// `ferrule board log`, which may not carry an event only ferrule writes.
-pub fn log_with_budget(
-    conn: &mut Connection,
-    id: &str,
-    event: &str,
-    args: &[String],
-    now: &str,
-    read_budget: usize,
-    agent: bool,
-) -> Result<(), LogError> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    append(&tx, id, event, args, now, read_budget, agent)?;
-    tx.commit()?;
-    Ok(())
-}
-
-fn append(
+/// The line [`append`] would store, checked against the card and the
+/// vocabulary.
+fn checked(
     conn: &Connection,
     id: &str,
     event: &str,
@@ -1073,7 +943,7 @@ fn append(
     now: &str,
     read_budget: usize,
     agent: bool,
-) -> Result<(), LogError> {
+) -> Result<vocab::Line, LogError> {
     let Some(st) = state(conn, id)? else {
         return Err(LogError::Card);
     };
@@ -1101,6 +971,19 @@ fn append(
             spec,
         }));
     }
+    Ok(line)
+}
+
+fn append(
+    conn: &Connection,
+    id: &str,
+    event: &str,
+    args: &[String],
+    now: &str,
+    read_budget: usize,
+    agent: bool,
+) -> Result<(), LogError> {
+    let line = checked(conn, id, event, args, now, read_budget, agent)?;
     insert_event(conn, id, now, line.name, &line.parts, &line.body)?;
     Ok(())
 }
@@ -1159,7 +1042,8 @@ pub(crate) fn backfill_args(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 /// A log line's args as `(key, value)` in order; a positional has no key.
-pub fn event_args(
+#[cfg(test)]
+pub(crate) fn event_args(
     conn: &Connection,
     event: i64,
 ) -> rusqlite::Result<Vec<(Option<String>, String)>> {
@@ -1244,13 +1128,12 @@ pub enum MoveError {
 }
 
 impl MoveError {
-    /// The refusal line of moving card `id` to `to`; `None` for a state
-    /// database error.
+    /// The refusal line of moving card `id` to `to`; `None` for a rejected
+    /// `moved=` line and a state database error.
     #[must_use]
     pub fn refusal(&self, id: &str, to: State) -> Option<crate::refusal::Refusal> {
         match self {
             MoveError::Card => Some(crate::refusal::Refusal::card("card-move")),
-            MoveError::Log(r) => Some(r.refusal()),
             MoveError::Refused {
                 from,
                 reason,
@@ -1268,7 +1151,7 @@ impl MoveError {
                         .exit(crate::refusal::Exit::Usage),
                 )
             }
-            MoveError::Sql(_) => None,
+            MoveError::Log(_) | MoveError::Sql(_) => None,
         }
     }
 }
@@ -1300,64 +1183,6 @@ impl From<rusqlite::Error> for MoveError {
     fn from(e: rusqlite::Error) -> Self {
         MoveError::Sql(e)
     }
-}
-
-/// Moves a card, refusing what the board's rules forbid, and logs
-/// `moved=<state>` in the same transaction. Moving to the current state is
-/// a no-op. `contains(commit, head)` tells whether `head` holds `commit`;
-/// a stage's done move asks it of each verified sha.
-pub fn move_card(
-    conn: &mut Connection,
-    id: &str,
-    to: State,
-    now: &str,
-    contains: &dyn Fn(&str, &str) -> bool,
-) -> Result<(), MoveError> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    move_in(&tx, id, to, now, contains)?;
-    tx.commit()?;
-    Ok(())
-}
-
-fn move_in(
-    tx: &Connection,
-    id: &str,
-    to: State,
-    now: &str,
-    contains: &dyn Fn(&str, &str) -> bool,
-) -> Result<(), MoveError> {
-    let Some(from) = state(tx, id)? else {
-        return Err(MoveError::Card);
-    };
-    if from == to {
-        return Ok(());
-    }
-    if let Some((reason, commit)) = refusal(tx, &CardId::parse(id), from, to, contains)? {
-        return Err(MoveError::Refused {
-            from,
-            reason,
-            commit,
-        });
-    }
-    tx.execute(
-        "UPDATE cards SET state = ?1 WHERE id = ?2",
-        [to.as_str(), id],
-    )?;
-    match append(
-        tx,
-        id,
-        &format!("moved={to}"),
-        &[],
-        now,
-        vocab::READ_BUDGET,
-        false,
-    ) {
-        Ok(()) => {}
-        Err(LogError::Sql(e)) => return Err(MoveError::Sql(e)),
-        Err(LogError::Card) => return Err(MoveError::Card),
-        Err(LogError::Reject(r)) => return Err(MoveError::Log(r)),
-    }
-    Ok(())
 }
 
 fn refusal(
@@ -1484,85 +1309,23 @@ impl From<rusqlite::Error> for ImportError {
     }
 }
 
-/// Loads every card of a markdown board (`<board>/<state>/<id>.md`) in one
-/// transaction: all or nothing. Returns the number of cards.
-pub fn import(conn: &mut Connection, board: &Path, now: &str) -> Result<usize, ImportError> {
-    let mut files = Vec::new();
-    for st in State::ALL {
-        let dir = board.join(st.as_str());
-        let entries = match std::fs::read_dir(&dir) {
-            Ok(e) => e,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(ImportError::Io(e)),
-        };
-        for entry in entries {
-            let path = entry.map_err(ImportError::Io)?.path();
-            if path.extension().is_some_and(|e| e == "md") {
-                files.push((st, path));
-            }
-        }
-    }
-    files.sort_by(|a, b| a.1.cmp(&b.1));
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    for (st, path) in &files {
-        let shown = path.display().to_string();
-        let bad = |problem: String| ImportError::Card {
-            path: shown.clone(),
-            problem,
-        };
-        let id = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or_else(|| bad("file name is not UTF-8".to_owned()))?;
-        let text = std::fs::read_to_string(path).map_err(ImportError::Io)?;
-        let card = parse_card(&text);
-        let cid = CardId::parse(id);
-        let mut fields = Vec::new();
-        for (k, v) in card.fields {
-            match k.as_str() {
-                "id" if v != id => return Err(bad(format!("id: {v} differs from the file name"))),
-                "parent" if cid.stage.is_none() || v != cid.run => {
-                    return Err(bad(format!("parent: {v} differs from the card id")));
-                }
-                "state" if State::parse(&v).is_none() => {
-                    return Err(bad(format!("state: {v} is not a card state")));
-                }
-                "state" if State::parse(&v) != Some(*st) => {
-                    return Err(bad(format!("state: {v} differs from the {st} directory")));
-                }
-                "id" | "parent" | "state" => {}
-                k if cid.stage.is_none() && RETIRED_FIELDS.contains(&k) => {}
-                _ => fields.push((k, v)),
-            }
-        }
-        match insert(&tx, id, *st, &fields, now) {
-            Ok(()) => {}
-            Err(CardError::Exists) => return Err(ImportError::Exists(id.to_owned())),
-            Err(CardError::Field(k)) => {
-                return Err(bad(format!("unknown frontmatter key {k}")));
-            }
-            Err(CardError::Id) => return Err(bad(format!("{id} is not a card id: {SLUG_HINT}"))),
-            Err(CardError::Sql(e)) => return Err(ImportError::Sql(e)),
-            // Insert looks no card up by id.
-            Err(e @ CardError::Card) => return Err(bad(e.to_string())),
-        }
-        for (at, body) in card.events {
-            if !valid_stamp(&at) {
-                return Err(bad(format!(
-                    "log stamp {at} is not a stamp like 2026-01-02T14:02"
-                )));
-            }
-            let (name, parts) = vocab::parse(&body);
-            insert_event(&tx, id, &at, name, &parts, &body)?;
-        }
-    }
-    tx.commit()?;
-    Ok(files.len())
-}
-
-/// The board reads, over a snapshot; each is the free function of the
-/// same name.
+/// The board reads, over a snapshot.
 impl Reader<'_> {
+    /// Whether the board would take `entry`'s line on `id`; writes nothing.
+    pub fn check(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+        let (event, args) = entry.words();
+        checked(
+            self.conn(),
+            id,
+            &event,
+            &args,
+            now,
+            vocab::READ_BUDGET,
+            false,
+        )?;
+        Ok(())
+    }
+
     pub fn state(&self, id: &str) -> rusqlite::Result<Option<State>> {
         state(self.conn(), id)
     }
@@ -1581,6 +1344,18 @@ impl Reader<'_> {
 
     pub fn run_events(&self, run: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
         run_events(self.conn(), run, names)
+    }
+
+    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+        stages(self.conn(), run)
+    }
+
+    pub fn last_event(&self, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
+        last_event(self.conn(), id, names)
+    }
+
+    pub fn last_value(&self, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+        last_value(self.conn(), id, name)
     }
 
     pub fn last_logged(&self, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
@@ -1630,24 +1405,22 @@ impl Reader<'_> {
     pub fn all(&self) -> rusqlite::Result<Vec<(String, State)>> {
         all(self.conn())
     }
+
+    /// Card `card`'s worktree: its `worktree` field, or run `slug`'s default
+    /// place under `.ferrule/worktrees/`.
+    pub fn worktree(
+        &self,
+        layout: &crate::project::Layout,
+        slug: &str,
+        card: &str,
+    ) -> rusqlite::Result<std::path::PathBuf> {
+        Ok(self
+            .field(card, "worktree")?
+            .map_or_else(|| layout.worktree(slug), |w| layout.resolve(&w)))
+    }
 }
 
-/// Card `card`'s worktree: its `worktree` field, or run `slug`'s default
-/// place under `.ferrule/worktrees/`.
-pub fn worktree(
-    conn: &Connection,
-    layout: &crate::project::Layout,
-    slug: &str,
-    card: &str,
-) -> rusqlite::Result<std::path::PathBuf> {
-    Ok(
-        field(conn, card, "worktree")?
-            .map_or_else(|| layout.worktree(slug), |w| layout.resolve(&w)),
-    )
-}
-
-/// The board writes, inside the writer's transaction; each is the free
-/// function of the same name.
+/// The board writes, inside the writer's transaction.
 impl Writer<'_> {
     pub fn create(
         &self,
@@ -1659,14 +1432,39 @@ impl Writer<'_> {
         insert(self.conn(), id, state, fields, now)
     }
 
+    /// Creates every card and logs its lines.
+    pub fn create_all(&self, cards: &[NewCard], now: &str) -> Result<(), BatchError> {
+        for c in cards {
+            insert(self.conn(), &c.id, c.state, &c.fields, now)
+                .map_err(|e| BatchError::Card(c.id.clone(), e))?;
+            for entry in &c.log {
+                self.record(&c.id, entry, now)
+                    .map_err(|e| BatchError::Log(c.id.clone(), e))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes card `id`; an absent card is no error.
+    pub fn remove(&self, id: &str) -> Result<(), crate::store::Error> {
+        self.conn()
+            .execute("DELETE FROM cards WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), CardError> {
         set_in(self.conn(), id, fields)
     }
 
-    pub fn log(&self, id: &str, event: &str, args: &[String], now: &str) -> Result<(), LogError> {
-        self.log_with_budget(id, event, args, now, vocab::READ_BUDGET, false)
+    /// Appends `entry`'s line.
+    pub fn record(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+        let (event, args) = entry.words();
+        self.log_with_budget(id, &event, &args, now, vocab::READ_BUDGET, false)
     }
 
+    /// Validates one event against the vocabulary and the card, and appends
+    /// it. `read_budget` is the project's; `agent` is a line from `ferrule
+    /// board log`, which may not carry an event only ferrule writes.
     pub fn log_with_budget(
         &self,
         id: &str,
@@ -1679,6 +1477,10 @@ impl Writer<'_> {
         append(self.conn(), id, event, args, now, read_budget, agent)
     }
 
+    /// Moves a card, refusing what the board's rules forbid, and logs
+    /// `moved=<state>` in the same transaction. Moving to the current state is
+    /// a no-op. `contains(commit, head)` tells whether `head` holds `commit`;
+    /// a stage's done move asks it of each verified sha.
     pub fn move_card(
         &self,
         id: &str,
@@ -1686,23 +1488,299 @@ impl Writer<'_> {
         now: &str,
         contains: &dyn Fn(&str, &str) -> bool,
     ) -> Result<(), MoveError> {
-        move_in(self.conn(), id, to, now, contains)
+        let conn = self.conn();
+        let Some(from) = state(conn, id)? else {
+            return Err(MoveError::Card);
+        };
+        if from == to {
+            return Ok(());
+        }
+        if let Some((reason, commit)) = refusal(conn, &CardId::parse(id), from, to, contains)? {
+            return Err(MoveError::Refused {
+                from,
+                reason,
+                commit,
+            });
+        }
+        conn.execute(
+            "UPDATE cards SET state = ?1 WHERE id = ?2",
+            [to.as_str(), id],
+        )?;
+        match self.record(id, &Entry::Moved(to), now) {
+            Ok(()) => {}
+            Err(LogError::Sql(e)) => return Err(MoveError::Sql(e)),
+            Err(LogError::Card) => return Err(MoveError::Card),
+            Err(LogError::Reject(r)) => return Err(MoveError::Log(r)),
+        }
+        Ok(())
     }
 }
 
 impl Board {
-    /// [`import`] into this board: one transaction of its own around the
-    /// file reads.
+    /// Loads every card of a markdown board (`<board>/<state>/<id>.md`) in
+    /// one transaction, around the file reads: all or nothing. Returns the
+    /// number of cards.
     pub fn import(&mut self, board: &Path, now: &str) -> Result<usize, ImportError> {
-        import(self.conn_mut(), board, now)
+        let mut files = Vec::new();
+        for st in State::ALL {
+            let dir = board.join(st.as_str());
+            let entries = match std::fs::read_dir(&dir) {
+                Ok(e) => e,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(ImportError::Io(e)),
+            };
+            for entry in entries {
+                let path = entry.map_err(ImportError::Io)?.path();
+                if path.extension().is_some_and(|e| e == "md") {
+                    files.push((st, path));
+                }
+            }
+        }
+        files.sort_by(|a, b| a.1.cmp(&b.1));
+        self.write(|w| {
+            for (st, path) in &files {
+                let shown = path.display().to_string();
+                let bad = |problem: String| ImportError::Card {
+                    path: shown.clone(),
+                    problem,
+                };
+                let id = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or_else(|| bad("file name is not UTF-8".to_owned()))?;
+                let text = std::fs::read_to_string(path).map_err(ImportError::Io)?;
+                let card = parse_card(&text);
+                let cid = CardId::parse(id);
+                let mut fields = Vec::new();
+                for (k, v) in card.fields {
+                    match k.as_str() {
+                        "id" if v != id => {
+                            return Err(bad(format!("id: {v} differs from the file name")));
+                        }
+                        "parent" if cid.stage.is_none() || v != cid.run => {
+                            return Err(bad(format!("parent: {v} differs from the card id")));
+                        }
+                        "state" if State::parse(&v).is_none() => {
+                            return Err(bad(format!("state: {v} is not a card state")));
+                        }
+                        "state" if State::parse(&v) != Some(*st) => {
+                            return Err(bad(format!("state: {v} differs from the {st} directory")));
+                        }
+                        "id" | "parent" | "state" => {}
+                        k if cid.stage.is_none() && RETIRED_FIELDS.contains(&k) => {}
+                        _ => fields.push((k, v)),
+                    }
+                }
+                match insert(w.conn(), id, *st, &fields, now) {
+                    Ok(()) => {}
+                    Err(CardError::Exists) => return Err(ImportError::Exists(id.to_owned())),
+                    Err(CardError::Field(k)) => {
+                        return Err(bad(format!("unknown frontmatter key {k}")));
+                    }
+                    Err(CardError::Id) => {
+                        return Err(bad(format!("{id} is not a card id: {SLUG_HINT}")));
+                    }
+                    Err(CardError::Sql(e)) => return Err(ImportError::Sql(e)),
+                    // Insert looks no card up by id.
+                    Err(e @ CardError::Card) => return Err(bad(e.to_string())),
+                }
+                for (at, body) in card.events {
+                    if !valid_stamp(&at) {
+                        return Err(bad(format!(
+                            "log stamp {at} is not a stamp like 2026-01-02T14:02"
+                        )));
+                    }
+                    let (name, parts) = vocab::parse(&body);
+                    insert_event(w.conn(), id, &at, name, &parts, &body)?;
+                }
+            }
+            Ok(files.len())
+        })
+    }
+}
+
+/// The board's reads and writes, one transaction each, for tests that
+/// seed or inspect one card.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::collections::HashSet;
+
+    pub(crate) use super::*;
+
+    pub(crate) fn state(db: &Board, id: &str) -> rusqlite::Result<Option<State>> {
+        db.read(|r| r.state(id))
+    }
+
+    pub(crate) fn field(db: &Board, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+        db.read(|r| r.field(id, key))
+    }
+
+    pub(crate) fn fields(db: &Board, id: &str) -> rusqlite::Result<Vec<(String, String)>> {
+        db.read(|r| r.fields(id))
+    }
+
+    pub(crate) fn events(db: &Board, id: &str, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
+        db.read(|r| r.events(id, names))
+    }
+
+    pub(crate) fn run_events(
+        db: &Board,
+        run: &str,
+        names: &[Name],
+    ) -> rusqlite::Result<Vec<Event>> {
+        db.read(|r| r.run_events(run, names))
+    }
+
+    pub(crate) fn last_event(
+        db: &Board,
+        id: &str,
+        names: &[Name],
+    ) -> rusqlite::Result<Option<Event>> {
+        db.read(|r| r.last_event(id, names))
+    }
+
+    pub(crate) fn last_value(db: &Board, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+        db.read(|r| r.last_value(id, name))
+    }
+
+    pub(crate) fn last_logged(db: &Board, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+        db.read(|r| r.last_logged(id, key))
+    }
+
+    pub(crate) fn pass_shas(db: &Board, id: &str) -> rusqlite::Result<Vec<String>> {
+        db.read(|r| r.pass_shas(id))
+    }
+
+    pub(crate) fn verified_shas(db: &Board, id: &str) -> rusqlite::Result<Vec<String>> {
+        db.read(|r| r.verified_shas(id))
+    }
+
+    pub(crate) fn last_pushed(db: &Board, run: &str) -> rusqlite::Result<Option<String>> {
+        db.read(|r| r.last_pushed(run))
+    }
+
+    pub(crate) fn rebased_since_push(db: &Board, run: &str) -> rusqlite::Result<bool> {
+        db.read(|r| r.rebased_since_push(run))
+    }
+
+    pub(crate) fn reworded_ids(db: &Board, run: &str) -> rusqlite::Result<HashSet<String>> {
+        db.read(|r| r.reworded_ids(run))
+    }
+
+    pub(crate) fn log_lines(
+        db: &Board,
+        id: &str,
+        event: Option<&str>,
+    ) -> rusqlite::Result<Vec<(String, String)>> {
+        db.read(|r| r.log_lines(id, event))
+    }
+
+    pub(crate) fn run_log_lines(
+        db: &Board,
+        run: &str,
+        event: Option<&str>,
+    ) -> rusqlite::Result<Vec<(String, String, String)>> {
+        db.read(|r| r.run_log_lines(run, event))
+    }
+
+    pub(crate) fn stages(db: &Board, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+        db.read(|r| r.stages(run))
+    }
+
+    pub(crate) fn create(
+        db: &mut Board,
+        id: &str,
+        state: State,
+        fields: &[(String, String)],
+        now: &str,
+    ) -> Result<(), CardError> {
+        db.write(|w| w.create(id, state, fields, now))
+    }
+
+    pub(crate) fn create_all(
+        db: &mut Board,
+        cards: &[NewCard],
+        now: &str,
+    ) -> Result<(), BatchError> {
+        db.write(|w| w.create_all(cards, now))
+    }
+
+    pub(crate) fn set_all(
+        db: &mut Board,
+        id: &str,
+        fields: &[(String, String)],
+    ) -> Result<(), CardError> {
+        db.write(|w| w.set_all(id, fields))
+    }
+
+    pub(crate) fn record(
+        db: &mut Board,
+        id: &str,
+        entry: &Entry,
+        now: &str,
+    ) -> Result<(), LogError> {
+        db.write(|w| w.record(id, entry, now))
+    }
+
+    pub(crate) fn move_card(
+        db: &mut Board,
+        id: &str,
+        to: State,
+        now: &str,
+        contains: &dyn Fn(&str, &str) -> bool,
+    ) -> Result<(), MoveError> {
+        db.write(|w| w.move_card(id, to, now, contains))
+    }
+
+    pub(crate) fn log_with_budget(
+        db: &mut Board,
+        id: &str,
+        event: &str,
+        args: &[String],
+        now: &str,
+        read_budget: usize,
+        agent: bool,
+    ) -> Result<(), LogError> {
+        db.write(|w| w.log_with_budget(id, event, args, now, read_budget, agent))
+    }
+
+    pub(crate) fn set(db: &mut Board, id: &str, key: &str, value: &str) -> Result<(), CardError> {
+        set_all(db, id, &[(key.to_owned(), value.to_owned())])
+    }
+
+    pub(crate) fn log(
+        db: &mut Board,
+        id: &str,
+        event: &str,
+        args: &[String],
+        now: &str,
+    ) -> Result<(), LogError> {
+        log_with_budget(db, id, event, args, now, vocab::READ_BUDGET, false)
+    }
+
+    pub(crate) fn event_args(
+        db: &Board,
+        event: i64,
+    ) -> rusqlite::Result<Vec<(Option<String>, String)>> {
+        db.read(|r| super::event_args(r.conn(), event))
+    }
+
+    /// [`super::insert_body`] on `db`.
+    pub(crate) fn insert_body(db: &mut Board, id: &str, at: &str, body: &str) {
+        super::insert_body(db.raw(), id, at, body);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::testing::{
+        create, event_args, events, field, fields, insert_body, last_event, last_logged,
+        last_pushed, last_value, log, log_lines, move_card, pass_shas, rebased_since_push,
+        reworded_ids, run_events, run_log_lines, stages, state, verified_shas,
+    };
     use super::*;
 
-    use crate::store::{DIR, FILE, Store};
+    use crate::store::{Board, Build, Site};
 
     /// The `files` value parses to its paths.
     #[test]
@@ -1713,8 +1791,8 @@ mod tests {
         assert!(file_list("").is_empty());
     }
 
-    fn raw(s: &Store, card: &str, at: &str, body: &str) {
-        insert_body(&s.conn, card, at, body);
+    fn raw(s: &mut Board, card: &str, at: &str, body: &str) {
+        insert_body(s, card, at, body);
     }
 
     #[test]
@@ -1766,7 +1844,7 @@ mod tests {
         assert!(parse_card_id("../x.s3").is_err());
         let mut s = store();
         assert!(matches!(
-            create(&mut s.conn, "../x", State::Open, &[], "t"),
+            create(&mut s, "../x", State::Open, &[], "t"),
             Err(CardError::Id)
         ));
     }
@@ -1774,29 +1852,34 @@ mod tests {
     #[test]
     fn ut_reworded_needs_origin_among_leading_keys() {
         let mut s = store();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        create(&mut s.conn, "r.s1", State::Open, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
         raw(
-            &s,
+            &mut s,
             "r",
             "t",
             "spec-delta MB-R-294 changed origin=user popup",
         );
         raw(
-            &s,
+            &mut s,
             "r.s1",
             "t",
             "spec-delta MB-R-301 changed quote=\"a b\" origin=user box",
         );
         raw(
-            &s,
+            &mut s,
             "r",
             "t",
             "spec-delta MB-R-302 changed popup origin=user",
         );
-        raw(&s, "r", "t", "spec-delta MB-R-303 added origin=user");
-        raw(&s, "r", "t", "note spec-delta MB-R-304 changed origin=user");
-        let mut ids: Vec<String> = reworded_ids(&s.conn, "r").unwrap().into_iter().collect();
+        raw(&mut s, "r", "t", "spec-delta MB-R-303 added origin=user");
+        raw(
+            &mut s,
+            "r",
+            "t",
+            "note spec-delta MB-R-304 changed origin=user",
+        );
+        let mut ids: Vec<String> = reworded_ids(&s, "r").unwrap().into_iter().collect();
         ids.sort();
         assert_eq!(ids, ["MB-R-294", "MB-R-301"]);
     }
@@ -1853,38 +1936,24 @@ mod tests {
         );
     }
 
-    fn store() -> Store {
-        Store::memory().unwrap()
+    fn store() -> Board {
+        Board::memory().unwrap()
     }
 
     #[test]
     fn ut_move_logs_and_rolls_back_together() {
         let mut s = store();
         let f = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-        create(
-            &mut s.conn,
-            "r",
-            State::Open,
-            &[f("gate2", "2026-10-03")],
-            "t",
-        )
-        .unwrap();
-        create(
-            &mut s.conn,
-            "r.s1",
-            State::Open,
-            &[f("blocked-by", "[s0]")],
-            "t",
-        )
-        .unwrap();
-        create(&mut s.conn, "r.s0", State::Done, &[], "t").unwrap();
-        move_card(&mut s.conn, "r", State::InProgress, "t1", &|_, _| false).unwrap();
-        move_card(&mut s.conn, "r.s1", State::InProgress, "t2", &|_, _| false).unwrap();
+        create(&mut s, "r", State::Open, &[f("gate2", "2026-10-03")], "t").unwrap();
+        create(&mut s, "r.s1", State::Open, &[f("blocked-by", "[s0]")], "t").unwrap();
+        create(&mut s, "r.s0", State::Done, &[], "t").unwrap();
+        move_card(&mut s, "r", State::InProgress, "t1", &|_, _| false).unwrap();
+        move_card(&mut s, "r.s1", State::InProgress, "t2", &|_, _| false).unwrap();
         assert_eq!(
-            log_lines(&s.conn, "r.s1", None).unwrap(),
+            log_lines(&s, "r.s1", None).unwrap(),
             [("t2".into(), "moved=inprogress".into())]
         );
-        let err = move_card(&mut s.conn, "r.s1", State::Done, "t3", &|_, _| false).unwrap_err();
+        let err = move_card(&mut s, "r.s1", State::Done, "t3", &|_, _| false).unwrap_err();
         assert!(matches!(
             err,
             MoveError::Refused {
@@ -1892,15 +1961,33 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(state(&s.conn, "r.s1").unwrap(), Some(State::InProgress));
-        assert_eq!(events(&s.conn, "r.s1", &[]).unwrap().len(), 1);
+        assert_eq!(state(&s, "r.s1").unwrap(), Some(State::InProgress));
+        assert_eq!(events(&s, "r.s1", &[]).unwrap().len(), 1);
+    }
+
+    /// The writes gate 2 makes, in one transaction.
+    fn set_move_create(
+        db: &mut Board,
+        id: &str,
+        fields: &[(String, String)],
+        to: State,
+        create: &[NewCard],
+        now: &str,
+    ) -> Result<(), BatchError> {
+        db.write(|w| {
+            w.set_all(id, fields)
+                .map_err(|e| BatchError::Card(id.to_owned(), e))?;
+            w.move_card(id, to, now, &|_, _| false)
+                .map_err(|e| BatchError::Move(id.to_owned(), e))?;
+            w.create_all(create, now)
+        })
     }
 
     #[test]
     fn ut_a_refused_move_writes_no_field_and_no_card() {
         let mut s = store();
         let f = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-        create(&mut s.conn, "r", State::Done, &[f("issue", "12")], "t").unwrap();
+        create(&mut s, "r", State::Done, &[f("issue", "12")], "t").unwrap();
         let card = NewCard {
             id: "r.s0".to_owned(),
             state: State::Open,
@@ -1909,7 +1996,7 @@ mod tests {
         };
         let set = [f("gate2", "2026-10-03"), f("branch", "feat/r")];
         let err = set_move_create(
-            &mut s.conn,
+            &mut s,
             "r",
             &set,
             State::InProgress,
@@ -1927,23 +2014,51 @@ mod tests {
                 }
             )
         ));
-        assert_eq!(fields(&s.conn, "r").unwrap(), [f("issue", "12")]);
-        assert!(stages(&s.conn, "r").unwrap().is_empty());
-        assert!(events(&s.conn, "r", &[]).unwrap().is_empty());
+        assert_eq!(fields(&s, "r").unwrap(), [f("issue", "12")]);
+        assert!(stages(&s, "r").unwrap().is_empty());
+        assert!(events(&s, "r", &[]).unwrap().is_empty());
 
         // From open, the gate2 written in the same transaction lets it move.
-        create(&mut s.conn, "q", State::Open, &[], "t").unwrap();
+        create(&mut s, "q", State::Open, &[], "t").unwrap();
         let card = NewCard {
             id: "q.s0".to_owned(),
             ..card
         };
-        set_move_create(&mut s.conn, "q", &set, State::InProgress, &[card], "t1").unwrap();
-        assert_eq!(state(&s.conn, "q").unwrap(), Some(State::InProgress));
+        set_move_create(&mut s, "q", &set, State::InProgress, &[card], "t1").unwrap();
+        assert_eq!(state(&s, "q").unwrap(), Some(State::InProgress));
         assert_eq!(
-            field(&s.conn, "q", "gate2").unwrap().as_deref(),
+            field(&s, "q", "gate2").unwrap().as_deref(),
             Some("2026-10-03")
         );
-        assert_eq!(stages(&s.conn, "q").unwrap().len(), 1);
+        assert_eq!(stages(&s, "q").unwrap().len(), 1);
+    }
+
+    /// Pins that a refused card of `create_all` leaves none of the batch,
+    /// and that `remove` deletes one card.
+    #[test]
+    fn ut_create_all_is_one_write() {
+        let mut db = crate::store::Board::memory().unwrap();
+        let card = |id: &str| NewCard {
+            id: id.to_owned(),
+            state: State::Open,
+            fields: Vec::new(),
+            log: Vec::new(),
+        };
+        db.write(|w| w.create("r.s1", State::Open, &[], "t"))
+            .unwrap();
+        let err = db
+            .write(|w| w.create_all(&[card("r.s0"), card("r.s1")], "t"))
+            .unwrap_err();
+        assert!(matches!(err, BatchError::Card(id, CardError::Exists) if id == "r.s1"));
+        assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), None);
+        db.write(|w| {
+            w.create_all(&[card("r.s0")], "t")?;
+            w.remove("r.s1")?;
+            Ok::<_, BatchError>(())
+        })
+        .unwrap();
+        assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), Some(State::Open));
+        assert_eq!(db.read(|r| r.state("r.s1")).unwrap(), None);
     }
 
     /// BO-R-010 — a long `test-replaced` line is appended in full; any other long line is refused for its length.
@@ -1951,11 +2066,11 @@ mod tests {
     fn ut_append_exempts_only_test_replaced_from_the_length_limit() {
         let mut s = store();
         let now = "2026-10-05T09:00";
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        create(&mut s.conn, "r.s1", State::InProgress, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r.s1", State::InProgress, &[], "t").unwrap();
         let (old, new) = ("o".repeat(100), "n".repeat(100));
         log(
-            &mut s.conn,
+            &mut s,
             "r.s1",
             "test-replaced",
             &[format!("old={old}"), format!("new={new}")],
@@ -1963,7 +2078,7 @@ mod tests {
         )
         .unwrap();
         let body: String = s
-            .conn
+            .raw()
             .query_row(
                 "SELECT body FROM events WHERE name = 'test-replaced'",
                 [],
@@ -1973,13 +2088,13 @@ mod tests {
         assert!(body.contains(&old) && body.contains(&new), "{body}");
 
         let text = |n: usize| vec!["--".to_owned(), "x".repeat(n)];
-        log(&mut s.conn, "r.s1", "stopped", &text(135), now).unwrap();
-        let Err(LogError::Reject(r)) = log(&mut s.conn, "r.s1", "stopped", &text(136), now) else {
+        log(&mut s, "r.s1", "stopped", &text(135), now).unwrap();
+        let Err(LogError::Reject(r)) = log(&mut s, "r.s1", "stopped", &text(136), now) else {
             panic!("a 161-character line is refused");
         };
         assert_eq!(r.reason, vocab::Reason::Length);
         let n: i64 = s
-            .conn
+            .raw()
             .query_row(
                 "SELECT count(*) FROM events WHERE name = 'stopped'",
                 [],
@@ -1992,22 +2107,15 @@ mod tests {
     #[test]
     fn ut_log_stores_args_and_text_apart() {
         let mut s = store();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        create(&mut s.conn, "r.s1", State::Open, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
         let a = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        log(
-            &mut s.conn,
-            "r",
-            "stop",
-            &a("gate=gate2 kind=approval"),
-            "t",
-        )
-        .unwrap();
+        log(&mut s, "r", "stop", &a("gate=gate2 kind=approval"), "t").unwrap();
         let reason = vec!["user=dl".to_owned(), "reason=a b".to_owned()];
-        log(&mut s.conn, "r.s1", "files+=src/x.rs", &reason, "t").unwrap();
-        log(&mut s.conn, "r.s1", "note", &a("-- then commit=zzz"), "t").unwrap();
+        log(&mut s, "r.s1", "files+=src/x.rs", &reason, "t").unwrap();
+        log(&mut s, "r.s1", "note", &a("-- then commit=zzz"), "t").unwrap();
         let rows: Vec<(i64, String, Option<String>, Option<String>)> = s
-            .conn
+            .raw()
             .prepare("SELECT id, body, value, text FROM events ORDER BY id")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -2018,61 +2126,61 @@ mod tests {
 
         assert_eq!(rows[0].1, "stop kind=approval gate=gate2");
         assert_eq!(
-            event_args(&s.conn, rows[0].0).unwrap(),
+            event_args(&s, rows[0].0).unwrap(),
             [kv("kind", "approval"), kv("gate", "gate2")]
         );
         assert_eq!(rows[1].1, "files+=src/x.rs user=dl reason=\"a b\"");
         assert_eq!(rows[1].2.as_deref(), Some("src/x.rs"));
         assert_eq!(
-            event_args(&s.conn, rows[1].0).unwrap(),
+            event_args(&s, rows[1].0).unwrap(),
             [kv("user", "dl"), kv("reason", "a b")]
         );
         assert_eq!(rows[2].3.as_deref(), Some("then commit=zzz"));
-        assert!(event_args(&s.conn, rows[2].0).unwrap().is_empty());
+        assert!(event_args(&s, rows[2].0).unwrap().is_empty());
     }
 
     #[test]
     fn ut_note_text_is_no_evidence() {
         let mut s = store();
         let gate2 = [("gate2".to_owned(), "2026-10-03".to_owned())];
-        create(&mut s.conn, "r", State::InProgress, &gate2, "t").unwrap();
-        create(&mut s.conn, "r.s1", State::InReview, &[], "t").unwrap();
+        create(&mut s, "r", State::InProgress, &gate2, "t").unwrap();
+        create(&mut s, "r.s1", State::InReview, &[], "t").unwrap();
         let a = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        log(&mut s.conn, "r.s1", "commit=abc1234", &[], "t").unwrap();
+        log(&mut s, "r.s1", "commit=abc1234", &[], "t").unwrap();
         log(
-            &mut s.conn,
+            &mut s,
             "r",
             "note",
             &a("-- saw gauntlet=pass sha=abc1234"),
             "t",
         )
         .unwrap();
-        log(&mut s.conn, "r.s1", "note", &a("-- then commit=zzz"), "t").unwrap();
+        log(&mut s, "r.s1", "note", &a("-- then commit=zzz"), "t").unwrap();
 
-        assert!(pass_shas(&s.conn, "r").unwrap().is_empty());
+        assert!(pass_shas(&s, "r").unwrap().is_empty());
         assert_eq!(
-            last_logged(&s.conn, "r.s1", "commit").unwrap().as_deref(),
+            last_logged(&s, "r.s1", "commit").unwrap().as_deref(),
             Some("abc1234")
         );
         assert!(matches!(
-            move_card(&mut s.conn, "r.s1", State::Done, "t", &|_, _| false),
+            move_card(&mut s, "r.s1", State::Done, "t", &|_, _| false),
             Err(MoveError::Refused {
                 reason: Refusal::Unverified,
                 ..
             })
         ));
-        log(&mut s.conn, "r", "gauntlet=pass", &a("sha=abc1234"), "t").unwrap();
-        assert_eq!(pass_shas(&s.conn, "r").unwrap(), ["abc1234"]);
-        move_card(&mut s.conn, "r.s1", State::Done, "t", &|_, _| false).unwrap();
+        log(&mut s, "r", "gauntlet=pass", &a("sha=abc1234"), "t").unwrap();
+        assert_eq!(pass_shas(&s, "r").unwrap(), ["abc1234"]);
+        move_card(&mut s, "r.s1", State::Done, "t", &|_, _| false).unwrap();
     }
 
     /// A run `r` with stage `r.s1` in review at commit `abc1234`.
-    fn review_store() -> Store {
+    fn review_store() -> Board {
         let mut s = store();
         let gate2 = [("gate2".to_owned(), "2026-10-03".to_owned())];
-        create(&mut s.conn, "r", State::InProgress, &gate2, "t").unwrap();
-        create(&mut s.conn, "r.s1", State::InReview, &[], "t").unwrap();
-        log(&mut s.conn, "r.s1", "commit=abc1234", &[], "t").unwrap();
+        create(&mut s, "r", State::InProgress, &gate2, "t").unwrap();
+        create(&mut s, "r.s1", State::InReview, &[], "t").unwrap();
+        log(&mut s, "r.s1", "commit=abc1234", &[], "t").unwrap();
         s
     }
 
@@ -2080,18 +2188,18 @@ mod tests {
     #[test]
     fn ut_done_move_accepts_a_commit_contained_in_a_pushed_sha() {
         let mut s = review_store();
-        log(&mut s.conn, "r", "pushed=def5678", &[], "t").unwrap();
+        log(&mut s, "r", "pushed=def5678", &[], "t").unwrap();
         let contains = |c: &str, h: &str| (c, h) == ("abc1234", "def5678");
-        move_card(&mut s.conn, "r.s1", State::Done, "t", &contains).unwrap();
-        assert_eq!(state(&s.conn, "r.s1").unwrap(), Some(State::Done));
+        move_card(&mut s, "r.s1", State::Done, "t", &contains).unwrap();
+        assert_eq!(state(&s, "r.s1").unwrap(), Some(State::Done));
     }
 
     /// GW-R-101 — a commit no verified sha contains is refused, naming it.
     #[test]
     fn ut_done_move_refuses_a_commit_no_verified_sha_contains() {
         let mut s = review_store();
-        log(&mut s.conn, "r", "pushed=def5678", &[], "t").unwrap();
-        let err = move_card(&mut s.conn, "r.s1", State::Done, "t", &|_, _| false).unwrap_err();
+        log(&mut s, "r", "pushed=def5678", &[], "t").unwrap();
+        let err = move_card(&mut s, "r.s1", State::Done, "t", &|_, _| false).unwrap_err();
         assert!(matches!(
             err,
             MoveError::Refused {
@@ -2107,16 +2215,16 @@ mod tests {
     fn ut_done_move_ignores_shas_before_the_last_rebase() {
         let mut s = review_store();
         let a = |s: &str| s.split(' ').map(str::to_owned).collect::<Vec<_>>();
-        log(&mut s.conn, "r", "pushed=def5678", &[], "t").unwrap();
+        log(&mut s, "r", "pushed=def5678", &[], "t").unwrap();
         log(
-            &mut s.conn,
+            &mut s,
             "r",
             "rebase=111aaaa",
             &a("base=222bbbb from=def5678"),
             "t",
         )
         .unwrap();
-        let err = move_card(&mut s.conn, "r.s1", State::Done, "t", &|_, _| true).unwrap_err();
+        let err = move_card(&mut s, "r.s1", State::Done, "t", &|_, _| true).unwrap_err();
         assert!(matches!(
             err,
             MoveError::Refused {
@@ -2130,13 +2238,13 @@ mod tests {
     #[test]
     fn ut_done_move_asks_ancestry_of_the_logged_sha() {
         let mut s = review_store();
-        log(&mut s.conn, "r", "pushed=def5678", &[], "t").unwrap();
+        log(&mut s, "r", "pushed=def5678", &[], "t").unwrap();
         let asked = std::cell::RefCell::new(Vec::new());
         let contains = |c: &str, h: &str| {
             asked.borrow_mut().push((c.to_owned(), h.to_owned()));
             true
         };
-        move_card(&mut s.conn, "r.s1", State::Done, "t", &contains).unwrap();
+        move_card(&mut s, "r.s1", State::Done, "t", &contains).unwrap();
         assert_eq!(
             *asked.borrow(),
             [("abc1234".to_owned(), "def5678".to_owned())]
@@ -2147,141 +2255,135 @@ mod tests {
     #[test]
     fn ut_done_move_verifies_an_equal_sha_without_asking() {
         let mut s = review_store();
-        log(&mut s.conn, "r", "pushed=abc1234", &[], "t").unwrap();
+        log(&mut s, "r", "pushed=abc1234", &[], "t").unwrap();
         let contains = |_: &str, _: &str| -> bool { panic!("asked") };
-        move_card(&mut s.conn, "r.s1", State::Done, "t", &contains).unwrap();
-        assert_eq!(state(&s.conn, "r.s1").unwrap(), Some(State::Done));
+        move_card(&mut s, "r.s1", State::Done, "t", &contains).unwrap();
+        assert_eq!(state(&s, "r.s1").unwrap(), Some(State::Done));
     }
 
-    fn run_card() -> Store {
+    fn run_card() -> Board {
         let mut s = store();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
         s
     }
 
     /// GW-R-045 — only passes logged after the run's last `rebase=` count.
     #[test]
     fn ut_pass_shas_skips_passes_before_the_last_rebase() {
-        let s = run_card();
-        raw(&s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
+        let mut s = run_card();
+        raw(&mut s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
         raw(
-            &s,
+            &mut s,
             "r",
             "t2",
             "rebase=xxx2222 base=origin/main from=aaa1111",
         );
-        raw(&s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
-        assert_eq!(pass_shas(&s.conn, "r").unwrap(), ["bbb2222"]);
-        raw(&s, "r", "t4", "rebase=yyy3333");
-        assert!(pass_shas(&s.conn, "r").unwrap().is_empty());
+        raw(&mut s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
+        assert_eq!(pass_shas(&s, "r").unwrap(), ["bbb2222"]);
+        raw(&mut s, "r", "t4", "rebase=yyy3333");
+        assert!(pass_shas(&s, "r").unwrap().is_empty());
     }
 
-    fn pr_run_card() -> Store {
+    fn pr_run_card() -> Board {
         let mut s = store();
         let pr = [("pr".to_owned(), "34".to_owned())];
-        create(&mut s.conn, "r", State::Open, &pr, "t").unwrap();
+        create(&mut s, "r", State::Open, &pr, "t").unwrap();
         s
     }
 
     /// The last pushed head survives a later fail and a rebase.
     #[test]
     fn ut_last_pushed_reads_the_last_pass_across_rebases() {
-        let s = pr_run_card();
-        assert_eq!(last_pushed(&s.conn, "r").unwrap(), None);
-        raw(&s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
-        raw(&s, "r", "t2", "rebase=xxx2222");
-        raw(&s, "r", "t3", "gauntlet=fail reason=x");
-        assert_eq!(
-            last_pushed(&s.conn, "r").unwrap().as_deref(),
-            Some("aaa1111")
-        );
+        let mut s = pr_run_card();
+        assert_eq!(last_pushed(&s, "r").unwrap(), None);
+        raw(&mut s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
+        raw(&mut s, "r", "t2", "rebase=xxx2222");
+        raw(&mut s, "r", "t3", "gauntlet=fail reason=x");
+        assert_eq!(last_pushed(&s, "r").unwrap().as_deref(), Some("aaa1111"));
     }
 
     /// A push and a pass logged after the last `rebase=` both verify a
     /// commit; those before it do not.
     #[test]
     fn ut_verified_shas_take_pushes_and_passes_after_the_last_rebase() {
-        let s = run_card();
-        raw(&s, "r", "t1", "pushed=aaa1111");
-        raw(&s, "r", "t2", "gauntlet=pass cov=? sha=bbb2222");
-        assert_eq!(verified_shas(&s.conn, "r").unwrap(), ["aaa1111", "bbb2222"]);
-        raw(&s, "r", "t3", "rebase=xxx3333");
-        assert!(verified_shas(&s.conn, "r").unwrap().is_empty());
-        raw(&s, "r", "t4", "pushed=ccc4444");
-        raw(&s, "r", "t5", "gauntlet=fail sha=ddd5555");
-        assert_eq!(verified_shas(&s.conn, "r").unwrap(), ["ccc4444"]);
+        let mut s = run_card();
+        raw(&mut s, "r", "t1", "pushed=aaa1111");
+        raw(&mut s, "r", "t2", "gauntlet=pass cov=? sha=bbb2222");
+        assert_eq!(verified_shas(&s, "r").unwrap(), ["aaa1111", "bbb2222"]);
+        raw(&mut s, "r", "t3", "rebase=xxx3333");
+        assert!(verified_shas(&s, "r").unwrap().is_empty());
+        raw(&mut s, "r", "t4", "pushed=ccc4444");
+        raw(&mut s, "r", "t5", "gauntlet=fail sha=ddd5555");
+        assert_eq!(verified_shas(&s, "r").unwrap(), ["ccc4444"]);
     }
 
     /// The newest `pushed=` wins over a newer `gauntlet=pass`.
     #[test]
     fn ut_last_pushed_prefers_pushed() {
-        let s = run_card();
-        raw(&s, "r", "t1", "pushed=aaa1111");
-        raw(&s, "r", "t2", "gauntlet=pass cov=? sha=bbb2222");
-        assert_eq!(
-            last_pushed(&s.conn, "r").unwrap().as_deref(),
-            Some("aaa1111")
-        );
+        let mut s = run_card();
+        raw(&mut s, "r", "t1", "pushed=aaa1111");
+        raw(&mut s, "r", "t2", "gauntlet=pass cov=? sha=bbb2222");
+        assert_eq!(last_pushed(&s, "r").unwrap().as_deref(), Some("aaa1111"));
     }
 
     /// GW-R-050 — with a `pushed=` on the card a later `gauntlet=pass` does
     /// not end a rebase's need to force.
     #[test]
     fn ut_rebased_since_push_ignores_a_later_pass_when_pushed_exists() {
-        let s = run_card();
-        raw(&s, "r", "t1", "pushed=aaa1111");
-        raw(&s, "r", "t2", "rebase=xxx2222");
-        raw(&s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
-        assert!(rebased_since_push(&s.conn, "r").unwrap());
-        raw(&s, "r", "t4", "pushed=ccc3333");
-        assert!(!rebased_since_push(&s.conn, "r").unwrap());
+        let mut s = run_card();
+        raw(&mut s, "r", "t1", "pushed=aaa1111");
+        raw(&mut s, "r", "t2", "rebase=xxx2222");
+        raw(&mut s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
+        assert!(rebased_since_push(&s, "r").unwrap());
+        raw(&mut s, "r", "t4", "pushed=ccc3333");
+        assert!(!rebased_since_push(&s, "r").unwrap());
     }
 
     /// A run never pushed, with a pass but no `pr`, takes no lease: nothing
     /// to force and no head pushed.
     #[test]
     fn ut_a_gauntlet_pass_alone_is_no_push() {
-        let s = run_card();
-        raw(&s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
-        raw(&s, "r", "t2", "rebase=xxx2222");
-        assert!(!rebased_since_push(&s.conn, "r").unwrap());
-        assert_eq!(last_pushed(&s.conn, "r").unwrap(), None);
+        let mut s = run_card();
+        raw(&mut s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
+        raw(&mut s, "r", "t2", "rebase=xxx2222");
+        assert!(!rebased_since_push(&s, "r").unwrap());
+        assert_eq!(last_pushed(&s, "r").unwrap(), None);
     }
 
     /// A rebase counts as unpushed until a later pass.
     #[test]
     fn ut_rebased_since_push_compares_the_last_rebase_and_pass() {
-        let s = pr_run_card();
-        assert!(!rebased_since_push(&s.conn, "r").unwrap());
-        raw(&s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
-        assert!(!rebased_since_push(&s.conn, "r").unwrap());
-        raw(&s, "r", "t2", "rebase=xxx2222");
-        assert!(rebased_since_push(&s.conn, "r").unwrap());
-        raw(&s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
-        assert!(!rebased_since_push(&s.conn, "r").unwrap());
-        raw(&s, "r", "t4", "rebase=yyy3333");
-        assert!(rebased_since_push(&s.conn, "r").unwrap());
+        let mut s = pr_run_card();
+        assert!(!rebased_since_push(&s, "r").unwrap());
+        raw(&mut s, "r", "t1", "gauntlet=pass cov=? sha=aaa1111");
+        assert!(!rebased_since_push(&s, "r").unwrap());
+        raw(&mut s, "r", "t2", "rebase=xxx2222");
+        assert!(rebased_since_push(&s, "r").unwrap());
+        raw(&mut s, "r", "t3", "gauntlet=pass cov=? sha=bbb2222");
+        assert!(!rebased_since_push(&s, "r").unwrap());
+        raw(&mut s, "r", "t4", "rebase=yyy3333");
+        assert!(rebased_since_push(&s, "r").unwrap());
     }
 
     #[test]
     fn ut_readers_take_args_by_key_unquoted() {
         let mut s = store();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        create(&mut s.conn, "r.s1", State::Open, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
         let reason = vec!["reason=a b".to_owned(), "user=dl".to_owned()];
-        log(&mut s.conn, "r.s1", "files+=src/x.rs", &reason, "t").unwrap();
-        raw(&s, "r", "t", "stop gate=gate4 kind=approval");
+        log(&mut s, "r.s1", "files+=src/x.rs", &reason, "t").unwrap();
+        raw(&mut s, "r", "t", "stop gate=gate4 kind=approval");
 
         assert_eq!(
-            last_logged(&s.conn, "r.s1", "reason").unwrap().as_deref(),
+            last_logged(&s, "r.s1", "reason").unwrap().as_deref(),
             Some("a b")
         );
-        let files = last_event(&s.conn, "r.s1", &[]).unwrap().unwrap();
+        let files = last_event(&s, "r.s1", &[]).unwrap().unwrap();
         assert_eq!(
             (files.value.as_deref(), files.arg("user")),
             (Some("src/x.rs"), Some("dl"))
         );
-        let stop = last_event(&s.conn, "r", &[Name::Stop]).unwrap().unwrap();
+        let stop = last_event(&s, "r", &[Name::Stop]).unwrap().unwrap();
         assert_eq!(
             stop.typed(),
             Typed::Stop {
@@ -2289,39 +2391,33 @@ mod tests {
                 gate: Some("gate4")
             }
         );
-        assert_eq!(
-            last_event(&s.conn, "r", &[Name::ReplanApproved]).unwrap(),
-            None
-        );
+        assert_eq!(last_event(&s, "r", &[Name::ReplanApproved]).unwrap(), None);
     }
 
     #[test]
     fn ut_latest_in_a_minute_is_the_last_logged() {
         let mut s = store();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        create(&mut s.conn, "r.s1", State::Open, &[], "t").unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
         let note = |t: &str| vec!["--".to_owned(), t.to_owned()];
         let at = "2026-10-04T11:50";
-        log(&mut s.conn, "r.s1", "note", &note("first"), at).unwrap();
-        log(&mut s.conn, "r", "note", &note("second"), at).unwrap();
-        log(&mut s.conn, "r", "ci=1", &[], at).unwrap();
-        log(&mut s.conn, "r", "ci=0", &[], at).unwrap();
+        log(&mut s, "r.s1", "note", &note("first"), at).unwrap();
+        log(&mut s, "r", "note", &note("second"), at).unwrap();
+        log(&mut s, "r", "ci=1", &[], at).unwrap();
+        log(&mut s, "r", "ci=0", &[], at).unwrap();
 
-        let run: Vec<String> = run_events(&s.conn, "r", &[])
+        let run: Vec<String> = run_events(&s, "r", &[])
             .unwrap()
             .into_iter()
             .filter_map(|e| e.text)
             .collect();
         assert_eq!(run, ["first", "second"]);
         assert_eq!(
-            run_log_lines(&s.conn, "r", None).unwrap().pop().unwrap().2,
+            run_log_lines(&s, "r", None).unwrap().pop().unwrap().2,
             "ci=0"
         );
-        assert_eq!(
-            last_value(&s.conn, "r", Name::Ci).unwrap().as_deref(),
-            Some("0")
-        );
-        assert_eq!(log_lines(&s.conn, "r", Some("ci")).unwrap().len(), 2);
+        assert_eq!(last_value(&s, "r", Name::Ci).unwrap().as_deref(), Some("0"));
+        assert_eq!(log_lines(&s, "r", Some("ci")).unwrap().len(), 2);
     }
 
     #[test]
@@ -2345,17 +2441,18 @@ mod tests {
     #[test]
     fn ut_two_writers_at_once_lose_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(DIR).join(FILE);
-        let mut s = Store::open(&file, true).unwrap();
-        create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
+        let root = dir.path().to_path_buf();
+        let site = Site::new(root.clone(), root, Build::Release);
+        let mut s = Board::create(&site).unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
         let writers: Vec<_> = (0..2)
             .map(|w| {
-                let root = file.clone();
+                let site = site.clone();
                 std::thread::spawn(move || {
-                    let mut s = Store::open(&root, false).unwrap();
+                    let mut s = Board::create(&site).unwrap();
                     for i in 0..50 {
                         let text = vec!["--".to_owned(), format!("w{w} n{i}")];
-                        log(&mut s.conn, "r", "note", &text, "t").unwrap();
+                        log(&mut s, "r", "note", &text, "t").unwrap();
                     }
                 })
             })
@@ -2363,6 +2460,18 @@ mod tests {
         for w in writers {
             w.join().unwrap();
         }
-        assert_eq!(events(&s.conn, "r", &[]).unwrap().len(), 100);
+        assert_eq!(events(&s, "r", &[]).unwrap().len(), 100);
+    }
+
+    /// BO-R-029 — a rejected `moved=` line has no refusal, so no command
+    /// reports it as a refused move or a missing card.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let mut s = Board::memory().unwrap();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let e = move_card(&mut s, "r.s1", State::InProgress, &late, &|_, _| false).unwrap_err();
+        assert!(e.to_string().contains("reason=length"), "{e}");
+        assert_eq!(e.refusal("r.s1", State::InProgress), None);
     }
 }

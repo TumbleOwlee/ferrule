@@ -3,16 +3,14 @@
 
 use std::path::PathBuf;
 
-use rusqlite::Connection;
-
 use super::archive::{self, CiCheck, CleanupRefusal, Seal};
 use super::check::{self, Answer};
 use super::diverged::{Remote, remote_head};
-use crate::card::board;
 use crate::git;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::remote::{self, CodeHost, ItemRef, PrState, refs};
+use crate::run::record::RunKind;
 use crate::store::{Board, Reader};
 
 const ORIGIN: &str = "origin";
@@ -151,50 +149,79 @@ fn branch_exists(root: &std::path::Path, branch: &str) -> bool {
     )
 }
 
-/// What a confirmed abandon would do; changes nothing. Refuses as `abandon`
-/// does.
-///
-/// A worktree with a rebase in progress is planned as any other: its
-/// conflicted and modified files already show as uncommitted, and the
-/// removal is forced.
-pub fn plan(
-    r: &Reader<'_>,
-    layout: &Layout,
-    slug: &str,
-    host: &dyn CodeHost,
-) -> Result<Result<AbandonPlan, AbandonRefused>, archive::Error> {
-    let conn = r.conn();
-    let mut plan = AbandonPlan::empty();
-    if board::state(conn, slug)?.is_none() {
-        let Some(id) = archive::last_abandoned(conn, slug)? else {
-            return Ok(Err(AbandonRefused::Card));
+/// What the board says of the run to abandon, read before any host or git
+/// call.
+enum Recorded {
+    /// No card: the latest abandoned archive and what it has left to remove.
+    Gone {
+        archived: Option<i64>,
+        todo: Option<archive::Pending>,
+    },
+    Epic,
+    Live {
+        pr: Option<ItemRef>,
+        branch: Option<String>,
+        worktree: PathBuf,
+    },
+}
+
+fn recorded(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Recorded, archive::Error> {
+    if r.state(slug)?.is_none() {
+        let archived = archive::last_abandoned(r, slug)?;
+        let todo = match archived {
+            Some(_) => archive::pending(r, slug)?,
+            None => None,
         };
-        plan.archived = Some(id);
-        if let Some(todo) = archive::pending(conn, slug)? {
-            plan.worktree = todo.worktree.map(PathBuf::from).filter(|p| p.is_dir());
-            plan.local_branch = todo.branch.filter(|b| branch_exists(&layout.root, b));
-            plan.run_dir = todo.run_dir;
+        return Ok(Recorded::Gone { archived, todo });
+    }
+    let run = r.run(layout, slug);
+    if run.kind()? == RunKind::Epic {
+        return Ok(Recorded::Epic);
+    }
+    Ok(Recorded::Live {
+        pr: refs(r.field(slug, "pr")?.as_deref()).into_iter().next(),
+        branch: run.branch()?,
+        worktree: run.worktree()?,
+    })
+}
+
+/// The plan for `board`, completed from the host and git.
+fn planned(
+    board: Recorded,
+    layout: &Layout,
+    host: &dyn CodeHost,
+) -> Result<AbandonPlan, AbandonRefused> {
+    let mut plan = AbandonPlan::empty();
+    let (pr, branch, wt) = match board {
+        Recorded::Gone { archived, todo } => {
+            plan.archived = Some(archived.ok_or(AbandonRefused::Card)?);
+            if let Some(todo) = todo {
+                plan.worktree = todo.worktree.map(PathBuf::from).filter(|p| p.is_dir());
+                plan.local_branch = todo.branch.filter(|b| branch_exists(&layout.root, b));
+                plan.run_dir = todo.run_dir;
+            }
+            return Ok(plan);
         }
-        return Ok(Ok(plan));
-    }
-    if board::field(conn, slug, "kind")?.as_deref() == Some("epic") {
-        return Ok(Err(AbandonRefused::Epic));
-    }
-    let pr_field = board::field(conn, slug, "pr")?;
-    if let Some(pr) = refs(pr_field.as_deref()).into_iter().next() {
+        Recorded::Epic => return Err(AbandonRefused::Epic),
+        Recorded::Live {
+            pr,
+            branch,
+            worktree,
+        } => (pr, branch, worktree),
+    };
+    if let Some(pr) = pr {
         match host.status(&pr) {
-            Err(e) => return Ok(Err(AbandonRefused::PrUnreadable(e))),
+            Err(e) => return Err(AbandonRefused::PrUnreadable(e)),
             Ok(st) => match st.state {
-                PrState::Merged => return Ok(Err(AbandonRefused::Merged(pr))),
+                PrState::Merged => return Err(AbandonRefused::Merged(pr)),
                 PrState::Open => plan.pr = Some(pr),
                 PrState::Closed => {}
             },
         }
     }
-    let branch = board::field(conn, slug, "branch")?.filter(|b| !b.is_empty());
     if let Some(b) = branch {
         match remote_head(&layout.root, &b) {
-            None => return Ok(Err(AbandonRefused::RemoteUnreadable(b))),
+            None => return Err(AbandonRefused::RemoteUnreadable(b)),
             Some(Remote::At(_)) => plan.remote_branch = Some(b.clone()),
             Some(Remote::Missing) => {}
         }
@@ -210,7 +237,6 @@ pub fn plan(
             plan.local_branch = Some(b);
         }
     }
-    let wt = super::worktree(conn, layout, slug, slug)?;
     if wt.is_dir() {
         plan.uncommitted = git::out(
             &wt,
@@ -226,7 +252,23 @@ pub fn plan(
         .unwrap_or_default();
         plan.worktree = Some(wt);
     }
-    Ok(Ok(plan))
+    Ok(plan)
+}
+
+/// What a confirmed abandon would do; changes nothing. Refuses as `abandon`
+/// does.
+///
+/// A worktree with a rebase in progress is planned as any other: its
+/// conflicted and modified files already show as uncommitted, and the
+/// removal is forced.
+pub fn plan(
+    db: &Board,
+    layout: &Layout,
+    slug: &str,
+    host: &dyn CodeHost,
+) -> Result<Result<AbandonPlan, AbandonRefused>, archive::Error> {
+    let recorded = db.read(|r| recorded(r, layout, slug))?;
+    Ok(planned(recorded, layout, host))
 }
 
 fn local(e: archive::Error) -> Result<AbandonRefused, archive::Error> {
@@ -246,16 +288,15 @@ pub fn abandon(
     now: &str,
     host: &dyn CodeHost,
 ) -> Result<Result<Abandoned, AbandonRefused>, archive::Error> {
-    let conn: &mut Connection = db.conn_mut();
-    let plan = match plan(&Reader::new(conn), layout, slug, host)? {
+    let plan = match plan(db, layout, slug, host)? {
         Ok(p) => p,
         Err(r) => return Ok(Err(r)),
     };
     if let Some(id) = plan.archived {
-        return match archive::resume(conn, layout, slug) {
+        return match archive::resume(db, layout, slug) {
             Ok(Some(id)) => Ok(Ok(Abandoned {
                 archive: Some(id),
-                issue: archive::archived_issue(conn, id, slug)?,
+                issue: db.read(|r| archive::archived_issue(r, id, slug))?,
                 resumed: true,
                 already: false,
             })),
@@ -278,8 +319,12 @@ pub fn abandon(
     {
         return Ok(Err(AbandonRefused::DeleteRemote(e)));
     }
-    let issue = archive::issue_ref(conn, slug)?;
-    let arch = board::field(conn, slug, "arch")?.filter(|a| !a.is_empty());
+    let (issue, arch) = db.read(|r| {
+        Ok::<_, rusqlite::Error>((
+            archive::issue_ref(r, slug)?,
+            r.field(slug, "arch")?.filter(|a| !a.is_empty()),
+        ))
+    })?;
     let checks = if arch.is_some() {
         vec![]
     } else {
@@ -292,7 +337,7 @@ pub fn abandon(
         abandoned: true,
         checks,
     };
-    match archive::seal(conn, layout, slug, now, seal) {
+    match archive::seal(db, layout, slug, now, seal) {
         Ok(archive) => Ok(Ok(Abandoned {
             archive,
             issue,
@@ -371,7 +416,7 @@ mod tests {
     fn planned(db: &Board, slug: &str, host: &FakeHost) -> Result<AbandonPlan, AbandonRefused> {
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path().to_path_buf());
-        db.read(|r| plan(r, &layout, slug, host)).unwrap()
+        plan(db, &layout, slug, host).unwrap()
     }
 
     /// RU-E-029, RU-E-024, RU-E-023 — a missing card, an epic and a merged PR

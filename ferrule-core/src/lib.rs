@@ -20,5 +20,6 @@ pub mod refusal;
 pub mod remote;
 pub mod run;
 pub mod spec;
+pub mod stage_list;
 pub mod store;
 pub mod term;

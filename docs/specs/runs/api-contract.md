@@ -8,6 +8,7 @@
 ## ferrule run init output
 
 - `init=done slug=<slug> kind=slice milestone=<n> slice=<k>` — the issue is in milestone `<n>`, at rank `<k>` by issue number (RU-R-017)
+- `init=done slug=<slug> kind=slice epic=<n or key>` — on a tracker without milestones, the issue names epic `<n or key>` (RU-R-079)
 
 ## ferrule run init refusals
 

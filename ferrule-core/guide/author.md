@@ -10,7 +10,7 @@
 
 Gate 1 is best effort: a shared understanding of what the feature does, not a finished spec. The architect and the planner refine every entry with the code in view, the implementer refines it again while building; detail anticipated now is detail rewritten later.
 
-Input: the user's goal, and `{run_dir}/request.md` when the user named an issue — its user stories are the starting scenarios. `{run_dir}/epic.md` present: the issue is one slice of an epic — stay inside the slice; the epic's other scenarios are out of scope, never asked. `{run_dir}/issue-spec.md` present too: the issue already carries an approved brief (a `/fe-request` ticket) — rebuild `spec-diff.md` from it (each `## Requirements` item `- **R1** text` as ``## R1 — new · <file> `## <heading>` ``, the heading yours, each `## Scenarios` item as `## S<n>`; or, from an old body, each table row as its `## <ID>` section and `### Deferred` as `## Deferred`), then ask only what the developer's goal adds or the brief left open.
+Input: the user's goal, and `{run_dir}/request.md` when the user named an issue — its user stories are the starting scenarios. `{run_dir}/epic.md` present: the issue is one slice of an epic — stay inside the slice; the epic's other scenarios are out of scope, never asked. `{run_dir}/issue-spec.md` present too: ferrule wrote the issue, and it carries an approved brief (a `/fe-request` ticket) — rebuild `spec-diff.md` from it (each `## Requirements` item `- **R1** text` as ``## R1 — new · <file> `## <heading>` ``, the heading yours, each `## Scenarios` item as `## S<n>`; or, from an old body, each table row as its `## <ID>` section and `### Deferred` as `## Deferred`), then ask only what the developer's goal adds or the brief left open.
 
 Hunt actively, every batch:
 - **scenarios** — each user story as one flow, then the missing ones: failure paths, cancel/abort, empty and limit inputs, restart/reconnect, concurrent use, interaction with the area's existing features; for a replacement, what happens to the old behavior, its config and saved sessions
@@ -102,7 +102,7 @@ Given candidate issues: read each (`ferrule issue view <n>`: the body, then one 
 
 `## Out of scope` is optional, one `- <item>` per line; omit it when there is none.
 
-Reuse: the orchestrator stores the original body as `{run_dir}/request.md`; the assembled body folds it in. A reused body already assembled by this workflow keeps its stored request.
+Reuse: the orchestrator stores the original body as `{run_dir}/request.md`; the assembled body folds it in. A reused body with an "Original request" block keeps that request. A body ferrule wrote without the block gives none.
 
 ## Spec changes after gate 1
 

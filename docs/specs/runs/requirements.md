@@ -38,9 +38,27 @@
 
 **RU-R-007** — A `/fe-feature` run that files its tracking issue references the filed issue.
 
+**RU-R-082** — A heading in a Jira text reads as a Markdown heading of the same level.
+
+**RU-R-083** — A link preview in a Jira text that leads to an issue on the same Jira site reads as that issue's key.
+
+**RU-R-084** — Any other link preview in a Jira text reads as its URL.
+
+**RU-R-085** — A hand-written issue without an "Original request" block gives its whole text as the original request.
+
+**RU-R-086** — The brief read from an issue holds nothing from its "Original request" block.
+
+**RU-R-087** — A run rebuilt from its issue takes nothing from the issue's "Original request" block.
+
+**RU-R-088** — A run takes a brief from its issue only when ferrule wrote the issue.
+
+**RU-R-089** — The "Original request" block of an issue reads to its own closing tag, past the blocks inside it.
+
+**RU-R-090** — A run rebuilt from its issue keeps the scenarios whose IDs stand without bold marks.
+
 ## Closing notice
 
-**RU-R-008** — The closing notice of a run without a PR that references an issue reads `Done · <slug> · issue #<n> · cleaned up · archived`.
+**RU-R-008** — The closing notice of a run without a PR that references an issue reads `Done · <slug> · issue #<n> · cleaned up · archived`, with `issue <key>` in place of `issue #<n>` for a Jira issue.
 
 **RU-R-009** — The closing notice of a run without a PR that references no issue reads `Done · <slug> · cleaned up · archived`.
 
@@ -66,9 +84,15 @@
 
 **RU-R-021** — The milestone description ends in a changelog section with one compact entry per kept change or split-off: UTC timestamp, author, decision and a summary of the applied change.
 
+**RU-R-079** — On a tracker without milestones, an issue whose "Part of epic" line names an issue number or a Jira key starts a slice run of that epic.
+
+**RU-R-080** — The "Part of epic" line that ferrule writes names a numbered epic as `#<n>`.
+
+**RU-R-081** — The "Part of epic" line that ferrule writes names a Jira epic by its bare key.
+
 ## Issue metadata
 
-**RU-R-022** — An issue ferrule files carries no line or title prefix stating its epic, its slice position or what it depends on.
+**RU-R-022** — On a tracker with milestones, an issue ferrule files carries no line or title prefix stating its epic, its slice position or what it depends on.
 
 **RU-R-023** — A slice that depends on another slice is filed with a `blocked by` relationship to that slice's issue.
 
@@ -164,7 +188,7 @@
 
 **RU-R-055** — The metrics line of an abandoned run records `ci=-`, as RU-R-012 does for a cleanup without a CI check.
 
-**RU-R-056** — The closing notice of a confirmed abandon of a run that references an issue reads `Abandoned · <slug> · issue #<n> open · archived`.
+**RU-R-056** — The closing notice of a confirmed abandon of a run that references an issue reads `Abandoned · <slug> · issue #<n> open · archived`, with `issue <key>` in place of `issue #<n>` for a Jira issue.
 
 **RU-R-057** — The closing notice of a confirmed abandon of a run that references no issue reads `Abandoned · <slug> · archived`.
 

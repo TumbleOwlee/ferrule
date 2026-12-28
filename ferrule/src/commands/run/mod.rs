@@ -18,9 +18,10 @@ Output:
   init=done slug=<slug> kind=slice milestone=<n> slice=<k>
                                    --issue is the <k>th issue of milestone <n>;
                                    the card records kind, milestone and slice
-  init=done slug=<slug> kind=slice epic=<n>
+  init=done slug=<slug> kind=slice epic=<n or key>
                                    Without milestones, --issue named a slice of
-                                   epic <n>; the card records kind and epic
+                                   epic <n or key>; the card records kind and
+                                   epic
 With --issue the run directory also holds request.md and issue-spec.md (when
 the issue carries them) and, for a slice, epic.md (the milestone's
 description, or the epic as it stands); the card records the named issue as

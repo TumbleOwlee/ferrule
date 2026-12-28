@@ -138,6 +138,7 @@ impl Name {
             Name::TestPins => &["test"],
             Name::TestReplaced => &["old", "new"],
             Name::Tier => &["promoted"],
+            Name::Review => &["scope", "minors", "round"],
             _ => &[],
         }
     }
@@ -185,6 +186,89 @@ impl Change {
             Change::Added => "added",
             Change::Changed => "changed",
             Change::Dropped => "dropped",
+        }
+    }
+}
+
+/// A `review=` value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Review<'a> {
+    Clean,
+    /// `<n>-open`: a review with `n` blocking findings.
+    Open(u64),
+    /// `<n>-resolved`: a clean branch review after one with `n` open findings.
+    Resolved(u64),
+    /// A value that would not print back unchanged.
+    Other(&'a str),
+}
+
+impl<'a> Review<'a> {
+    #[must_use]
+    pub fn parse(value: &'a str) -> Review<'a> {
+        let counted = |suffix| {
+            let digits = value.strip_suffix(suffix)?;
+            let n = digits.parse::<u64>().ok()?;
+            (n.to_string() == digits).then_some(n)
+        };
+        if value == "clean" {
+            Review::Clean
+        } else if let Some(n) = counted("-open") {
+            Review::Open(n)
+        } else if let Some(n) = counted("-resolved") {
+            Review::Resolved(n)
+        } else {
+            Review::Other(value)
+        }
+    }
+
+    /// The `n` of an `<n>-open` value, as written.
+    #[must_use]
+    pub fn open_findings(self) -> Option<String> {
+        match self {
+            Review::Open(n) => Some(n.to_string()),
+            Review::Other(v) => digits(v, "-open").map(str::to_owned),
+            Review::Clean | Review::Resolved(_) => None,
+        }
+    }
+
+    /// Whether the review left nothing open: `clean` or `<n>-resolved`.
+    #[must_use]
+    pub fn settles(self) -> bool {
+        match self {
+            Review::Clean | Review::Resolved(_) => true,
+            Review::Other(v) => digits(v, "-resolved").is_some(),
+            Review::Open(_) => false,
+        }
+    }
+
+    /// The clean review that follows one with `open` findings:
+    /// `<open>-resolved`, `open` as written.
+    #[must_use]
+    pub fn resolving(open: &str) -> Review<'static> {
+        let number = open.parse::<u64>().ok().filter(|n| n.to_string() == open);
+        match number {
+            Some(n) => Review::Resolved(n),
+            // An entry borrows for the process: the odd value of an old
+            // line is kept that long.
+            None => Review::Other(format!("{open}-resolved").leak()),
+        }
+    }
+}
+
+/// The digits `value` carries ahead of `suffix`.
+fn digits<'v>(value: &'v str, suffix: &str) -> Option<&'v str> {
+    value
+        .strip_suffix(suffix)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+impl std::fmt::Display for Review<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Review::Clean => f.write_str("clean"),
+            Review::Open(n) => write!(f, "{n}-open"),
+            Review::Resolved(n) => write!(f, "{n}-resolved"),
+            Review::Other(v) => f.write_str(v),
         }
     }
 }
@@ -239,7 +323,12 @@ pub enum Typed<'a> {
     ArchRev(&'a str),
     DecisionsSeen(&'a str),
     SpecKeep,
-    Review(&'a str),
+    Review {
+        result: Review<'a>,
+        scope: Option<&'a str>,
+        minors: Option<u64>,
+        round: Option<usize>,
+    },
     PlanReview(&'a str),
     Approved(&'a str),
     Read {
@@ -323,7 +412,7 @@ impl Typed<'_> {
             Typed::ArchRev(_) => Name::ArchRev,
             Typed::DecisionsSeen(_) => Name::DecisionsSeen,
             Typed::SpecKeep => Name::SpecKeep,
-            Typed::Review(_) => Name::Review,
+            Typed::Review { .. } => Name::Review,
             Typed::PlanReview(_) => Name::PlanReview,
             Typed::Approved(_) => Name::Approved,
             Typed::Read { .. } => Name::Read,
@@ -438,7 +527,12 @@ impl Event {
             Name::ArchRev => Typed::ArchRev(value?),
             Name::DecisionsSeen => Typed::DecisionsSeen(value?),
             Name::SpecKeep => Typed::SpecKeep,
-            Name::Review => Typed::Review(value?),
+            Name::Review => Typed::Review {
+                result: Review::parse(value?),
+                scope: key("scope"),
+                minors: key("minors").and_then(|n| n.parse().ok()),
+                round: key("round").and_then(|n| n.parse().ok()),
+            },
             Name::PlanReview => Typed::PlanReview(value?),
             Name::Approved => Typed::Approved(value?),
             Name::Read => Typed::Read { path: key("path") },
@@ -520,6 +614,60 @@ mod tests {
             value,
             args,
             text: Some("t".to_owned()),
+        }
+    }
+
+    /// A review line reads its scope, minors and round; an absent or odd
+    /// number reads as none.
+    #[test]
+    fn ut_review_line_reads_its_words() {
+        for (body, want) in [
+            (
+                "review=clean scope=batch minors=3 round=2",
+                (Some("batch"), Some(3), Some(2)),
+            ),
+            ("review=clean", (None, None, None)),
+            ("review=clean minors=x round=-1", (None, None, None)),
+        ] {
+            let mut s = crate::store::Board::memory().unwrap();
+            crate::card::board::testing::create(
+                &mut s,
+                "r",
+                crate::card::board::State::Open,
+                &[],
+                "t",
+            )
+            .unwrap();
+            crate::card::board::testing::insert_body(&mut s, "r", "t", body);
+            let events = crate::card::board::testing::events(&s, "r", &[]).unwrap();
+            let Typed::Review {
+                scope,
+                minors,
+                round,
+                ..
+            } = events[0].typed()
+            else {
+                panic!("{body}");
+            };
+            assert_eq!((scope, minors, round), want, "{body}");
+        }
+    }
+
+    /// A review value reads as the count it prints back; any other text is
+    /// kept as it is.
+    #[test]
+    fn ut_review_values_print_back() {
+        for (value, want) in [
+            ("clean", Review::Clean),
+            ("2-open", Review::Open(2)),
+            ("0-resolved", Review::Resolved(0)),
+            ("03-open", Review::Other("03-open")),
+            ("+1-resolved", Review::Other("+1-resolved")),
+            ("approved", Review::Other("approved")),
+            ("-open", Review::Other("-open")),
+        ] {
+            assert_eq!(Review::parse(value), want);
+            assert_eq!(want.to_string(), value);
         }
     }
 

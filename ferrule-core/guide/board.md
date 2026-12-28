@@ -25,7 +25,7 @@
   milestone-change.md slice run: a kept change as edits to the milestone's description
   issue.md           title + goal + out of scope (ferrule guide show issue)
   request.md         the request issue's original body, stored once (gate 1 or reuse)
-  issue-spec.md      the brief a reused issue already carries
+  issue-spec.md      the brief of a reused issue, when written by ferrule
   issue-comment.md   changelog comment of the latest user-approved spec change after filing
   split-issue.md     an issue split off (ferrule guide show split)
   follow-up-<k>.md   gate 4: an issue for something the run noticed outside its goal

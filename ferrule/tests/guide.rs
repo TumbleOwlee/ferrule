@@ -1272,6 +1272,7 @@ fn it_cleanup_guide_states_exemptions_and_notices() {
     let text = ok(root, &["guide", "cleanup", "--slug", "demo"]);
     for want in [
         "Done · demo · issue #<n> · cleaned up · archived",
+        "Done · demo · issue <KEY> · cleaned up · archived",
         "Done · demo · cleaned up · archived",
         "issue-waived",
         "request run",
@@ -1334,6 +1335,7 @@ fn it_cleanup_guide_names_abandon_and_its_notices() {
         "ferrule run abandon demo --confirm",
         "only on the user's word",
         "Abandoned · demo · issue #<n> open · archived",
+        "Abandoned · demo · issue <KEY> open · archived",
         "Abandoned · demo · archived",
     ] {
         assert!(text.contains(want), "{want}: {text}");
@@ -1565,6 +1567,20 @@ fn it_epic_guide_closing_notice_names_the_milestone() {
             "Epic · demo · milestone #<m> · slices #a, #b, … filed · start with /fe-feature on #a"
         ),
         "{text}"
+    );
+}
+
+/// GA-R-201 — the epic notice and the reconcile rows name a Jira issue by its
+/// bare key.
+#[test]
+fn it_guides_cite_a_jira_issue_by_its_bare_key() {
+    says(
+        "epic",
+        &["Epic · demo · KEY-1 · slices KEY-2, KEY-3, … filed · start with /fe-feature on KEY-2"],
+    );
+    says(
+        "resume",
+        &["a Jira issue stands as its bare key: `issue KEY-1 is not open`"],
     );
 }
 
@@ -1960,4 +1976,36 @@ fn it_implementer_guide_checks_git_status_before_blocked() {
         .find(|l| l.contains("`git status`"))
         .unwrap_or_else(|| panic!("{text}"));
     assert!(bullet.contains("`status=blocked`"), "{bullet}");
+}
+
+/// The issue and author guides state which text a reused issue gives as its
+/// original request.
+#[test]
+fn it_issue_guides_state_the_original_request() {
+    says(
+        "issue",
+        &[
+            "the text of its \"Original request\" block. Without that block: the body as filed, or nothing when ferrule wrote it.",
+            "Ferrule recognises its own body by numbered scenario items (`- **S1** — …`) or a `## Spec (rev` heading",
+        ],
+    );
+    says(
+        "author",
+        &[
+            "A reused body with an \"Original request\" block keeps that request. A body ferrule wrote without the block gives none.",
+        ],
+    );
+}
+
+/// GA-R-205 — the plan summary's stage table never groups stages.
+#[test]
+fn it_planner_guide_wants_a_row_per_stage() {
+    for guide in ["planner", "planner-replan"] {
+        says(
+            guide,
+            &[
+                "The stage table has one row per stage of the plan, never a range such as s3–s8, however many stages there are.",
+            ],
+        );
+    }
 }

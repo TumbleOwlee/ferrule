@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::artifacts;
+use crate::artifacts::{Artifact, RunDir};
 use crate::project::Layout;
 
 /// One of the two design checks.
@@ -61,11 +61,8 @@ pub struct Outcome {
 }
 
 /// The current `(rev n)` of a run document, `-` when absent or unstamped.
-fn current_rev(dir: &Path, name: &str) -> String {
-    std::fs::read_to_string(dir.join(name))
-        .ok()
-        .and_then(|t| artifacts::rev(&t))
-        .map_or_else(|| "-".to_owned(), |n| n.to_string())
+fn current_rev(run: &RunDir, a: Artifact) -> String {
+    run.rev(a).map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
 /// The check's result file read. `findings` is `None` when the file is
@@ -74,15 +71,15 @@ fn current_rev(dir: &Path, name: &str) -> String {
 /// `rev -`).
 #[must_use]
 pub fn outcome(layout: &Layout, slug: &str, check: Check) -> Outcome {
-    let dir = layout.run_dir(slug);
-    let path = dir.join(check.file());
+    let run = layout.run(slug);
+    let path = run.path(Artifact::Check(check));
     let want = format!(
         "Checked: spec-diff.md rev {}, architecture.md rev {}",
-        current_rev(&dir, "spec-diff.md"),
-        current_rev(&dir, "architecture.md")
+        current_rev(&run, Artifact::SpecDiff),
+        current_rev(&run, Artifact::Architecture)
     );
-    let findings = std::fs::read_to_string(&path)
-        .ok()
+    let findings = run
+        .text(Artifact::Check(check))
         .and_then(|text| findings(&text, &want));
     Outcome {
         check,
@@ -157,9 +154,6 @@ pub fn lines(outcomes: &[Outcome], lp: &Loop, root: &Path) -> Vec<String> {
     out
 }
 
-/// The event a check's result is logged as on the run card.
-pub const EVENT: &str = "design-check";
-
 /// The answer a stop's design-check lines are logged for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer<'a> {
@@ -178,26 +172,6 @@ pub struct Logged {
     pub fixed: u64,
     /// The check run a round event reports; `None` for a stop event.
     pub round: Option<u32>,
-}
-
-impl Logged {
-    /// `["scope=<scope>", "findings=<n>", "changed=<n>"]`, or for a round
-    /// event `["scope=<scope>", "findings=<n>", "fixed=<n>", "round=<k>"]`.
-    #[must_use]
-    pub fn args(&self) -> Vec<String> {
-        let mut args = vec![
-            format!("scope={}", self.check.scope()),
-            format!("findings={}", self.findings),
-        ];
-        match self.round {
-            Some(k) => {
-                args.push(format!("fixed={}", self.fixed));
-                args.push(format!("round={k}"));
-            }
-            None => args.push(format!("changed={}", self.changed)),
-        }
-        args
-    }
 }
 
 /// The distinct finding IDs of `answer` for `check`: words (split on every
@@ -277,8 +251,10 @@ pub const MARK: &str = "Logged: change";
 /// unreadable file is not marked.
 #[must_use]
 pub fn is_marked(layout: &Layout, slug: &str, check: Check) -> bool {
-    std::fs::read_to_string(layout.run_dir(slug).join(check.file()))
-        .is_ok_and(|t| t.lines().any(|l| l.trim_end() == MARK))
+    layout
+        .run(slug)
+        .text(Artifact::Check(check))
+        .is_some_and(|t| t.lines().any(|l| l.trim_end() == MARK))
 }
 
 /// Appends the `MARK` line to the check's result file, after a newline when
@@ -288,7 +264,7 @@ pub fn is_marked(layout: &Layout, slug: &str, check: Check) -> bool {
 /// Any read or write failure other than a missing file.
 pub fn mark(layout: &Layout, slug: &str, check: Check) -> std::io::Result<()> {
     use std::io::Write;
-    let path = layout.run_dir(slug).join(check.file());
+    let path = layout.run(slug).path(Artifact::Check(check));
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -309,7 +285,7 @@ pub fn mark(layout: &Layout, slug: &str, check: Check) -> std::io::Result<()> {
 pub fn clear(layout: &Layout, slug: &str) -> std::io::Result<usize> {
     let mut removed = 0;
     for check in Check::ALL {
-        match std::fs::remove_file(layout.run_dir(slug).join(check.file())) {
+        match std::fs::remove_file(layout.run(slug).path(Artifact::Check(check))) {
             Ok(()) => removed += 1,
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             Err(_) => {}
@@ -317,9 +293,6 @@ pub fn clear(layout: &Layout, slug: &str) -> std::io::Result<usize> {
     }
     Ok(removed)
 }
-
-/// The loop state file in the run directory.
-pub const LOOP_FILE: &str = "check-loop.md";
 
 /// The most check runs between a `ready` and the architecture stop.
 pub const CAP: u32 = 3;
@@ -421,7 +394,7 @@ impl Loop {
     #[must_use]
     pub fn load(layout: &Layout, slug: &str) -> Loop {
         let mut lp = Loop::fresh();
-        let Ok(text) = std::fs::read_to_string(layout.run_dir(slug).join(LOOP_FILE)) else {
+        let Some(text) = layout.run(slug).text(Artifact::CheckLoop) else {
             return lp;
         };
         if let Some(n) = field(&text, "Run:").and_then(|v| v.parse().ok()) {
@@ -492,7 +465,7 @@ impl Loop {
         }
         out.push(String::new());
         let out = out.join("\n");
-        std::fs::write(layout.run_dir(slug).join(LOOP_FILE), out)
+        layout.run(slug).write(Artifact::CheckLoop, &out)
     }
 
     /// Removes the loop file; an absent file is no error.
@@ -500,7 +473,7 @@ impl Loop {
     /// # Errors
     /// Any removal failure other than a missing file.
     pub fn remove(layout: &Layout, slug: &str) -> std::io::Result<()> {
-        match std::fs::remove_file(layout.run_dir(slug).join(LOOP_FILE)) {
+        match std::fs::remove_file(layout.run(slug).path(Artifact::CheckLoop)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         }
@@ -1097,7 +1070,7 @@ mod tests {
     fn ut_loop_unreadable_line_keeps_the_fresh_value() {
         let (_d, l) = run(true);
         let text = "Run: x\nPassed back: 2\nResults: comprehension q, zoom-out 3\nFixed: comprehension 5\n";
-        std::fs::write(l.run_dir("demo").join(LOOP_FILE), text).unwrap();
+        std::fs::write(l.run("demo").path(Artifact::CheckLoop), text).unwrap();
         let lp = Loop::load(&l, "demo");
         assert_eq!(lp.run, 1);
         assert_eq!(lp.passed_back, Some(2));
@@ -1112,7 +1085,7 @@ mod tests {
         Loop::remove(&l, "demo").unwrap();
         full_loop().save(&l, "demo").unwrap();
         Loop::remove(&l, "demo").unwrap();
-        assert!(!l.run_dir("demo").join(LOOP_FILE).exists());
+        assert!(!l.run("demo").path(Artifact::CheckLoop).exists());
     }
 
     /// Passing back copies counts and findings by check, not by position.

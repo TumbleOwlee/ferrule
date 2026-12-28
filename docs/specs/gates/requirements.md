@@ -218,6 +218,8 @@
 
 **GA-R-198** — The `replan` guide states that a stage is dropped only by a re-plan, never by moving its card.
 
+**GA-R-205** — The planner guide states that the plan summary has one row per stage, never a range.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.
@@ -247,6 +249,14 @@
 **GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the parent card.
 
 **GA-R-195** — The PR body re-rendered by re-plan approve lists no retired stage.
+
+**GA-R-201** — A stop or notice that cites the run's issue names a Jira issue by its bare key.
+
+**GA-R-202** — The size cap of plan.summary.md does not count its stage table.
+
+**GA-R-203** — Once a run has a stage card, the PR body lists and counts every stage that has a card.
+
+**GA-R-204** — The PR body names a stage that has no plan-summary row of its own by the title of its card.
 
 ## Stage tiers
 
@@ -279,6 +289,10 @@
 **GA-R-124** — A stage's tier alone decides its review, whatever the brief's size.
 
 **GA-R-131** — The stages guide directs a batched or skipped stage whose question answers come after its tier decision to run `ferrule stage tier` again before its commit.
+
+**GA-R-199** — A board rebuilt from the draft PR gives each stage its full title, a title containing ` — ` included.
+
+**GA-R-200** — A board rebuilt from the draft PR gives a done stage whose title contains ` — ` the commit its stage line names.
 
 ## Checks
 

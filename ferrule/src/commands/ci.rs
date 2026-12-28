@@ -1,6 +1,7 @@
 //! `ferrule ci`: checks of the code, local and remote.
 
 use ferrule_core::card::board::Slug;
+use ferrule_core::remote::Hosts;
 use std::io::{self, Write};
 
 use clap::Subcommand;
@@ -8,7 +9,7 @@ use ferrule_core::card::board;
 use ferrule_core::config::Level;
 use ferrule_core::refusal::Refusal;
 use ferrule_core::remote;
-use ferrule_core::run::gauntlet::{self, Outcome, Steps};
+use ferrule_core::run::gauntlet::{self, Outcome, Scope};
 
 use super::board::store;
 use super::{exit, internal, layout, refuse};
@@ -209,34 +210,15 @@ fn run_gauntlet(
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("gauntlet"));
     };
-    let wt = s
-        .read(|r| r.worktree(&layout, slug, slug))
-        .map_err(internal)?;
-    let log = layout.run_dir(slug).join("gauntlet.log");
-    let base =
-        gauntlet::base(&s, &wt, slug, level, stage, &config.main_branch).map_err(internal)?;
-    let unreviewed = match (level, stage) {
-        (Level::Push, Some(n)) => gauntlet::unreviewed(&s, slug, n).map_err(internal)?,
-        _ => false,
-    };
-    let outcome = gauntlet::run(
-        &mut s,
-        slug,
-        &wt,
-        &log,
-        Steps {
-            all: &config.gauntlet.step,
-            level,
-            stage,
-            base: base.as_deref(),
-            stack: config.stack.as_deref(),
-            test: &config.test,
-            unreviewed,
+    let scope = match level {
+        Level::Push => Scope::Push { stage },
+        Level::Review => Scope::Review {
+            stage_tests: stage.is_some(),
         },
-        force,
-        &board::now(),
-    )
-    .map_err(internal)?;
+        Level::Full => Scope::Full,
+    };
+    let outcome = gauntlet::run(&mut s, &layout, &config, slug, scope, force, &board::now())
+        .map_err(internal)?;
     writeln!(out, "{outcome}")?;
     Ok(if matches!(outcome, Outcome::Pass { .. }) {
         exit::OK
@@ -252,7 +234,14 @@ fn wait(slug: &str, out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("ci"));
     };
-    let w = match ci::wait(&mut s, &layout, &config, slug, board::now) {
+    let w = match ci::wait(
+        &mut s,
+        &layout,
+        &config,
+        &Hosts::from_config(&config, &layout.root),
+        slug,
+        board::now,
+    ) {
         Ok(w) => w,
         Err(e) => {
             if let Some(r) = e.refusal(slug) {

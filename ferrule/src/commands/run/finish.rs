@@ -87,7 +87,7 @@ pub(super) fn abandon(slug: &str, confirm: bool, out: &mut impl Write) -> io::Re
     let config = crate::commands::config()?;
     let host = remote::code_host(&config, &layout.root);
     if !confirm {
-        return match s.read(|r| abandon::plan(r, &layout, slug, &*host)) {
+        return match abandon::plan(&s, &layout, slug, &*host) {
             Ok(Ok(plan)) => {
                 if let Some(id) = plan.archived
                     && plan.worktree.is_none()

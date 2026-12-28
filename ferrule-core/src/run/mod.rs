@@ -19,16 +19,19 @@ pub mod preflight;
 pub mod push;
 pub mod rebase;
 pub mod rebuild;
+pub mod record;
 pub mod stops;
 pub mod testproof;
 pub mod tier;
 
+use crate::artifacts::Artifact;
+use crate::card::board::LogError;
+use crate::card::entry::Entry;
+use crate::card::vocab::Reject;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use rusqlite::Connection;
-
-use crate::card::board::{self, State};
+use crate::card::board::State;
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::project::Layout;
@@ -40,6 +43,8 @@ use crate::{artifacts, git};
 pub enum Error {
     /// The run or stage has no card.
     Card,
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
     Sql(rusqlite::Error),
 }
 
@@ -47,6 +52,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Card => f.write_str("the run or stage has no card"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
         }
     }
@@ -56,6 +62,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Card => None,
+            Error::Rejected(r) => Some(r),
             Error::Sql(e) => Some(e),
         }
     }
@@ -67,12 +74,13 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-pub use crate::card::board::worktree;
-
-impl Reader<'_> {
-    /// [`worktree`] over this snapshot.
-    pub fn worktree(&self, layout: &Layout, slug: &str, card: &str) -> rusqlite::Result<PathBuf> {
-        worktree(self.conn(), layout, slug, card)
+impl From<LogError> for Error {
+    fn from(e: LogError) -> Self {
+        match e {
+            LogError::Card => Error::Card,
+            LogError::Reject(r) => Error::Rejected(r),
+            LogError::Sql(e) => Error::Sql(e),
+        }
     }
 }
 
@@ -111,9 +119,8 @@ pub fn ensure_worktree(
 ) -> Result<(), git::GitError> {
     let root = &layout.root;
     if wt.is_dir()
-        && git::out(wt, &["rev-parse", "--show-toplevel"])
-            .is_some_and(|top| same_dir(Path::new(&top), wt))
-        && git::out(wt, &["symbolic-ref", "--short", "-q", "HEAD"]).as_deref() == Some(branch)
+        && git::toplevel(wt).is_some_and(|top| same_dir(&top, wt))
+        && git::branch(wt).as_deref() == Some(branch)
     {
         return Ok(());
     }
@@ -153,16 +160,15 @@ pub fn sha_check(
     sid: &str,
     sha: &str,
 ) -> rusqlite::Result<Result<(), Mismatch>> {
-    let conn = r.conn();
     let card = format!("{slug}.{sid}");
-    if board::state(conn, slug)?.is_none() || board::state(conn, &card)?.is_none() {
+    if r.state(slug)?.is_none() || r.state(&card)?.is_none() {
         return Ok(Err(Mismatch::Card));
     }
-    let wt = worktree(conn, layout, slug, &card)?;
+    let wt = r.worktree(layout, slug, &card)?;
     let Some(full) = git::commit(&wt, sha) else {
         return Ok(Err(Mismatch::Missing));
     };
-    let branch = board::field(conn, slug, "branch")?.unwrap_or_default();
+    let branch = r.field(slug, "branch")?.unwrap_or_default();
     let on_branch = !branch.is_empty()
         && git::out(&wt, &["branch", "--contains", &full]).is_some_and(|out| {
             out.lines()
@@ -171,7 +177,7 @@ pub fn sha_check(
     if !on_branch {
         return Ok(Err(Mismatch::OffBranch));
     }
-    let logged = board::last_value(conn, &card, Name::Commit)?;
+    let logged = r.last_value(&card, Name::Commit)?;
     if logged.and_then(|l| git::commit(&wt, &l)).as_deref() != Some(full.as_str()) {
         return Ok(Err(Mismatch::CardCommit));
     }
@@ -199,15 +205,14 @@ pub(crate) fn same_dir(a: &Path, b: &Path) -> bool {
 /// every stage's `commit=`, every done stage having one, and the last
 /// `gauntlet=pass` sha on the branch.
 pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconciled, Error> {
-    let conn = r.conn();
-    if board::state(conn, slug)?.is_none() {
+    if r.state(slug)?.is_none() {
         return Err(Error::Card);
     }
     let root = &layout.root;
     let mut differ = Vec::new();
-    let branch = board::field(conn, slug, "branch")?.filter(|b| !b.is_empty());
-    let wt = worktree(conn, layout, slug, slug)?;
-    if board::field(conn, slug, "gate2")?.is_some_and(|g| !g.is_empty()) {
+    let branch = r.field(slug, "branch")?.filter(|b| !b.is_empty());
+    let wt = r.worktree(layout, slug, slug)?;
+    if r.field(slug, "gate2")?.is_some_and(|g| !g.is_empty()) {
         let registered = git::out(root, &["worktree", "list", "--porcelain"]).is_some_and(|out| {
             out.lines()
                 .filter_map(|l| l.strip_prefix("worktree "))
@@ -235,8 +240,8 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
                 .is_some_and(|r| git::is_ancestor(root, sha, r))
     };
     let mut next = None;
-    for (n, id, state) in board::stages(conn, slug)? {
-        match board::last_value(conn, &id, Name::Commit)? {
+    for (n, id, state) in r.stages(slug)? {
+        match r.last_value(&id, Name::Commit)? {
             Some(sha) => {
                 if git::commit(root, &sha).is_none() {
                     differ.push(format!("commit s{n} {sha} does not exist"));
@@ -253,7 +258,7 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
             next = Some(format!("s{n}"));
         }
     }
-    if let (Some(g), Some(b)) = (board::verified_shas(conn, slug)?.pop(), &branch)
+    if let (Some(g), Some(b)) = (r.verified_shas(slug)?.pop(), &branch)
         && !contains(&g)
     {
         differ.push(format!("verified {g} not on {b}"));
@@ -322,32 +327,28 @@ pub(crate) fn diff_size(wt: &Path, base: &str) -> Option<(usize, usize)> {
 /// head instead when it follows that base on the branch and `me` has no
 /// commit at or before it. `None` when none names a commit.
 pub fn stage_base(
-    conn: &Connection,
+    r: &Reader<'_>,
     wt: &Path,
     slug: &str,
     me: u32,
     main: &str,
 ) -> rusqlite::Result<Option<String>> {
     let mut base = None;
-    for (_, id, _) in board::stages(conn, slug)?
-        .iter()
-        .rev()
-        .filter(|(n, _, _)| *n < me)
-    {
-        base = board::last_value(conn, id, Name::Commit)?;
+    for (_, id, _) in r.stages(slug)?.iter().rev().filter(|(n, _, _)| *n < me) {
+        base = r.last_value(id, Name::Commit)?;
         if base.is_some() {
             break;
         }
     }
-    let base = base.or_else(|| git::out(wt, &["merge-base", "HEAD", main]));
+    let base = base.or_else(|| git::merge_base(wt, "HEAD", main));
     let base = base.filter(|b| git::commit(wt, b).is_some());
     let Some(b) = base.as_deref() else {
         return Ok(None);
     };
-    let Some(m) = board::last_value(conn, slug, Name::Merge)? else {
+    let Some(m) = r.last_value(slug, Name::Merge)? else {
         return Ok(base);
     };
-    let mine = board::last_value(conn, &format!("{slug}.s{me}"), Name::Commit)?;
+    let mine = r.last_value(&format!("{slug}.s{me}"), Name::Commit)?;
     let own_before = mine.is_some_and(|c| git::is_ancestor(wt, &c, &m));
     if !own_before && git::is_ancestor(wt, b, &m) && git::is_ancestor(wt, &m, "HEAD") {
         return Ok(Some(m));
@@ -358,7 +359,7 @@ pub fn stage_base(
 /// Whether a green stage reviewed on its own, once clean, stops for approval;
 /// `None` means it auto-continues. s0 never stops.
 fn decide(
-    conn: &Connection,
+    r: &Reader<'_>,
     layout: &Layout,
     slug: &str,
     me: u32,
@@ -369,14 +370,12 @@ fn decide(
     }
     let sid = format!("s{me}");
     let card = format!("{slug}.{sid}");
-    if layout
-        .artifact(slug, "review.verdict.md")
-        .is_some_and(|v| artifacts::needs_user(&v))
-    {
+    let run = layout.run(slug);
+    if run.needs_user() {
         return Ok(Some(Stop::NeedsUser));
     }
-    if let Some(what) = layout
-        .artifact(slug, "plan.summary.md")
+    if let Some(what) = run
+        .text(Artifact::PlanSummary)
         .and_then(|s| artifacts::verification(&s, &sid))
     {
         return Ok(Some(Stop::Verification(what)));
@@ -384,7 +383,7 @@ fn decide(
     if threads > 0 {
         return Ok(Some(Stop::PrThreads(threads)));
     }
-    if board::field(conn, &card, "stop")?.as_deref() == Some("yes") {
+    if r.field(&card, "stop")?.as_deref() == Some("yes") {
         return Ok(Some(Stop::PlanMarked));
     }
     Ok(None)
@@ -401,19 +400,39 @@ pub fn stage_stop(
     threads: u32,
     now: &str,
 ) -> Result<Option<Stop>, Error> {
-    let conn = db.conn_mut();
     let card = format!("{slug}.s{me}");
-    if board::state(conn, &card)?.is_none() {
+    if db.read(|r| r.state(&card))?.is_none() {
         return Err(Error::Card);
     }
-    let stop = decide(conn, layout, slug, me, threads)?;
-    let event = match &stop {
-        Some(s) => format!("stop={}", s.rule()),
-        None => "auto=yes".to_owned(),
+    let stop = db.read(|r| decide(r, layout, slug, me, threads))?;
+    let entry = match &stop {
+        Some(s) => Entry::StageStop { rule: s.rule() },
+        None => Entry::Auto,
     };
-    match board::log(conn, &card, &event, &[], now) {
-        Ok(()) => Ok(stop),
-        Err(board::LogError::Sql(e)) => Err(Error::Sql(e)),
-        Err(board::LogError::Card | board::LogError::Reject(_)) => Err(Error::Card),
+    db.write(|w| Ok::<_, Error>(w.record(&card, &entry, now)?))?;
+    Ok(stop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::card::board;
+
+    /// BO-R-029 — a stop decision whose line is rejected is not a missing
+    /// card.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_owned());
+        let mut db = Board::memory().unwrap();
+        db.write(|w| {
+            w.create("demo", board::State::InProgress, &[], "t")?;
+            w.create("demo.s1", board::State::InReview, &[], "t")
+        })
+        .unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let e = stage_stop(&mut db, &layout, &Config::default(), "demo", 1, 0, &late).unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

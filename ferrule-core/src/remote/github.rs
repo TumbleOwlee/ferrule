@@ -13,6 +13,7 @@ use super::{
     run_bounded,
 };
 use super::{Fetched, Thread};
+use crate::issue::filing::{IssueFiling, MilestoneFiling};
 
 /// `gh` in the repository's checkout.
 pub struct Gh {
@@ -465,8 +466,8 @@ impl IssueTracker for Gh {
         json(&out, "gh issue list")
     }
 
-    fn milestones(&self) -> Option<&dyn Milestones> {
-        Some(self)
+    fn filing(&self) -> Box<dyn IssueFiling + '_> {
+        Box::new(MilestoneFiling::new(self))
     }
 }
 
@@ -1115,7 +1116,7 @@ impl Milestones for Gh {
         self.milestone_json(&["api", &path], None)
     }
 
-    fn create(&self, title: &str, description: &str) -> Result<Milestone, Error> {
+    fn create_milestone(&self, title: &str, description: &str) -> Result<Milestone, Error> {
         let body = serde_json::json!({"title": title, "description": description}).to_string();
         self.milestone_json(
             &[
@@ -1187,14 +1188,6 @@ impl Milestones for Gh {
         }
         let url = self.gh(&args, Some(new.body))?;
         number_of(&url).map(ItemRef::Number)
-    }
-
-    fn set_milestone(&self, issue: &ItemRef, title: &str) -> Result<(), Error> {
-        self.gh(
-            &["issue", "edit", &issue.to_string(), "--milestone", title],
-            None,
-        )
-        .map(drop)
     }
 
     fn ensure_labels(&self, labels: &[String]) -> Result<(), Error> {

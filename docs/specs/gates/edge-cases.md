@@ -40,6 +40,8 @@
 
 **GA-E-015** — A draft PR stage line that names no tier rebuilds that stage with the own tier.
 
+**GA-E-053** — A board rebuilt from the draft PR reads only the last commit or status word of a stage line as the stage's status, so a title that ends in such text keeps it.
+
 ## Checks
 
 **GA-E-010** — A stage's checks run no new tests of a test command that declares no test detection; the push-level steps still run.

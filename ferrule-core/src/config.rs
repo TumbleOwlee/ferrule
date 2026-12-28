@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer};
 
 use crate::hook::guard::ReadLimits;
+use crate::run::testproof::TestCommands;
 
 pub const FILE: &str = "ferrule.toml";
 
@@ -29,7 +30,7 @@ pub struct Config {
     pub hook: Hook,
     pub guard: Guard,
     pub thresholds: Thresholds,
-    pub test: Test,
+    pub test: TestCommands,
 }
 
 /// A value accepted and dropped, so a key nothing reads any more still
@@ -56,7 +57,7 @@ impl Default for Config {
             hook: Hook::default(),
             guard: Guard::default(),
             thresholds: Thresholds::default(),
-            test: Test::default(),
+            test: TestCommands::default(),
         }
     }
 }
@@ -160,21 +161,10 @@ fn duration<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
         .ok_or_else(|| serde::de::Error::custom(format!("expected <n>s, <n>m or <n>h, got {s}")))
 }
 
-/// `[test]`: the commands `stage red` and the stage checks run one test with.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(try_from = "RawTest")]
-pub struct Test {
-    /// `[[test.command]]` tables, or the old string list as one unprefixed
-    /// command.
-    pub command: Vec<TestCommandConfig>,
-    /// `90s`, `15m`, `1h`; shared by every command.
-    pub timeout: Duration,
-}
-
 /// One `[[test.command]]` table.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub struct TestCommandConfig {
+pub(crate) struct TestCommandConfig {
     /// Starts the names of this command's tests; required with several commands.
     pub prefix: Option<String>,
     /// Program and arguments, run without a shell; `{test}` is replaced by
@@ -197,38 +187,19 @@ pub struct TestCommandConfig {
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct RawTest {
+pub(crate) struct RawTest {
+    /// `[[test.command]]` tables, or the old string list as one unprefixed
+    /// command.
     #[serde(deserialize_with = "test_commands")]
-    command: Vec<TestCommandConfig>,
+    pub(crate) command: Vec<TestCommandConfig>,
+    /// `90s`, `15m`, `1h`; shared by every command.
     #[serde(deserialize_with = "duration")]
-    timeout: Duration,
+    pub(crate) timeout: Duration,
 }
 
 impl Default for RawTest {
     fn default() -> Self {
         RawTest {
-            command: Vec::new(),
-            timeout: default_timeout(),
-        }
-    }
-}
-
-impl TryFrom<RawTest> for Test {
-    type Error = String;
-
-    fn try_from(raw: RawTest) -> Result<Self, String> {
-        let test = Test {
-            command: raw.command,
-            timeout: raw.timeout,
-        };
-        crate::run::testproof::TestCommands::from_config(&test)?;
-        Ok(test)
-    }
-}
-
-impl Default for Test {
-    fn default() -> Self {
-        Test {
             command: Vec::new(),
             timeout: default_timeout(),
         }
@@ -398,7 +369,7 @@ mod tests {
     #[test]
     fn ut_test_table_defaults() {
         let d = Config::default();
-        assert_eq!(d.test, Test::default());
+        assert_eq!(d.test, TestCommands::default());
         assert!(d.test.command.is_empty());
         assert_eq!(d.test.timeout, Duration::from_mins(30));
         let c: Config = toml::from_str("[test]\ncommand = [\"x\", \"{test}\"]\n").unwrap();

@@ -177,6 +177,26 @@ fn stops(p: &Path) -> String {
     out
 }
 
+/// GA-R-201 — stops cite a Jira issue by its bare key, a number with `#`.
+#[test]
+fn it_stops_name_a_jira_issue_by_its_key() {
+    let p = project();
+    let shown =
+        |stop: &str, issue: &str| render(p.path(), &["demo", stop, "--issue", issue]).text();
+    for (issue, cited) in [("KEY-1", "KEY-1"), ("12", "#12")] {
+        let notice = shown("gate2-notice", issue);
+        assert!(
+            notice.contains(&format!(" · issue reuse {cited}")),
+            "{notice}"
+        );
+        let stop = shown("gate2", issue);
+        assert!(stop.contains(&format!("Issue: reuse {cited} — ")), "{stop}");
+        assert!(stop.contains(&format!("- rewrite issue {cited}")), "{stop}");
+        assert!(!notice.contains("#KEY-1"), "{notice}");
+        assert!(!stop.contains("#KEY-1"), "{stop}");
+    }
+}
+
 #[test]
 fn it_render_every_stop() {
     let p = project();
@@ -821,4 +841,26 @@ fn it_combined_and_epic_stops_show_design_checks() {
         epic.contains("Design checks:") && epic.contains("- Z1 drop the helper"),
         "{epic}"
     );
+}
+
+/// GA-R-202 — a stage table of any length is shown; text outside it is capped.
+#[test]
+fn it_show_takes_a_long_stage_table() {
+    let p = project();
+    let p = p.path();
+    let plan = art(p, "demo", "plan.summary.md");
+    let mut text = String::from("| Stage | What | Stop |\n|---|---|---|\n");
+    for n in 0..74 {
+        let _ = writeln!(text, "| s{n} | A part of the work | — |");
+    }
+    std::fs::write(&plan, &text).unwrap();
+    let show = || ferrule(p, &["prompt", "show", plan.to_str().unwrap()]);
+    let shown = show().text();
+    assert!(shown.ends_with("exit=0"), "{shown}");
+    text.extend((1..=40).map(|i| format!("- line {i}\n")));
+    std::fs::write(&plan, text).unwrap();
+    let refused = show().output();
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert!(err.contains("outside its stage table"), "{err}");
+    assert_eq!(refused.status.code(), Some(3));
 }

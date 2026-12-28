@@ -1,6 +1,7 @@
 //! The early stops a run makes, from the size of its brief or, without one,
 //! of its architecture.
 
+use crate::artifacts::Artifact;
 use crate::project::Layout;
 use crate::spec::diff::SpecDiff;
 
@@ -63,13 +64,13 @@ pub fn arch_size(architecture: &str) -> usize {
 /// three `Combined`, more `Separate`; without either `Gate2Only`.
 #[must_use]
 pub fn early_stops(layout: &Layout, slug: &str) -> EarlyStops {
-    if let Some(brief) = layout.artifact(slug, "spec-diff.md") {
+    if let Some(brief) = layout.run(slug).text(Artifact::SpecDiff) {
         match brief_size(&brief) {
             0 | 1 => EarlyStops::Gate2Only,
             2 | 3 => EarlyStops::Combined,
             _ => EarlyStops::Separate,
         }
-    } else if let Some(arch) = layout.artifact(slug, "architecture.md") {
+    } else if let Some(arch) = layout.run(slug).text(Artifact::Architecture) {
         if arch_size(&arch) <= 3 {
             EarlyStops::Combined
         } else {

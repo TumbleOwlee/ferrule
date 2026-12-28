@@ -16,6 +16,18 @@
 
 **RU-E-003** — A run started with `ferrule run init --request` is a `/fe-request` run even when its `--issue` is a slice of an epic; it is not a slice run.
 
+## Issue reference
+
+**RU-E-043** — An issue without an "Original request" block gives no original request when it has numbered scenario items or a "## Spec (rev" heading, because ferrule wrote it.
+
+**RU-E-044** — An issue that ferrule wrote without scenarios and without an "Original request" block gives its whole text as the original request, because nothing marks it as ferrule's own.
+
+**RU-E-045** — For its brief, an issue counts as written by ferrule when it has an "Original request" block, numbered scenario items, a "## Spec (rev" heading or a first line that starts with "**Status** ".
+
+**RU-E-046** — An "Original request" block whose tags do not pair up reads to its last closing tag, or to the end of the text without one.
+
+**RU-E-047** — A list item after a scenario item without bold marks is read as one of its steps, because Jira drops the indent.
+
 ## Epic milestones
 
 **RU-E-004** — An issue in a milestone not made by ferrule, such as a release milestone, runs as a slice with that milestone's description as its only epic context.
@@ -24,7 +36,7 @@
 
 **RU-E-006** — Filing an epic whose title matches a closed milestone is refused and names that milestone.
 
-**RU-E-007** — An issue carrying only the old `Part of epic` line and no milestone runs as a plain run.
+**RU-E-007** — On a tracker with milestones, an issue carrying only the old `Part of epic` line and no milestone runs as a plain run.
 
 **RU-E-008** — Ferrule never closes a milestone; the user closes it.
 
@@ -35,6 +47,10 @@
 **RU-E-012** — A slice filing adopts an open issue of the same title only when that issue is already in the epic's milestone.
 
 **RU-E-034** — A comment post on a slice run in a milestone without a milestone change file is refused, names the missing file and posts nothing.
+
+**RU-E-041** — A "Part of epic" line with a Jira key is also read without the bold marks, which ferrule does not get back from Jira.
+
+**RU-E-042** — A "Part of epic" line whose link preview leads to another Jira site names no epic, and the run starts as a plain run.
 
 ## Issue metadata
 

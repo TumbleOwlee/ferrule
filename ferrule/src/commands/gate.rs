@@ -6,8 +6,9 @@ use std::io::{self, Write};
 use clap::{Args, Subcommand, ValueEnum};
 use ferrule_core::card::board;
 use ferrule_core::refusal::Refusal;
+use ferrule_core::remote::Hosts;
 use ferrule_core::run::check::{self, Check};
-use ferrule_core::run::gate::{self, Gate};
+use ferrule_core::run::gate::{self, Approval, Gate, Gate2};
 use ferrule_core::run::next::{self, At, Status};
 use ferrule_core::run::tier::{self, TierRefused};
 
@@ -422,45 +423,51 @@ pub(super) fn failed(
     }
 }
 
+/// The gate's approval; a flag of another gate is dropped.
+fn approval(args: &ApproveArgs) -> Approval {
+    match args.gate {
+        GateName::Gate1 => Approval::Gate1 { epic: args.epic },
+        GateName::Arch => Approval::Arch {
+            plan_stop: args.plan_stop,
+        },
+        GateName::Epic => Approval::Epic,
+        GateName::Gate2 => Approval::Gate2(Gate2 {
+            issue: args.issue.clone(),
+            branch: args.branch.clone(),
+            stops: gate::stop_arg(args.stops.as_deref()),
+            // A malformed `--tiers` was refused by its value parser.
+            tiers: tier::parse_overrides(args.tiers.as_deref().unwrap_or("")).unwrap_or_default(),
+            live_repo: args.live_repo.clone(),
+        }),
+        GateName::Stage => Approval::Stage,
+        GateName::Replan => Approval::Replan,
+        GateName::Gate4 => Approval::Gate4,
+    }
+}
+
 fn approve(args: &ApproveArgs, out: &mut impl Write) -> io::Result<u8> {
-    let g = match args.gate {
-        GateName::Gate1 => Gate::Gate1,
-        GateName::Arch => Gate::Arch,
-        GateName::Epic => Gate::Epic,
-        GateName::Gate2 => Gate::Gate2,
-        GateName::Stage => Gate::Stage,
-        GateName::Replan => Gate::Replan,
-        GateName::Gate4 => Gate::Gate4,
-    };
-    let gate_name = g.as_str();
+    if args.plan_stop && args.gate != GateName::Arch {
+        eprintln!("approve: --plan-stop is taken by the arch gate only");
+        return Ok(exit::USAGE);
+    }
+    let approval = approval(args);
+    let gate_name = approval.gate().as_str();
     let slug = args.slug.as_str();
-    let mut pairs = Vec::new();
-    let mut pair = |k: &str, v: Option<&String>| {
-        if let Some(v) = v {
-            pairs.push((k.to_owned(), v.clone()));
-        }
-    };
-    pair("issue", args.issue.as_ref());
-    pair("branch", args.branch.as_ref());
-    pair("stops", args.stops.as_ref());
-    pair("tiers", args.tiers.as_ref());
-    pair("live-repo", args.live_repo.as_ref());
-    if args.epic {
-        pairs.push(("kind".to_owned(), "epic".to_owned()));
-    }
-    if args.plan_stop {
-        if args.gate != GateName::Arch {
-            eprintln!("approve: --plan-stop is taken by the arch gate only");
-            return Ok(exit::USAGE);
-        }
-        pairs.push(("plan-stop".to_owned(), "yes".to_owned()));
-    }
     let layout = layout();
     let config = super::config()?;
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("approve"));
     };
-    match gate::approve(&mut s, &layout, &config, g, slug, &pairs, &board::now()) {
+    let hosts = Hosts::from_config(&config, &layout.root);
+    match gate::approve(
+        &mut s,
+        &layout,
+        &config,
+        &hosts,
+        slug,
+        &approval,
+        &board::now(),
+    ) {
         Ok(a) => {
             write!(out, "approve=done gate={gate_name}")?;
             if let Some(i) = a.issue {

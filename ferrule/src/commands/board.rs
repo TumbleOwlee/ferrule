@@ -1,4 +1,5 @@
 use ferrule_core::card::board::Slug;
+use ferrule_core::remote::Hosts;
 use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ use ferrule_core::git;
 use ferrule_core::pr::publish;
 use ferrule_core::project;
 use ferrule_core::refusal::{Exit, Refusal};
-use ferrule_core::run::testproof::{TestCheck, TestCommands};
+use ferrule_core::run::testproof::TestCheck;
 use ferrule_core::store::Site;
 use ferrule_core::store::{Board, Error as StoreError, Origin};
 use ferrule_core::term::{self, Style};
@@ -250,9 +251,6 @@ Refusals:
                                  `ferrule board list`
   card-move=refused reason=<r> from=<s> to=<s> hint=<fix>
                                  The board forbids the move; nothing changes.
-  card-log=reject reason=length event=moved hint=<fix>
-                                 The `moved=` line would be over the log line
-                                 length; nothing changes (exit 2).
 Reasons:
   transition                     Not an allowed move for this kind of card; the
                                  hint names the moves allowed from its state:
@@ -273,8 +271,8 @@ Reasons:
                                  `ferrule pr push` logs the `pushed=` that does
   gate2                          The parent moved to inprogress before its
                                  `gate2` field is set; `ferrule gate approve`
-Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason) or rejected
-line, 4 internal error.
+Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason),
+4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
 `ferrule=dev-copy copy=<path> shared=<n> schema=<m>`; the exit code is unchanged.
 See: ferrule guide show board";
@@ -956,7 +954,8 @@ pub(crate) fn run_on<T>(
 ) -> T {
     let layout = ferrule_core::project::Layout::new(project::main_checkout());
     let now = board::now();
-    let mut run = publish::Run::new(s, &layout, config, &layout.root, slug, &now);
+    let hosts = Hosts::from_config(config, &layout.root);
+    let mut run = publish::Run::new(s, &layout, config, slug, &now, &hosts);
     f(&mut run)
 }
 
@@ -998,7 +997,7 @@ pub(super) fn commit(
             add,
         },
         TestCheck {
-            commands: &TestCommands::from_config(&config.test).unwrap_or_default(),
+            commands: &config.test,
             replaced,
         },
         &board::now(),
@@ -1029,7 +1028,7 @@ pub(super) fn adopt(
         card,
         sha,
         TestCheck {
-            commands: &TestCommands::from_config(&config.test).unwrap_or_default(),
+            commands: &config.test,
             replaced,
         },
         &board::now(),

@@ -3,71 +3,102 @@
 //! orchestrator relays it verbatim and composes nothing itself. Approval
 //! and question stops are logged on the parent card.
 
+use crate::artifacts::{Artifact, RunDir};
+use crate::card::entry::{Entry, StopKind};
+use crate::card::vocab::Reject;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
-
 use crate::artifacts;
-use crate::card::board::{self, State};
+use crate::body::Metadata;
+use crate::card::board::{self, Event, State};
 use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
 use crate::prompt::{approval, lines};
-use crate::remote;
+use crate::remote::cite_text;
 use crate::run::check::{self, Check};
+use crate::run::gate::Gate;
+use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
-use crate::store::Board;
+use crate::store::{Board, Reader};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Gate1,
+/// The stop, notice or record to render, with what it is rendered from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// `epic`: the brief proposes one, for `reason`.
+    Gate1 {
+        epic: bool,
+        reason: Option<String>,
+    },
     Arch,
-    Epic,
-    Gate2,
-    Stage,
-    Replan,
-    Gate4,
-    Question,
-    Blocked,
-    Auto,
-    Gate2Notice,
-    ReplanNotice,
+    /// `issue`: `new`, or the number or Jira key of an issue the run reuses.
+    Epic {
+        issue: Option<String>,
+    },
+    Gate2 {
+        issue: Option<String>,
+    },
+    Stage {
+        stage: Option<u32>,
+        reason: Option<String>,
+        detail: Option<String>,
+    },
+    /// `from`: the first stage re-planned.
+    Replan {
+        from: Option<u32>,
+    },
+    Gate4 {
+        pr: Option<String>,
+    },
+    /// `at`: where the run is, a gate or `s<n>`.
+    Question {
+        at: Option<String>,
+        agent: Option<String>,
+    },
+    /// An implementer cannot go on with a stage.
+    Blocked {
+        stage: Option<u32>,
+        reason: Option<String>,
+    },
+    /// The local and remote branch have split; their head shas.
+    Diverged {
+        local: String,
+        remote: String,
+    },
+    /// A sha push refusal; its `mismatch=`.
+    PushRefused {
+        mismatch: String,
+    },
+    Auto {
+        stage: Option<u32>,
+    },
+    Gate2Notice {
+        issue: Option<String>,
+    },
+    ReplanNotice {
+        from: Option<u32>,
+    },
     Approved,
 }
 
-impl Kind {
-    #[must_use]
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "gate1" => Kind::Gate1,
-            "arch" => Kind::Arch,
-            "epic" => Kind::Epic,
-            "gate2" => Kind::Gate2,
-            "stage" => Kind::Stage,
-            "replan" => Kind::Replan,
-            "gate4" => Kind::Gate4,
-            "question" => Kind::Question,
-            "blocked" => Kind::Blocked,
-            "auto" => Kind::Auto,
-            "gate2-notice" => Kind::Gate2Notice,
-            "replan-notice" => Kind::ReplanNotice,
-            "approved" => Kind::Approved,
-            _ => return None,
-        })
-    }
-
-    /// The `gate=` an approval stop logs.
-    fn gate(self) -> &'static str {
+impl Request {
+    /// The gate an approval stop logs.
+    fn gate(&self) -> Gate {
         match self {
-            Kind::Gate1 => "gate1",
-            Kind::Arch => "arch",
-            Kind::Epic => "epic",
-            Kind::Gate2 => "gate2",
-            Kind::Replan => "replan",
-            _ => "gate4",
+            Request::Gate1 { .. } => Gate::Gate1,
+            Request::Arch => Gate::Arch,
+            Request::Epic { .. } => Gate::Epic,
+            Request::Gate2 { .. } => Gate::Gate2,
+            Request::Replan { .. } => Gate::Replan,
+            _ => Gate::Gate4,
         }
     }
+}
+
+/// `s<n>`, empty without one.
+fn sid(stage: Option<u32>) -> String {
+    stage.map_or_else(String::new, |n| format!("s{n}"))
 }
 
 /// What the viewer made of the files a stop shows.
@@ -87,6 +118,8 @@ pub enum Error {
     /// cap); it reported why and answers its own exit code.
     Show,
     Sql(rusqlite::Error),
+    /// The board rejected a log line ferrule wrote.
+    Rejected(Reject),
 }
 
 impl std::fmt::Display for Error {
@@ -96,6 +129,7 @@ impl std::fmt::Display for Error {
             Error::Card => f.write_str("the run has no card"),
             Error::Show => f.write_str("the viewer step refused"),
             Error::Sql(e) => write!(f, "state database: {e}"),
+            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
         }
     }
 }
@@ -104,6 +138,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Sql(e) => Some(e),
+            Error::Rejected(r) => Some(r),
             Error::Usage | Error::Card | Error::Show => None,
         }
     }
@@ -115,12 +150,14 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-/// The value of the last `<key>=` argument.
-fn arg<'a>(args: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    args.iter()
-        .rev()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
+impl From<board::LogError> for Error {
+    fn from(e: board::LogError) -> Self {
+        match e {
+            board::LogError::Card => Error::Card,
+            board::LogError::Reject(r) => Error::Rejected(r),
+            board::LogError::Sql(e) => Error::Sql(e),
+        }
+    }
 }
 
 fn rev_of(path: &Path) -> Option<u32> {
@@ -180,7 +217,7 @@ fn reorder(lines: Vec<String>, issue: Option<&str>) -> Vec<String> {
         if let Some(t) = line.strip_prefix("Issue: ") {
             let how = match issue {
                 None | Some("" | "new") => "new".to_owned(),
-                Some(i) => format!("reuse #{i}"),
+                Some(i) => format!("reuse {}", cite_text(i)),
             };
             n += 1;
             keyed.push(((r, b, n), format!("Issue: {how} — {t}")));
@@ -218,44 +255,55 @@ fn confirm_only(lines: &[String]) -> Vec<String> {
 }
 
 struct Run<'a> {
-    conn: &'a mut Connection,
+    db: &'a mut Board,
     layout: &'a Layout,
     slug: &'a str,
     now: &'a str,
-    /// The configured tracker files an epic as a milestone.
-    milestones: bool,
+    /// Who holds an epic and its links.
+    metadata: Metadata,
 }
 
 impl Run<'_> {
-    fn art(&self, name: &str) -> PathBuf {
-        self.layout.run_dir(self.slug).join(name)
+    fn run_files(&self) -> RunDir {
+        self.layout.run(self.slug)
     }
 
+    fn art(&self, a: Artifact) -> PathBuf {
+        self.run_files().path(a)
+    }
+
+    /// One read of the board.
+    fn read<T>(&self, f: impl FnOnce(&Reader<'_>) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        self.db.read(f)
+    }
+
+    /// The stored field, an empty value included.
     fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        board::field(self.conn, self.slug, key)
+        self.read(|r| r.run(self.layout, self.slug).field(key))
     }
 
     /// The value of the parent's newest `name` line.
     fn value(&self, name: Name) -> rusqlite::Result<Option<String>> {
-        board::last_value(self.conn, self.slug, name)
+        self.read(|r| r.last_value(self.slug, name))
     }
 
-    fn log(&mut self, event: &str, args: &[&str]) -> rusqlite::Result<()> {
-        let args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
-        match board::log(self.conn, self.slug, event, &args, self.now) {
-            Err(board::LogError::Sql(e)) => Err(e),
-            _ => Ok(()),
-        }
+    /// The run card's lines that are one of `names`, oldest first.
+    fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<Event>> {
+        self.read(|r| r.events(self.slug, names))
+    }
+
+    fn log(&mut self, entry: &Entry) -> Result<(), Error> {
+        self.db.write(|w| w.record(self.slug, entry, self.now))?;
+        Ok(())
     }
 
     fn needs_user(&self) -> bool {
-        std::fs::read_to_string(self.art("review.verdict.md"))
-            .is_ok_and(|v| artifacts::needs_user(&v))
+        self.run_files().needs_user()
     }
 
     /// A `replan=pre-authorized` line newer than the last gate 4 stop.
     fn replan_unseen(&self) -> rusqlite::Result<bool> {
-        let events = board::events(self.conn, self.slug, &[Name::ReplanApproved, Name::Stop])?;
+        let events = self.events(&[Name::ReplanApproved, Name::Stop])?;
         let replan = events
             .iter()
             .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::PreAuthorized));
@@ -276,7 +324,7 @@ impl Run<'_> {
     /// The minors the newest review of kind `review` left, when no stop was
     /// logged since.
     fn minors_fixed(&self, review: Name) -> rusqlite::Result<Option<u64>> {
-        let events = board::events(self.conn, self.slug, &[review, Name::Stop])?;
+        let events = self.events(&[review, Name::Stop])?;
         let Some(at) = events
             .iter()
             .rposition(|e| !matches!(e.typed(), Typed::Stop { .. }))
@@ -296,13 +344,13 @@ impl Run<'_> {
     }
 
     fn stages(&self) -> rusqlite::Result<Vec<(u32, String, State)>> {
-        board::stages(self.conn, self.slug)
+        self.read(|r| r.stages(self.slug))
     }
 
     /// Whether a stage card of the run has no `commit=` logged yet.
     fn stage_left(&self) -> rusqlite::Result<bool> {
         for (_, id, _) in self.stages()? {
-            if board::last_value(self.conn, &id, Name::Commit)?.is_none() {
+            if self.read(|r| r.last_value(&id, Name::Commit))?.is_none() {
                 return Ok(true);
             }
         }
@@ -332,35 +380,33 @@ fn number<T: std::str::FromStr + Default>(v: Option<String>) -> T {
     v.and_then(|v| v.parse().ok()).unwrap_or_default()
 }
 
-/// The run's `follow-up-<k>.md` files, by `k`.
-fn follow_ups(dir: &Path) -> Vec<PathBuf> {
-    artifacts::follow_ups(dir)
-        .into_iter()
-        .map(|(_, p)| p)
-        .collect()
-}
-
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-fn issue_word(args: &[(String, String)]) -> String {
-    match arg(args, "issue") {
+fn issue_word(issue: Option<&str>) -> String {
+    match issue {
         None | Some("" | "new") => "new".to_owned(),
-        Some(i) => format!("reuse #{i}"),
+        Some(i) => format!("reuse {}", cite_text(i)),
     }
 }
 
 impl Run<'_> {
     fn facts(&self) -> rusqlite::Result<Facts> {
-        let spec = self.art("spec-diff.md");
-        let brief_pending = !board::is_date(self.field("gate1")?.as_deref()) && spec.is_file();
+        let spec = self.art(Artifact::SpecDiff);
+        let brief_pending = self
+            .read(|r| r.run(self.layout, self.slug).gate(Gate::Gate1))?
+            .is_none()
+            && spec.is_file();
         let since: u32 = if brief_pending {
             0
         } else {
             number(self.value(Name::SpecRev)?)
         };
-        let summary = std::fs::read_to_string(self.art("plan.summary.md")).unwrap_or_default();
+        let summary = self
+            .run_files()
+            .text(Artifact::PlanSummary)
+            .unwrap_or_default();
         let rows = artifacts::rows(&summary);
         Ok(Facts {
             stops: stops::early_stops(self.layout, self.slug),
@@ -380,75 +426,90 @@ impl Run<'_> {
     }
 
     /// The files a stop shows in the viewer and those it only quotes.
-    fn files(&self, kind: Kind, want_spec: bool) -> rusqlite::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    fn files(
+        &self,
+        request: &Request,
+        want_spec: bool,
+    ) -> rusqlite::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
         let mut show: Vec<PathBuf> = Vec::new();
         let mut quote: Vec<PathBuf> = Vec::new();
-        let add = |list: &mut Vec<PathBuf>, name: &str| {
-            let p = self.art(name);
+        let add = |list: &mut Vec<PathBuf>, a: Artifact| {
+            let p = self.art(a);
             if p.is_file() {
                 list.push(p);
             }
         };
         if matches!(
-            kind,
-            Kind::Arch
-                | Kind::Epic
-                | Kind::Gate2
-                | Kind::Gate2Notice
-                | Kind::Replan
-                | Kind::ReplanNotice
+            request,
+            Request::Arch
+                | Request::Epic { .. }
+                | Request::Gate2 { .. }
+                | Request::Gate2Notice { .. }
+                | Request::Replan { .. }
+                | Request::ReplanNotice { .. }
         ) {
-            add(&mut quote, "decisions.md");
+            add(&mut quote, Artifact::Decisions);
         }
         if want_spec
             && matches!(
-                kind,
-                Kind::Arch | Kind::Epic | Kind::Gate2 | Kind::Gate2Notice | Kind::Replan
+                request,
+                Request::Arch
+                    | Request::Epic { .. }
+                    | Request::Gate2 { .. }
+                    | Request::Gate2Notice { .. }
+                    | Request::Replan { .. }
             )
         {
-            add(&mut show, "spec-diff.md");
+            add(&mut show, Artifact::SpecDiff);
         }
-        match kind {
-            Kind::Gate1 => {
-                add(&mut show, "spec-diff.md");
-                add(&mut quote, "decisions.md");
+        match request {
+            Request::Gate1 { .. } => {
+                add(&mut show, Artifact::SpecDiff);
+                add(&mut quote, Artifact::Decisions);
             }
-            Kind::Arch | Kind::Epic => {
-                add(&mut show, "architecture.summary.md");
-                add(&mut show, "architecture.md");
-                if kind == Kind::Epic {
-                    add(&mut show, "slices.md");
-                    add(&mut quote, "issue.md");
+            Request::Arch | Request::Epic { .. } => {
+                add(&mut show, Artifact::ArchitectureSummary);
+                add(&mut show, Artifact::Architecture);
+                if matches!(request, Request::Epic { .. }) {
+                    add(&mut show, Artifact::Slices);
+                    add(&mut quote, Artifact::Issue);
                 }
             }
-            Kind::Gate2 | Kind::Gate2Notice | Kind::Replan => {
-                if kind == Kind::Replan {
+            Request::Gate2 { .. } | Request::Gate2Notice { .. } | Request::Replan { .. } => {
+                let replan = matches!(request, Request::Replan { .. });
+                if replan {
                     let arch_rev: u32 = number(self.value(Name::ArchRev)?);
-                    if rev_of(&self.art("architecture.summary.md")).is_some_and(|r| r > arch_rev) {
-                        add(&mut show, "architecture.summary.md");
+                    if rev_of(&self.art(Artifact::ArchitectureSummary))
+                        .is_some_and(|r| r > arch_rev)
+                    {
+                        add(&mut show, Artifact::ArchitectureSummary);
                     }
                 }
-                add(&mut show, "plan.summary.md");
+                add(&mut show, Artifact::PlanSummary);
                 if self.needs_user() {
-                    add(&mut show, "review.verdict.md");
+                    add(&mut show, Artifact::ReviewVerdict);
                 }
-                if kind != Kind::Replan {
-                    add(&mut quote, "issue.md");
-                    add(&mut quote, "split-issue.md");
+                if !replan {
+                    add(&mut quote, Artifact::Issue);
+                    add(&mut quote, Artifact::SplitIssue);
                 }
             }
-            Kind::Stage => add(&mut show, "review.verdict.md"),
-            Kind::Gate4 => {
-                add(&mut show, "pr.md");
-                show.extend(follow_ups(&self.layout.run_dir(self.slug)));
-                add(&mut show, "review.verdict.md");
+            Request::Stage { .. } => add(&mut show, Artifact::ReviewVerdict),
+            Request::Gate4 { .. } => {
+                add(&mut show, Artifact::PrBody);
+                show.extend(self.run_files().follow_ups().into_iter().map(|(_, p)| p));
+                add(&mut show, Artifact::ReviewVerdict);
                 if self.replan_unseen()? {
-                    add(&mut show, "plan.summary.md");
+                    add(&mut show, Artifact::PlanSummary);
                 }
             }
-            Kind::ReplanNotice => add(&mut show, "plan.summary.md"),
-            Kind::Question => add(&mut quote, "question.md"),
-            Kind::Blocked | Kind::Auto | Kind::Approved => {}
+            Request::ReplanNotice { .. } => add(&mut show, Artifact::PlanSummary),
+            Request::Question { .. } => add(&mut quote, Artifact::Question),
+            Request::Blocked { .. }
+            | Request::Diverged { .. }
+            | Request::PushRefused { .. }
+            | Request::Auto { .. }
+            | Request::Approved => {}
         }
         Ok((show, quote))
     }
@@ -467,7 +528,7 @@ fn viewer_note(
     }
     let viewed = view(show);
     if viewed.is_some() {
-        approval::record_in(run.conn, run.layout, show, run.now)?;
+        approval::record(run.db, run.layout, show, run.now)?;
     }
     match viewed {
         Some(Viewed::Opened) => Ok(None),
@@ -485,8 +546,8 @@ fn viewer_note(
 
 /// The `Design checks:` block of the architecture and epic stops; empty
 /// for any other stop.
-fn design_checks(layout: &Layout, slug: &str, kind: Kind) -> Vec<String> {
-    if !matches!(kind, Kind::Arch | Kind::Epic) {
+fn design_checks(layout: &Layout, slug: &str, request: &Request) -> Vec<String> {
+    if !matches!(request, Request::Arch | Request::Epic { .. }) {
         return Vec::new();
     }
     check::lines(
@@ -501,8 +562,7 @@ fn quoted(
     show: &[PathBuf],
     quote: &[PathBuf],
     seen: usize,
-    kind: Kind,
-    args: &[(String, String)],
+    request: &Request,
     checks: Vec<String>,
 ) -> Vec<String> {
     let files: Vec<&Path> = show.iter().chain(quote).map(PathBuf::as_path).collect();
@@ -512,86 +572,79 @@ fn quoted(
         lines::lines(&files, seen).0
     };
     lines.extend(checks);
-    if kind == Kind::Gate1 && arg(args, "size") == Some("epic") {
+    if let Request::Gate1 { epic: true, reason } = request {
         lines.push(format!(
             "Size: epic recommended — {}",
-            arg(args, "reason").unwrap_or("")
+            reason.as_deref().unwrap_or("")
         ));
     }
-    reorder(lines, arg(args, "issue"))
+    let issue = match request {
+        Request::Epic { issue } | Request::Gate2 { issue } | Request::Gate2Notice { issue } => {
+            issue.as_deref()
+        }
+        _ => None,
+    };
+    reorder(lines, issue)
 }
 
 /// Renders the stop; `view` opens the files it shows and records them as
-/// the approval marker.
+/// the approval marker. `metadata` says who holds an epic and its links.
 pub fn render(
     db: &mut Board,
     layout: &Layout,
-    kind: Kind,
+    metadata: Metadata,
     slug: &str,
-    args: &[(String, String)],
+    request: &Request,
     now: &str,
     view: &mut dyn FnMut(&[PathBuf]) -> Option<Viewed>,
 ) -> Result<Vec<String>, Error> {
-    render_in(db.conn_mut(), layout, kind, slug, args, now, view)
-}
-
-/// [`render`] over a connection core code already holds.
-pub(crate) fn render_in(
-    conn: &mut Connection,
-    layout: &Layout,
-    kind: Kind,
-    slug: &str,
-    args: &[(String, String)],
-    now: &str,
-    view: &mut dyn FnMut(&[PathBuf]) -> Option<Viewed>,
-) -> Result<Vec<String>, Error> {
-    if board::state(conn, slug)?.is_none() {
+    if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
-    let milestones = Config::load(&layout.root).is_ok_and(|c| {
-        remote::issue_tracker(&c, &layout.root)
-            .milestones()
-            .is_some()
-    });
     let mut run = Run {
-        conn,
+        db,
         layout,
         slug,
         now,
-        milestones,
+        metadata,
     };
-    match kind {
-        Kind::Approved => return approved(&mut run),
-        Kind::Auto => return auto(&run, args),
-        Kind::Question => return question(&mut run, args),
-        Kind::Blocked => return blocked(&mut run, args),
+    match request {
+        Request::Approved => return approved(&mut run),
+        Request::Auto { stage } => return auto(&run, *stage),
+        Request::Question { at, agent } => {
+            return question(&mut run, at.as_deref(), agent.as_deref());
+        }
+        Request::Blocked { stage, reason } => {
+            return blocked(&mut run, *stage, reason.as_deref());
+        }
+        Request::Diverged { local, remote } => return diverged(&mut run, local, remote),
+        Request::PushRefused { mismatch } => return sha(&mut run, mismatch),
         _ => {}
     }
     let facts = run.facts()?;
-    let (show, quote) = run.files(kind, facts.want_spec)?;
+    let (show, quote) = run.files(request, facts.want_spec)?;
     let first = facts.first.as_deref().unwrap_or("s1");
-    match kind {
-        Kind::Gate2Notice => {
+    match request {
+        Request::Gate2Notice { issue } => {
             let m = run
                 .minors_fixed(Name::PlanReview)?
                 .map_or_else(String::new, |n| format!(" · minors fixed {n}"));
             let mut out = vec![format!(
                 "Gate 2 · {slug} · {} · issue {}{m} · starting {first} (pre-authorized — say stop to hold)",
                 facts.decide,
-                issue_word(args)
+                issue_word(issue.as_deref())
             )];
             out.extend(confirm_only(&quoted(
                 &show,
                 &quote,
                 facts.seen,
-                kind,
-                args,
+                request,
                 Vec::new(),
             )));
             return Ok(out);
         }
-        Kind::ReplanNotice => {
-            let from = arg(args, "from").ok_or(Error::Usage)?;
+        Request::ReplanNotice { from } => {
+            let from = sid(Some(from.ok_or(Error::Usage)?));
             let m = run
                 .minors_fixed(Name::PlanReview)?
                 .map_or_else(String::new, |n| format!(" · minors fixed {n}"));
@@ -603,8 +656,7 @@ pub(crate) fn render_in(
                 &show,
                 &quote,
                 facts.seen,
-                kind,
-                args,
+                request,
                 Vec::new(),
             )));
             return Ok(out);
@@ -612,22 +664,21 @@ pub(crate) fn render_in(
         _ => {}
     }
     let note = viewer_note(&mut run, view, &show)?;
-    let approval = approval_text(&run, kind, args, &facts)?;
-    let minors = match kind {
-        Kind::Stage | Kind::Gate4 => run.minors_fixed(Name::Review)?,
-        Kind::Gate2 | Kind::Replan => run.minors_fixed(Name::PlanReview)?,
+    let approval = approval_text(&run, request, &facts)?;
+    let minors = match request {
+        Request::Stage { .. } | Request::Gate4 { .. } => run.minors_fixed(Name::Review)?,
+        Request::Gate2 { .. } | Request::Replan { .. } => run.minors_fixed(Name::PlanReview)?,
         _ => None,
     };
-    if kind == Kind::Stage {
-        run.log("stop", &["kind=stage"])?;
+    if matches!(request, Request::Stage { .. }) {
+        run.log(&Entry::Stop(StopKind::Approval(Gate::Stage)))?;
     } else {
-        let gate = format!("gate={}", kind.gate());
-        run.log("stop", &["kind=approval", &gate])?;
+        run.log(&Entry::Stop(StopKind::Approval(request.gate())))?;
     }
-    let mut out = vec![header(&approval.title, slug, &show, kind, args)];
+    let mut out = vec![header(&approval.title, slug, &show, request)];
     out.extend(note);
-    let checks = design_checks(layout, slug, kind);
-    out.extend(quoted(&show, &quote, facts.seen, kind, args, checks));
+    let checks = design_checks(layout, slug, request);
+    out.extend(quoted(&show, &quote, facts.seen, request, checks));
     if let Some(n) = minors {
         out.push(format!(
             "Minors fixed after the review, not re-reviewed: {n}"
@@ -644,13 +695,7 @@ pub(crate) fn render_in(
 }
 
 /// `<title> · <slug>[ · <files with rev>][ · stop: …]`.
-fn header(
-    title: &str,
-    slug: &str,
-    show: &[PathBuf],
-    kind: Kind,
-    args: &[(String, String)],
-) -> String {
+fn header(title: &str, slug: &str, show: &[PathBuf], request: &Request) -> String {
     let mut h = format!("{title} · {slug}");
     if !show.is_empty() {
         let files: Vec<String> = show
@@ -669,9 +714,9 @@ fn header(
             .collect();
         let _ = write!(h, " · {}", files.join(", "));
     }
-    if kind == Kind::Stage {
-        let _ = write!(h, " · stop: {}", arg(args, "reason").unwrap_or(""));
-        if let Some(d) = arg(args, "detail").filter(|d| !d.is_empty()) {
+    if let Request::Stage { reason, detail, .. } = request {
+        let _ = write!(h, " · stop: {}", reason.as_deref().unwrap_or(""));
+        if let Some(d) = detail.as_deref().filter(|d| !d.is_empty()) {
             let _ = write!(h, " ({d})");
         }
     }
@@ -679,15 +724,15 @@ fn header(
 }
 
 /// question.md verbatim under the question header.
-fn question(run: &mut Run, args: &[(String, String)]) -> Result<Vec<String>, Error> {
-    let q = std::fs::read_to_string(run.art("question.md")).unwrap_or_default();
+fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<String>, Error> {
+    let q = run.run_files().text(Artifact::Question).unwrap_or_default();
     let n = artifacts::questions(&q);
-    run.log("stop", &["kind=question"])?;
+    run.log(&Entry::Stop(StopKind::Question))?;
     let mut out = vec![format!(
         "Question · {} · {} · {} · {n} decision{}",
         run.slug,
-        arg(args, "where").unwrap_or("-"),
-        arg(args, "agent").unwrap_or("-"),
+        at.unwrap_or("-"),
+        agent.unwrap_or("-"),
         plural(n)
     )];
     for (i, l) in q.lines().enumerate() {
@@ -700,7 +745,7 @@ fn question(run: &mut Run, args: &[(String, String)]) -> Result<Vec<String>, Err
 }
 
 fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
-    run.log("stop", &["kind=blocked"])?;
+    run.log(&Entry::Stop(StopKind::Blocked))?;
     let mut out = vec![
         format!("Question · {} · 1 decision", run.slug),
         format!("## 1. the push is refused: mismatch={mismatch}"),
@@ -728,34 +773,26 @@ fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {
     Ok(out)
 }
 
-fn blocked(run: &mut Run, args: &[(String, String)]) -> Result<Vec<String>, Error> {
-    match (
-        arg(args, "local"),
-        arg(args, "remote"),
-        arg(args, "mismatch"),
-    ) {
-        (Some(local), Some(remote), None) => {
-            run.log("stop", &["kind=blocked"])?;
-            return Ok(vec![
-                format!("Question · {} · 1 decision", run.slug),
-                format!("## 1. the branch has diverged: local={local} remote={remote}"),
-                "Rebase or merge it through ferrule, or resolve it outside ferrule and record it with the rebase or merge command; never force-push by hand."
-                    .to_owned(),
-                "Options:".to_owned(),
-                "- a) rebase through ferrule".to_owned(),
-                "- b) merge through ferrule".to_owned(),
-                "- c) resolved outside ferrule, push again".to_owned(),
-                "- d) stop".to_owned(),
-                "Answer: <1: a | b | c | d>".to_owned(),
-            ]);
-        }
-        (None, None, Some(mismatch)) => return sha(run, mismatch),
-        (None, None, None) => {}
-        _ => return Err(Error::Usage),
-    }
-    let sid = arg(args, "stage").unwrap_or("");
-    let reason = arg(args, "reason").unwrap_or("");
-    run.log("stop", &["kind=blocked"])?;
+fn diverged(run: &mut Run, local: &str, remote: &str) -> Result<Vec<String>, Error> {
+    run.log(&Entry::Stop(StopKind::Blocked))?;
+    Ok(vec![
+        format!("Question · {} · 1 decision", run.slug),
+        format!("## 1. the branch has diverged: local={local} remote={remote}"),
+        "Rebase or merge it through ferrule, or resolve it outside ferrule and record it with the rebase or merge command; never force-push by hand."
+            .to_owned(),
+        "Options:".to_owned(),
+        "- a) rebase through ferrule".to_owned(),
+        "- b) merge through ferrule".to_owned(),
+        "- c) resolved outside ferrule, push again".to_owned(),
+        "- d) stop".to_owned(),
+        "Answer: <1: a | b | c | d>".to_owned(),
+    ])
+}
+
+fn blocked(run: &mut Run, stage: Option<u32>, reason: Option<&str>) -> Result<Vec<String>, Error> {
+    let sid = sid(stage);
+    let reason = reason.unwrap_or("");
+    run.log(&Entry::Stop(StopKind::Blocked))?;
     Ok(vec![
         format!(
             "Question · {} · {sid} · fe-implementer · 1 decision",
@@ -812,20 +849,15 @@ fn brief(facts: &Facts) -> Vec<String> {
     }
 }
 
-fn approval_text(
-    run: &Run,
-    kind: Kind,
-    args: &[(String, String)],
-    facts: &Facts,
-) -> Result<Approval, Error> {
-    Ok(match kind {
-        Kind::Gate1 => gate1(args),
-        Kind::Arch => arch(facts),
-        Kind::Epic => epic(run, args, facts),
-        Kind::Gate2 => gate2(run, args, facts)?,
-        Kind::Stage => stage(run, args)?,
-        Kind::Replan => {
-            let from = arg(args, "from").unwrap_or("");
+fn approval_text(run: &Run, request: &Request, facts: &Facts) -> Result<Approval, Error> {
+    Ok(match request {
+        Request::Gate1 { epic, .. } => gate1(*epic),
+        Request::Arch => arch(facts),
+        Request::Epic { issue } => epic(run, issue.as_deref(), facts),
+        Request::Gate2 { issue } => gate2(run, issue.as_deref(), facts)?,
+        Request::Stage { stage: n, .. } => stage(run, *n)?,
+        Request::Replan { from } => {
+            let from = sid(*from);
             Approval::new(
                 format!("Re-plan from {from}"),
                 vec![
@@ -836,16 +868,15 @@ fn approval_text(
                 stop_options("<stages>"),
             )
         }
-        Kind::Gate4 => gate4(run, args)?,
+        Request::Gate4 { pr } => gate4(run, pr.as_deref())?,
         _ => return Err(Error::Usage),
     })
 }
 
 /// Only the last stage has no next stage to spawn. Without `--stage`
 /// there is no stage to tell apart, so the text stays the general one.
-fn stage(run: &Run, args: &[(String, String)]) -> Result<Approval, Error> {
-    let sid = arg(args, "stage").unwrap_or("");
-    let me = sid.trim_start_matches('s').parse().ok();
+fn stage(run: &Run, me: Option<u32>) -> Result<Approval, Error> {
+    let sid = sid(me);
     let last = match me {
         Some(me) => next_stage(run, me)?.is_none(),
         None => false,
@@ -854,8 +885,11 @@ fn stage(run: &Run, args: &[(String, String)]) -> Result<Approval, Error> {
         Some(me) => {
             let main = Config::load(&run.layout.root)
                 .map_or_else(|_| "main".to_owned(), |c| c.main_branch);
-            let wt = board::worktree(run.conn, run.layout, run.slug, run.slug)?;
-            match crate::run::tier::review_point(run.conn, &wt, run.slug, me, &main)? {
+            let point = run.read(|r| {
+                let wt = r.run(run.layout, run.slug).worktree()?;
+                crate::run::tier::review_point(r, &wt, run.slug, me, &main)
+            })?;
+            match point {
                 crate::run::tier::ReviewPoint::Batch(v) => Some(v),
                 _ => None,
             }
@@ -886,8 +920,8 @@ fn stage(run: &Run, args: &[(String, String)]) -> Result<Approval, Error> {
     ))
 }
 
-fn gate1(args: &[(String, String)]) -> Approval {
-    if arg(args, "size") == Some("epic") {
+fn gate1(epic: bool) -> Approval {
+    if epic {
         return Approval::new(
             "Gate 1",
             strings(&[
@@ -928,12 +962,12 @@ fn arch(facts: &Facts) -> Approval {
 }
 
 /// The epic stop's two filing lines: the epic itself, then its `n` slices.
-fn epic_steps(issue: Option<&str>, n: usize, milestones: bool) -> [String; 2] {
+fn epic_steps(issue: Option<&str>, n: usize, metadata: Metadata) -> [String; 2] {
     let existing = issue.filter(|i| !i.is_empty() && *i != "new");
-    if milestones {
+    if metadata == Metadata::Native {
         let first = match existing {
             None => "file the milestone".to_owned(),
-            Some(i) => format!("close issue #{i} and file the milestone"),
+            Some(i) => format!("close issue {} and file the milestone", cite_text(i)),
         };
         return [
             first,
@@ -942,7 +976,7 @@ fn epic_steps(issue: Option<&str>, n: usize, milestones: bool) -> [String; 2] {
     }
     let first = match existing {
         None => "file the epic issue".to_owned(),
-        Some(i) => format!("rewrite issue #{i} as the epic"),
+        Some(i) => format!("rewrite issue {} as the epic", cite_text(i)),
     };
     [
         first,
@@ -950,10 +984,9 @@ fn epic_steps(issue: Option<&str>, n: usize, milestones: bool) -> [String; 2] {
     ]
 }
 
-fn epic(run: &Run, args: &[(String, String)], facts: &Facts) -> Approval {
-    let slices = std::fs::read_to_string(run.art("slices.md")).unwrap_or_default();
-    let n = artifacts::slices(&slices).len();
-    let [issue, slices] = epic_steps(arg(args, "issue"), n, run.milestones);
+fn epic(run: &Run, issue: Option<&str>, facts: &Facts) -> Approval {
+    let n = run.run_files().slices().unwrap_or_default().len();
+    let [issue, slices] = epic_steps(issue, n, run.metadata);
     let mut w = brief(facts);
     w.push(format!("- {issue}"));
     w.push(format!("- {slices}"));
@@ -961,10 +994,10 @@ fn epic(run: &Run, args: &[(String, String)], facts: &Facts) -> Approval {
     Approval::new("Epic", w, Vec::new())
 }
 
-fn gate2(run: &Run, args: &[(String, String)], facts: &Facts) -> Result<Approval, Error> {
-    let iw = match arg(args, "issue") {
+fn gate2(run: &Run, issue: Option<&str>, facts: &Facts) -> Result<Approval, Error> {
+    let iw = match issue {
         None | Some("" | "new") => "file the issue".to_owned(),
-        Some(i) => format!("rewrite issue #{i}"),
+        Some(i) => format!("rewrite issue {}", cite_text(i)),
     };
     let slug = run.slug;
     let branch = run
@@ -998,21 +1031,21 @@ fn follow_up_line(k: u32, text: &str, slice_run: bool) -> String {
     }
 }
 
-fn gate4(run: &Run, args: &[(String, String)]) -> Result<Approval, Error> {
-    let pr = match arg(args, "pr") {
+fn gate4(run: &Run, pr: Option<&str>) -> Result<Approval, Error> {
+    let pr = match pr {
         Some(p) if !p.is_empty() => Some(p.to_owned()),
         _ => run.field("pr")?,
     };
-    let k = follow_ups(&run.layout.run_dir(run.slug)).len();
+    let k = run.run_files().follow_ups().len();
     let mut w = vec![format!(
         "- push, replace the draft's title and body, mark #{} ready",
         pr.as_deref().unwrap_or("<pr>")
     )];
     if k > 0 {
         w.push(format!("- file the {k} follow-up issues"));
-        if run.milestones {
-            let slice_run = run.field("kind")?.as_deref() == Some("slice");
-            for (n, path) in artifacts::follow_ups(&run.layout.run_dir(run.slug)) {
+        if run.metadata == Metadata::Native {
+            let slice_run = run.read(|r| r.run(run.layout, run.slug).kind())? == RunKind::Slice;
+            for (n, path) in run.run_files().follow_ups() {
                 let text = std::fs::read_to_string(path).unwrap_or_default();
                 w.push(follow_up_line(n, &text, slice_run));
             }
@@ -1040,8 +1073,8 @@ fn gate4(run: &Run, args: &[(String, String)]) -> Result<Approval, Error> {
 /// files in its approval marker, and decisions.md's line count.
 fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
     let mut out = String::from("approved");
-    for e in seen(run.conn, run.layout, run.slug)? {
-        run.log(&e, &[])?;
+    for e in run.read(|r| seen(r, run.layout, run.slug))? {
+        run.log(&e)?;
         let _ = write!(out, " {e}");
     }
     Ok(vec![out])
@@ -1050,24 +1083,18 @@ fn approved(run: &mut Run) -> Result<Vec<String>, Error> {
 /// The events an approval records: `spec-rev=` and `arch-rev=` of the
 /// files its marker shows, and decisions.md's line count. Read only, so a
 /// gate can log them in the transaction that records it.
-pub(crate) fn seen(
-    conn: &Connection,
-    layout: &Layout,
-    slug: &str,
-) -> rusqlite::Result<Vec<String>> {
+pub(crate) fn seen(r: &Reader<'_>, layout: &Layout, slug: &str) -> rusqlite::Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for path in approval::shown(conn, slug)? {
-        let event = match path.file_name().and_then(|n| n.to_str()) {
-            Some("spec-diff.md") => "spec-rev",
-            Some("architecture.summary.md") => "arch-rev",
+    for path in approval::shown(r, slug)? {
+        let entry: fn(u32) -> Entry = match path.file_name().and_then(|n| n.to_str()) {
+            Some("spec-diff.md") => Entry::SpecRev,
+            Some("architecture.summary.md") => Entry::ArchRev,
             _ => continue,
         };
-        if let Some(r) = rev_of(&path) {
-            out.push(format!("{event}={r}"));
-        }
+        out.extend(rev_of(&path).map(entry));
     }
-    if let Ok(d) = std::fs::read_to_string(layout.run_dir(slug).join("decisions.md")) {
-        out.push(format!("decisions-seen={}", artifacts::line_count(&d)));
+    if let Some(d) = layout.run(slug).text(Artifact::Decisions) {
+        out.push(Entry::DecisionsSeen(artifacts::line_count(&d)));
     }
     Ok(out)
 }
@@ -1084,18 +1111,11 @@ fn next_stage(run: &Run, me: u32) -> Result<Option<u32>, Error> {
 /// The one-line notice of a stage that auto-continues: its coverage comes from
 /// the newest `gauntlet=pass` and its commit from the newest `pushed=`, each
 /// after the run's last `rebase=`.
-fn auto(run: &Run, args: &[(String, String)]) -> Result<Vec<String>, Error> {
-    let sid = arg(args, "stage").ok_or(Error::Usage)?;
-    let me: u32 = sid
-        .trim_start_matches('s')
-        .parse()
-        .map_err(|_| Error::Usage)?;
+fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
+    let me = stage.ok_or(Error::Usage)?;
+    let sid = sid(stage);
     let next = next_stage(run, me)?.map_or_else(|| "gate 4".to_owned(), |n| format!("s{n}"));
-    let events = board::events(
-        run.conn,
-        run.slug,
-        &[Name::Gauntlet, Name::Pushed, Name::Rebase],
-    )?;
+    let events = run.events(&[Name::Gauntlet, Name::Pushed, Name::Rebase])?;
     let after: Vec<_> = events
         .iter()
         .rev()
@@ -1113,8 +1133,9 @@ fn auto(run: &Run, args: &[(String, String)]) -> Result<Vec<String>, Error> {
         } => Some(cov),
         _ => None,
     });
-    let detail = std::fs::read_to_string(run.art("review.verdict.md"))
-        .ok()
+    let detail = run
+        .run_files()
+        .text(Artifact::ReviewVerdict)
         .and_then(|v| {
             v.lines().find_map(|l| {
                 l.strip_prefix("Spec changes — ")
@@ -1136,51 +1157,28 @@ fn auto(run: &Run, args: &[(String, String)]) -> Result<Vec<String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
-    /// GW-R-028 — a caller other than clap gets the usage error.
+    /// A missing card is refused before a missing `--stage` or `--from`.
     #[test]
-    fn ut_blocked_refuses_one_head_alone() {
-        let mut s = crate::store::Store::memory().unwrap();
-        board::create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
+    fn ut_render_refuses_a_missing_card_before_a_missing_flag() {
+        let mut db = Board::memory().unwrap();
         let layout = Layout::new(PathBuf::from("."));
-        let mut run = Run {
-            conn: &mut s.conn,
-            layout: &layout,
-            slug: "r",
-            now: "t",
-            milestones: false,
-        };
-        for key in ["local", "remote"] {
-            let args = [(key.to_owned(), "abc1234".to_owned())];
-            assert!(matches!(blocked(&mut run, &args), Err(Error::Usage)));
-        }
-    }
-
-    /// GW-R-088 — a caller other than clap gets the usage error.
-    #[test]
-    fn ut_blocked_refuses_mismatch_with_a_head() {
-        let mut s = crate::store::Store::memory().unwrap();
-        board::create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        let layout = Layout::new(PathBuf::from("."));
-        let mut run = Run {
-            conn: &mut s.conn,
-            layout: &layout,
-            slug: "r",
-            now: "t",
-            milestones: false,
-        };
-        let pair = |k: &str, v: &str| (k.to_owned(), v.to_owned());
-        let sets = [
-            vec![pair("mismatch", "card"), pair("local", "abc1234")],
-            vec![pair("mismatch", "card"), pair("remote", "abc1234")],
-            vec![
-                pair("mismatch", "card"),
-                pair("local", "abc1234"),
-                pair("remote", "abc1234"),
-            ],
+        let requests = [
+            Request::Auto { stage: None },
+            Request::ReplanNotice { from: None },
         ];
-        for args in sets {
-            assert!(matches!(blocked(&mut run, &args), Err(Error::Usage)));
+        let go = |db: &mut Board, request: &Request| {
+            render(db, &layout, Metadata::Prose, "r", request, "t", &mut |_| {
+                None
+            })
+        };
+        for request in &requests {
+            assert!(matches!(go(&mut db, request), Err(Error::Card)));
+        }
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
+        for request in &requests {
+            assert!(matches!(go(&mut db, request), Err(Error::Usage)));
         }
     }
 
@@ -1188,30 +1186,46 @@ mod tests {
     #[test]
     fn ut_epic_steps_name_a_milestone_or_an_issue() {
         assert_eq!(
-            epic_steps(None, 3, true),
+            epic_steps(None, 3, Metadata::Native),
             [
                 "file the milestone",
                 "file 3 slice issues in order in the milestone"
             ]
         );
         assert_eq!(
-            epic_steps(Some("12"), 3, true),
+            epic_steps(Some("12"), 3, Metadata::Native),
             [
                 "close issue #12 and file the milestone",
                 "file 3 slice issues in order in the milestone"
             ]
         );
-        assert_eq!(epic_steps(Some("new"), 2, true)[0], "file the milestone");
         assert_eq!(
-            epic_steps(None, 3, false),
+            epic_steps(Some("new"), 2, Metadata::Native)[0],
+            "file the milestone"
+        );
+        assert_eq!(
+            epic_steps(None, 3, Metadata::Prose),
             [
                 "file the epic issue",
                 "file 3 slice issues in order and link them from the epic"
             ]
         );
         assert_eq!(
-            epic_steps(Some("12"), 3, false)[0],
+            epic_steps(Some("12"), 3, Metadata::Prose)[0],
             "rewrite issue #12 as the epic"
+        );
+    }
+
+    /// GA-R-201 — the epic stop cites a Jira issue by its bare key.
+    #[test]
+    fn ut_epic_steps_cite_a_jira_key() {
+        assert_eq!(
+            epic_steps(Some("KEY-1"), 3, Metadata::Native)[0],
+            "close issue KEY-1 and file the milestone"
+        );
+        assert_eq!(
+            epic_steps(Some("KEY-1"), 3, Metadata::Prose)[0],
+            "rewrite issue KEY-1 as the epic"
         );
     }
 
@@ -1240,22 +1254,86 @@ mod tests {
 
     #[test]
     fn ut_replan_unseen_reads_the_stop_by_key() {
-        let mut s = crate::store::Store::memory().unwrap();
-        board::create(&mut s.conn, "r", State::Open, &[], "t").unwrap();
-        board::insert_body(&s.conn, "r", "t", "replan=pre-authorized");
-        board::insert_body(&s.conn, "r", "t", "stop gate=gate4 kind=approval");
-        board::insert_body(&s.conn, "r", "t", "note replan=pre-authorized");
+        let mut db = Board::memory().unwrap();
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
+        board::insert_body(&mut db, "r", "t", "replan=pre-authorized");
+        board::insert_body(&mut db, "r", "t", "stop gate=gate4 kind=approval");
+        board::insert_body(&mut db, "r", "t", "note replan=pre-authorized");
         let layout = Layout::new(PathBuf::from("."));
         let run = Run {
-            conn: &mut s.conn,
+            db: &mut db,
             layout: &layout,
             slug: "r",
             now: "t",
-            milestones: false,
+            metadata: Metadata::Prose,
         };
         assert!(!run.replan_unseen().unwrap());
-        board::insert_body(run.conn, "r", "t", "replan=pre-authorized");
+        board::insert_body(run.db, "r", "t", "replan=pre-authorized");
         assert!(run.replan_unseen().unwrap());
+    }
+
+    /// The stop `request` of a run whose card has `fields` and no files.
+    fn stop_of(fields: &[(&str, &str)], request: &Request) -> Vec<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut db = Board::memory().unwrap();
+        let fields: Vec<(String, String)> = fields
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        board::create(&mut db, "r", State::Open, &fields, "t").unwrap();
+        render(
+            &mut db,
+            &layout,
+            Metadata::Prose,
+            "r",
+            request,
+            "t",
+            &mut |_| None,
+        )
+        .unwrap()
+    }
+
+    /// Pins that the gate 2 text prints an empty `branch` field as empty,
+    /// and names a branch only when there is no field.
+    #[test]
+    fn ut_gate2_text_keeps_an_empty_branch() {
+        let request = Request::Gate2 { issue: None };
+        let line = |fields: &[(&str, &str)]| {
+            stop_of(fields, &request)
+                .into_iter()
+                .find(|l| l.starts_with("- create worktree"))
+                .unwrap()
+        };
+        assert_eq!(
+            line(&[("branch", "")]),
+            "- create worktree .ferrule/worktrees/r on branch "
+        );
+        assert_eq!(
+            line(&[]),
+            "- create worktree .ferrule/worktrees/r on branch <type>/r"
+        );
+    }
+
+    /// Pins that the gate 4 text prints an empty `pr` field as empty, and
+    /// `<pr>` only when there is no field.
+    #[test]
+    fn ut_gate4_text_keeps_an_empty_pr() {
+        let request = Request::Gate4 { pr: None };
+        let line = |fields: &[(&str, &str)]| {
+            stop_of(fields, &request)
+                .into_iter()
+                .find(|l| l.starts_with("- push"))
+                .unwrap()
+        };
+        assert_eq!(
+            line(&[("pr", "")]),
+            "- push, replace the draft's title and body, mark # ready"
+        );
+        assert_eq!(
+            line(&[]),
+            "- push, replace the draft's title and body, mark #<pr> ready"
+        );
     }
 
     #[test]
@@ -1286,5 +1364,30 @@ mod tests {
                 "- a"
             ]
         );
+    }
+
+    /// BO-R-029 — a stop whose line is rejected shows no stop text.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let mut db = Board::memory().unwrap();
+        let layout = Layout::new(PathBuf::from("."));
+        board::create(&mut db, "r", State::Open, &[], "t").unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let request = Request::Blocked {
+            stage: Some(1),
+            reason: None,
+        };
+        let got = render(
+            &mut db,
+            &layout,
+            Metadata::Prose,
+            "r",
+            &request,
+            &late,
+            &mut |_| None,
+        );
+        let e = got.unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

@@ -339,20 +339,16 @@ impl Board {
         Ok(out)
     }
 
-    /// The connection, for core operations that bring their own
-    /// transactions or run commands between them.
-    pub(crate) fn conn(&self) -> &Connection {
-        &self.store.conn
-    }
-
-    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+    /// The connection, for tests that delete or insert rows by SQL.
+    #[cfg(test)]
+    pub(crate) fn raw(&mut self) -> &mut Connection {
         &mut self.store.conn
     }
 }
 
 /// `f` over `conn` in one read snapshot: a deferred transaction of its
 /// own, or the transaction `conn` is already in.
-pub(crate) fn snapshot<T, E: From<Error>>(
+fn snapshot<T, E: From<Error>>(
     conn: &Connection,
     f: impl FnOnce(&Reader<'_>) -> Result<T, E>,
 ) -> Result<T, E> {
@@ -371,11 +367,6 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    /// A reader over `conn`, for core code that already holds one.
-    pub(crate) fn new(conn: &'a Connection) -> Self {
-        Reader { conn }
-    }
-
     pub(crate) fn conn(&self) -> &'a Connection {
         self.conn
     }
@@ -384,16 +375,6 @@ impl<'a> Reader<'a> {
 /// Writes inside [`Board::write`]; it reads through [`Reader`]'s methods.
 pub struct Writer<'a> {
     reader: Reader<'a>,
-}
-
-impl<'a> Writer<'a> {
-    /// A writer over `conn`, for core code that already holds one inside
-    /// its own transaction.
-    pub(crate) fn new(conn: &'a Connection) -> Self {
-        Writer {
-            reader: Reader { conn },
-        }
-    }
 }
 
 impl<'a> std::ops::Deref for Writer<'a> {

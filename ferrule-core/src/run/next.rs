@@ -2,17 +2,17 @@
 //! gate 2, re-plan, stage review, branch-review, gate 4, CI and design-check decisions: logs the events the
 //! outcome implies and names the one next action.
 
-use rusqlite::Connection;
-
-use crate::artifacts;
-use crate::card::board::{self, Event, State};
-use crate::card::typed::{Name, Typed};
+use crate::artifacts::Artifact;
+use crate::card::board::{self, Event};
+use crate::card::entry::Entry;
+use crate::card::typed::{Grant, Name, Review, Typed};
 use crate::card::vocab;
 use crate::config::Config;
 use crate::guide::Topic;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
 use crate::run::check::{self, Check};
+use crate::run::record::RunKind;
 use crate::run::stops::{self, EarlyStops};
 use crate::run::tier::ReviewPoint;
 use crate::store::Board;
@@ -200,7 +200,7 @@ impl From<rusqlite::Error> for Error {
 }
 
 struct Ctx<'a> {
-    conn: &'a mut Connection,
+    db: &'a mut Board,
     layout: &'a Layout,
     slug: &'a str,
     at: At,
@@ -211,14 +211,10 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     /// Logs the line unless it repeats the newest review-cycle event, as
     /// a retried status line does: nothing since has moved the run on.
-    fn log(&mut self, words: &[&str]) -> Result<(), Error> {
-        let (event, args) = words.split_first().expect("an event");
-        let args: Vec<String> = args.iter().map(|&a| a.to_owned()).collect();
-        let line = words.join(" ");
+    fn log(&mut self, entry: &Entry) -> Result<(), Error> {
+        let line = entry.to_string();
         let (name, parts) = vocab::parse(&line);
-        if let Some(last) = board::events(self.conn, self.slug, &[])?
-            .into_iter()
-            .rfind(marks)
+        if let Some(last) = self.events()?.into_iter().rfind(marks)
             && last.name == name
             && last.value == parts.value
             && last.args.len() == parts.args.len()
@@ -230,8 +226,8 @@ impl Ctx<'_> {
         {
             return Ok(());
         }
-        match board::log(self.conn, self.slug, event, &args, self.now) {
-            Ok(()) => self.out.push(format!("logged: {}", words.join(" "))),
+        match self.db.write(|w| w.record(self.slug, entry, self.now)) {
+            Ok(()) => self.out.push(format!("logged: {entry}")),
             Err(board::LogError::Sql(e)) => return Err(e.into()),
             Err(board::LogError::Card) => return Err(Error::Card),
             Err(e @ board::LogError::Reject(_)) => return Err(Error::Rejected(e.to_string())),
@@ -262,14 +258,9 @@ impl Ctx<'_> {
         ));
     }
 
-    fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        board::field(self.conn, self.slug, key)
-    }
-
-    fn needs_user(&self) -> bool {
-        self.layout
-            .artifact(self.slug, "review.verdict.md")
-            .is_some_and(|v| artifacts::needs_user(&v))
+    /// The run card's log lines, oldest first.
+    fn events(&self) -> rusqlite::Result<Vec<Event>> {
+        self.db.read(|r| r.events(self.slug, &[]))
     }
 
     fn gate_guide(&mut self) {
@@ -278,14 +269,6 @@ impl Ctx<'_> {
         } else {
             self.guide(Topic::Gate2);
         }
-    }
-
-    /// The lowest stage still open, in progress or in review.
-    fn open_stage(&self) -> rusqlite::Result<Option<u32>> {
-        Ok(board::stages(self.conn, self.slug)?
-            .into_iter()
-            .find(|(_, _, st)| *st != State::Done)
-            .map(|(n, _, _)| n))
     }
 }
 
@@ -322,7 +305,7 @@ fn minors_pending(events: &[Event]) -> bool {
                     Typed::Stop {
                         kind: Some("question"),
                         ..
-                    } | Typed::ReplanApproved(crate::card::typed::Grant::PreAuthorized)
+                    } | Typed::ReplanApproved(Grant::PreAuthorized)
                 )
         })
         .is_some_and(|e| {
@@ -350,12 +333,11 @@ pub fn next(
     status: &Status,
     now: &str,
 ) -> Result<Vec<String>, Error> {
-    let conn = db.conn_mut();
     let word = status.word(at)?;
-    if board::state(conn, slug)?.is_none() {
+    if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
-    let events = board::events(conn, slug, &[])?;
+    let events = db.read(|r| r.events(slug, &[]))?;
     let window: &[Event] = if at == At::Gate2 {
         &events
     } else {
@@ -382,7 +364,7 @@ pub fn next(
         round = r;
     }
     let mut c = Ctx {
-        conn,
+        db,
         layout,
         slug,
         at,
@@ -447,7 +429,7 @@ pub fn next(
 fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
     let outcomes = Check::ALL.map(|ch| check::outcome(c.layout, c.slug, ch));
     let mut lp = check::Loop::load(c.layout, c.slug);
-    let (gate, topic) = if c.field("kind")?.as_deref() == Some("epic") {
+    let (gate, topic) = if c.db.read(|r| r.run(c.layout, c.slug).kind())? == RunKind::Epic {
         ("epic", Topic::Epic)
     } else {
         ("arch", Topic::Architecture)
@@ -464,7 +446,7 @@ fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
                 .into_iter()
                 .enumerate()
                 .filter(|&(i, _)| lp.results[i].is_some())
-                .map(|(_, ch)| relative(&c.layout.run_dir(c.slug).join(ch.file())))
+                .map(|(_, ch)| relative(&c.layout.run(c.slug).path(Artifact::Check(ch))))
                 .collect(),
         )
     } else if lp.run < check::CAP
@@ -513,7 +495,9 @@ fn plan_ready(c: &mut Ctx, events: &[Event], after_findings: bool) -> Result<(),
         }
         return replan_decision(c, events);
     }
-    c.log(&["spawn", "agent=plan-reviewer"])?;
+    c.log(&Entry::Spawn {
+        agent: "plan-reviewer",
+    })?;
     if after_findings {
         c.next("follow-up", None);
         c.act("spawn the plan reviewer again for a follow-up round");
@@ -536,30 +520,18 @@ fn plan_review(
     minors: u64,
     events: &[Event],
 ) -> Result<(), Error> {
-    let round_kv = format!("round={round}");
-    let minors_kv = format!("minors={minors}");
-    let mut line = vec!["plan-review=clean"];
-    let count_kv = format!("count={count}");
-    if word == "findings" {
-        line = vec!["plan-review=findings", &count_kv, &round_kv];
-        if count == 0 && minors > 0 {
-            line.push(&minors_kv);
-        }
-        c.log(&line)?;
-        if count > 0 && round <= 2 {
-            c.next("revise", None);
-            let dir = format!(".ferrule/runs/{}", c.slug);
-            c.run(&format!("cp {dir}/plan.md {dir}/plan.prev.md"));
-            c.act("resume the planner with the review file");
-            c.gate_guide();
-            return Ok(());
-        }
-    } else {
-        line.push(&round_kv);
-        if minors > 0 {
-            line.push(&minors_kv);
-        }
-        c.log(&line)?;
+    c.log(&Entry::PlanReview {
+        findings: (word == "findings").then_some(count),
+        round,
+        minors,
+    })?;
+    if word == "findings" && count > 0 && round <= 2 {
+        c.next("revise", None);
+        let dir = format!(".ferrule/runs/{}", c.slug);
+        c.run(&format!("cp {dir}/plan.md {dir}/plan.prev.md"));
+        c.act("resume the planner with the review file");
+        c.gate_guide();
+        return Ok(());
     }
     if minors > 0 && (word == "clean" || count == 0) {
         let then = if c.at == At::Gate2 { "issue" } else { "replan" };
@@ -578,22 +550,29 @@ fn plan_review(
 /// Whether the open stage's review point is a batch: the scope a stage
 /// review's events carry, `stage` when no stage is open.
 fn review_scope(c: &Ctx) -> rusqlite::Result<&'static str> {
-    let Some(n) = c.open_stage()? else {
+    let Some(n) = c.db.read(|r| r.run(c.layout, c.slug).open_stage())? else {
         return Ok("stage");
     };
     let main = Config::load(&c.layout.root).map_or_else(|_| "main".to_owned(), |c| c.main_branch);
-    let wt = board::worktree(c.conn, c.layout, c.slug, c.slug)?;
-    Ok(
-        match crate::run::tier::review_point(c.conn, &wt, c.slug, n, &main)? {
-            ReviewPoint::Batch(_) => "batch",
-            _ => "stage",
-        },
-    )
+    let point = c.db.read(|r| {
+        let wt = r.run(c.layout, c.slug).worktree()?;
+        crate::run::tier::review_point(r, &wt, c.slug, n, &main)
+    })?;
+    Ok(match point {
+        ReviewPoint::Batch(_) => "batch",
+        _ => "stage",
+    })
 }
 
 /// Whether `e` is a stage or batch review line.
 fn is_stage_review(e: &Event) -> bool {
-    matches!(e.typed(), Typed::Review(_)) && matches!(e.arg("scope"), Some("stage" | "batch"))
+    matches!(
+        e.typed(),
+        Typed::Review {
+            scope: Some("stage" | "batch"),
+            ..
+        }
+    )
 }
 
 /// A stage or batch review with open findings: logged with its scope and
@@ -601,29 +580,46 @@ fn is_stage_review(e: &Event) -> bool {
 /// round and logs nothing again.
 fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
     let scope = review_scope(c)?;
-    let events = board::events(c.conn, c.slug, &[])?;
-    let retry = events.iter().rfind(|e| marks(e)).filter(|e| {
-        is_stage_review(e)
-            && e.arg("scope") == Some(scope)
-            && matches!(e.typed(), Typed::Review(v) if v == format!("{count}-open"))
-    });
-    let round = if let Some(r) = retry
-        .and_then(|e| e.arg("round"))
-        .and_then(|r| r.parse().ok())
-    {
+    let events = c.events()?;
+    let retried = events
+        .iter()
+        .rfind(|e| marks(e))
+        .filter(|e| is_stage_review(e) && e.arg("scope") == Some(scope))
+        .and_then(|e| match e.typed() {
+            Typed::Review {
+                result: Review::Open(n),
+                round,
+                ..
+            } if n == count => round,
+            _ => None,
+        });
+    let round = if let Some(r) = retried {
         r
     } else {
         let since = events
             .iter()
-            .rposition(|e| is_stage_review(e) && matches!(e.typed(), Typed::Review("clean")))
+            .rposition(|e| {
+                is_stage_review(e)
+                    && matches!(
+                        e.typed(),
+                        Typed::Review {
+                            result: Review::Clean,
+                            ..
+                        }
+                    )
+            })
             .map_or(0, |i| i + 1);
         1 + events[since..]
             .iter()
             .filter(|e| is_stage_review(e))
             .count()
     };
-    let open = format!("review={count}-open");
-    c.log(&[&open, &format!("scope={scope}"), &format!("round={round}")])?;
+    c.log(&Entry::Review {
+        result: Review::Open(count),
+        scope: Some(scope),
+        round: Some(round),
+        minors: 0,
+    })?;
     c.next("fix", None);
     c.act("move the stage card to inprogress, resume its implementer with the review file, then the gauntlet and the same reviewer's follow-up");
     c.guide(Topic::StageReview);
@@ -633,14 +629,15 @@ fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
 /// A clean stage or batch review: logged, then its stop, after the minors
 /// fix when it left any.
 fn stage_clean(c: &mut Ctx, minors: u64) -> Result<(), Error> {
-    let scope = format!("scope={}", review_scope(c)?);
-    if minors > 0 {
-        c.log(&["review=clean", &scope, &format!("minors={minors}")])?;
-    } else {
-        c.log(&["review=clean", &scope])?;
-    }
+    let scope = review_scope(c)?;
+    c.log(&Entry::Review {
+        result: Review::Clean,
+        scope: Some(scope),
+        round: None,
+        minors,
+    })?;
     announce(c, "stage-stop", None, minors);
-    let n = c.open_stage()?;
+    let n = c.db.read(|r| r.run(c.layout, c.slug).open_stage())?;
     stage_stop_lines(c, n);
     Ok(())
 }
@@ -681,10 +678,17 @@ fn minors_step(c: &mut Ctx, minors: u64, then: &str, reason: Option<&str>, fixer
 }
 
 fn branch_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
-    let open = format!("review={count}-open");
-    c.log(&[&open, "scope=branch"])?;
+    c.log(&Entry::Review {
+        result: Review::Open(count),
+        scope: Some("branch"),
+        round: None,
+        minors: 0,
+    })?;
     c.next("fix", None);
-    if c.open_stage()?.is_some() {
+    if c.db
+        .read(|r| r.run(c.layout, c.slug).open_stage())?
+        .is_some()
+    {
         c.act("resume the implementer on the findings, then the gauntlet and the same reviewer's follow-up");
         c.guide(Topic::StageReview);
     } else {
@@ -695,8 +699,9 @@ fn branch_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
 }
 
 fn ci_result(c: &mut Ctx, ci: &str) -> Result<(), Error> {
-    let event = format!("ci={ci}");
-    c.log(&[&event])?;
+    c.log(&Entry::Ci {
+        code: ci.to_owned(),
+    })?;
     let slug = c.slug;
     if ci == "0" {
         c.next("done", None);
@@ -705,7 +710,9 @@ fn ci_result(c: &mut Ctx, ci: &str) -> Result<(), Error> {
         c.guide(Topic::Cleanup);
     } else {
         c.next("fix", None);
-        let branch = c.field("branch")?.unwrap_or_default();
+        let branch =
+            c.db.read(|r| r.run(c.layout, c.slug).branch())?
+                .unwrap_or_default();
         c.run(&format!("ferrule ci failed {branch}"));
         c.act("read the failed workflow and fix it");
         c.guide(Topic::Gate4);
@@ -741,13 +748,13 @@ fn gate1_decision(c: &mut Ctx, status: &Status) -> Result<(), Error> {
             c.guide(Topic::Gate1);
         }
         EarlyStops::Combined => {
-            c.log(&["spawn", "agent=architect"])?;
+            c.log(&Entry::Spawn { agent: "architect" })?;
             c.next("arch", None);
             c.act("spawn the architect; the brief is approved at the architecture stop");
             c.guide(Topic::Architecture);
         }
         EarlyStops::Gate2Only => {
-            c.log(&["spawn", "agent=planner"])?;
+            c.log(&Entry::Spawn { agent: "planner" })?;
             c.next("plan", None);
             c.run(&format!("ferrule board set {slug} arch=skipped"));
             c.act("spawn the planner; the brief is approved at gate 2's stop");
@@ -764,11 +771,19 @@ fn gate2_decision(c: &mut Ctx, word: &str, status: &Status) -> rusqlite::Result<
     let issue = status.issue.as_deref().unwrap_or("new");
     let reason = if stops::early_stops(c.layout, c.slug) == EarlyStops::Separate {
         Some("size")
-    } else if !board::is_date(c.field("arch")?.as_deref()) {
+    } else if !board::is_date(
+        c.db.read(|r| r.run(c.layout, c.slug).field("arch"))?
+            .as_deref(),
+    ) {
         Some("no-arch-stop")
-    } else if c.field("plan-stop")?.as_deref() == Some("yes") {
+    } else if c
+        .db
+        .read(|r| r.run(c.layout, c.slug).field("plan-stop"))?
+        .as_deref()
+        == Some("yes")
+    {
         Some("plan-stop")
-    } else if c.needs_user() {
+    } else if c.layout.run(c.slug).needs_user() {
         Some("needs-user")
     } else if word == "reuse" {
         Some("reuse")
@@ -809,17 +824,15 @@ fn replan_decision(c: &mut Ctx, events: &[Event]) -> Result<(), Error> {
             _ => {}
         }
     }
-    let ar = c
-        .layout
-        .artifact(c.slug, "architecture.summary.md")
-        .and_then(|a| artifacts::rev(&a));
-    let arch_rev: u32 = board::last_value(c.conn, c.slug, Name::ArchRev)?
-        .and_then(|r| r.parse().ok())
-        .unwrap_or(0);
+    let ar = c.layout.run(c.slug).rev(Artifact::ArchitectureSummary);
+    let arch_rev: u32 =
+        c.db.read(|r| r.last_value(c.slug, Name::ArchRev))?
+            .and_then(|r| r.parse().ok())
+            .unwrap_or(0);
     let arch_moved = ar.is_some_and(|ar| ar > arch_rev);
     let reason = if gate_before_replan.flatten() != Some("gate4") {
         Some("not-gate4")
-    } else if c.needs_user() {
+    } else if c.layout.run(c.slug).needs_user() {
         Some("needs-user")
     } else if arch_moved {
         Some("arch-moved")
@@ -834,7 +847,7 @@ fn replan_decision(c: &mut Ctx, events: &[Event]) -> Result<(), Error> {
         ));
         c.act("show the re-plan stop and wait for the user's approval");
     } else {
-        c.log(&["replan=pre-authorized"])?;
+        c.log(&Entry::ReplanApproved(Grant::PreAuthorized))?;
         c.next("notice", None);
         c.run(&format!(
             "ferrule prompt render {slug} replan-notice --from {from}"
@@ -853,37 +866,27 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
         .iter()
         .filter(|e| !matches!(e.arg("scope"), Some("stage" | "batch")))
         .filter_map(|e| match e.typed() {
-            Typed::Review(v) => Some(v),
+            Typed::Review { result, .. } => Some(result),
             _ => None,
         });
     for v in reviews {
-        if v == "clean"
-            || v.strip_suffix("-resolved")
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        {
+        if v.settles() {
             first = None;
-        } else if first.is_none()
-            && let Some(n) = v
-                .strip_suffix("-open")
-                .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-        {
-            first = Some(n.to_owned());
+        } else if first.is_none() {
+            first = v.open_findings();
         }
     }
-    let mut line = match first {
-        Some(n) => vec![format!("review={n}-resolved")],
-        None => vec!["review=clean".to_owned()],
-    };
-    if minors > 0 {
-        line.push(format!("minors={minors}"));
-    }
-    let words: Vec<&str> = line.iter().map(String::as_str).collect();
-    c.log(&words)?;
-    if let Some(n) = c.open_stage()? {
+    c.log(&Entry::Review {
+        result: first.map_or(Review::Clean, |n| Review::resolving(&n)),
+        scope: None,
+        round: None,
+        minors,
+    })?;
+    if let Some(n) = c.db.read(|r| r.run(c.layout, c.slug).open_stage())? {
         announce(c, "stage-stop", None, minors);
         stage_stop_lines(c, Some(n));
     } else {
-        let reason = c.needs_user().then_some("needs-user");
+        let reason = c.layout.run(c.slug).needs_user().then_some("needs-user");
         announce(c, "pr", reason, minors);
         c.act("spawn the spec author for the PR body");
         c.guide(Topic::Gate4);
@@ -894,6 +897,8 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::State;
+    use crate::card::board::testing as board;
 
     #[test]
     fn ut_status_tokens_from_one_or_many_words() {
@@ -941,40 +946,126 @@ mod tests {
         }
     }
 
+    /// A review value that does not print back still opens a branch review,
+    /// and still ends one.
     #[test]
-    fn ut_a_log_line_the_vocabulary_rejects_is_an_error() {
+    fn ut_old_review_values_count_as_before() {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = crate::store::Store::open(
-            &dir.path().join(crate::store::DIR).join(crate::store::FILE),
-            true,
-        )
-        .unwrap();
-        board::create(
-            &mut store.conn,
-            "ns",
-            State::InProgress,
-            &[],
-            "2026-10-05T09:00",
-        )
-        .unwrap();
+        let mut db = Board::memory().unwrap();
+        board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+        board::insert_body(&mut db, "ns", "t", "review=03-open scope=branch");
         let layout = Layout {
             root: dir.path().to_owned(),
         };
         let mut c = Ctx {
-            conn: &mut store.conn,
+            db: &mut db,
+            layout: &layout,
+            slug: "ns",
+            at: At::Gate3,
+            now: "2026-10-05T09:00",
+            out: Vec::new(),
+        };
+        let window = board::events(c.db, "ns", &[]).unwrap();
+        branch_resolved(&mut c, &window, 0).unwrap();
+        assert!(c.out.contains(&"logged: review=03-resolved".to_owned()));
+        board::insert_body(c.db, "ns", "t", "review=03-resolved");
+        let window = board::events(c.db, "ns", &[]).unwrap();
+        c.out.clear();
+        branch_resolved(&mut c, &window, 0).unwrap();
+        assert!(c.out.contains(&"logged: review=clean".to_owned()));
+    }
+
+    /// A retried stage finding keeps the round of the newest line. A line
+    /// with no round, or one that is no number, counts as an earlier round.
+    #[test]
+    fn ut_retried_stage_findings_keep_their_round() {
+        for (stored, logged) in [
+            ("review=2-open scope=stage round=5", None),
+            ("review=2-open scope=stage", Some(2)),
+            ("review=2-open scope=stage round=x", Some(2)),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut db = Board::memory().unwrap();
+            board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+            board::insert_body(&mut db, "ns", "t", stored);
+            let layout = Layout {
+                root: dir.path().to_owned(),
+            };
+            let mut c = Ctx {
+                db: &mut db,
+                layout: &layout,
+                slug: "ns",
+                at: At::Stage,
+                now: "2026-10-05T09:00",
+                out: Vec::new(),
+            };
+            stage_findings(&mut c, 2).unwrap();
+            let got: Vec<&String> = c.out.iter().filter(|l| l.starts_with("logged:")).collect();
+            let want: Vec<String> = logged
+                .map(|k| format!("logged: review=2-open scope=stage round={k}"))
+                .into_iter()
+                .collect();
+            assert_eq!(got, want.iter().collect::<Vec<_>>(), "{stored}");
+        }
+    }
+
+    /// Pins what the next step makes of an empty field: a CI failure names
+    /// an empty branch, and the design checks of an empty `kind` lead to the
+    /// architecture stop.
+    #[test]
+    fn ut_next_reads_empty_branch_and_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut db = Board::memory().unwrap();
+        let fields = [
+            ("branch".to_owned(), String::new()),
+            ("kind".to_owned(), String::new()),
+        ];
+        let now = "2026-10-05T09:00";
+        board::create(&mut db, "ns", State::InProgress, &fields, now).unwrap();
+        let mut go = |at, line: &str| {
+            let status = Status::parse(&[line.to_owned()]);
+            next(&mut db, &layout, "ns", at, &status, now).unwrap()
+        };
+        let ci = go(At::Ci, "ci=1");
+        assert!(ci.contains(&"run: ferrule ci failed ".to_owned()), "{ci:?}");
+        let checks = go(At::Checks, "status=done");
+        assert!(
+            checks.contains(&"run: ferrule prompt render ns arch".to_owned()),
+            "{checks:?}"
+        );
+    }
+
+    /// A log line the board rejects is an error and is not reported as
+    /// logged. A line logged twice in a row is stored once.
+    #[test]
+    fn ut_a_log_line_the_vocabulary_rejects_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Board::memory().unwrap();
+        board::create(&mut db, "ns", State::InProgress, &[], "2026-10-05T09:00").unwrap();
+        let layout = Layout {
+            root: dir.path().to_owned(),
+        };
+        let mut c = Ctx {
+            db: &mut db,
             layout: &layout,
             slug: "ns",
             at: At::Gate2,
             now: "2026-10-05T09:00",
             out: Vec::new(),
         };
-        assert!(matches!(
-            c.log(&["no-such-event=x"]),
-            Err(Error::Rejected(_))
-        ));
+        let late = "2026-10-05T09:00".repeat(12);
+        let clean = Entry::PlanReview {
+            findings: None,
+            round: 1,
+            minors: 0,
+        };
+        c.now = &late;
+        assert!(matches!(c.log(&clean), Err(Error::Rejected(_))));
         assert!(c.out.is_empty());
-        assert!(c.log(&["plan-review=clean", "round=1"]).is_ok());
-        assert!(c.log(&["plan-review=clean", "round=1"]).is_ok());
+        c.now = "2026-10-05T09:00";
+        assert!(c.log(&clean).is_ok());
+        assert!(c.log(&clean).is_ok());
         assert_eq!(c.out, ["logged: plan-review=clean round=1"]);
     }
 }

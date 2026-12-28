@@ -2974,6 +2974,10 @@ fn push_main(p: &Project, file: &str, text: &str) -> String {
 
 /// `ferrule run rebase demo <args>` in the run's worktree.
 fn rebase(p: &Project, args: &[&str]) -> String {
+    rebase_run(p, args).text()
+}
+
+fn rebase_run(p: &Project, args: &[&str]) -> Run {
     let mut all = vec!["run", "rebase", "demo"];
     all.extend_from_slice(args);
     p.gh.on(Run::new(all))
@@ -2987,7 +2991,6 @@ fn rebase(p: &Project, args: &[&str]) -> String {
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
         .env("GIT_CONFIG_VALUE_0", "false")
         .cwd(p.worktree())
-        .text()
 }
 
 /// A pushed run whose first two stages are done.
@@ -3936,6 +3939,251 @@ fn it_issue_body_is_prose_without_milestones() {
     std::fs::write(&settings, kept).unwrap();
 }
 
+const JIRA_CREDENTIALS: &str = r#"{"baseUrl":"http://jira.test","email":"a@b.c","apiToken":"t"}"#;
+
+/// Makes Jira the tracker of `p`.
+fn use_jira(p: &Project) {
+    std::fs::write(
+        p.root.join(".ferrule/ferrule.toml"),
+        "[backend]\ntracker = \"jira\"\n",
+    )
+    .unwrap();
+}
+
+/// Jira answers for issue `key`, its description the one paragraph of
+/// `content`, without comments.
+fn serve_jira_issue(gh: &FakeGh, key: &str, content: &serde_json::Value) {
+    let blocks = serde_json::json!([{"type": "paragraph", "content": content}]);
+    serve_jira_doc(gh, key, &blocks);
+}
+
+/// Jira answers for issue `key`, its description the document of `blocks`,
+/// without comments.
+fn serve_jira_doc(gh: &FakeGh, key: &str, blocks: &serde_json::Value) {
+    let issue = serde_json::json!({
+        "key": key,
+        "fields": {
+            "summary": "Retry",
+            "status": {"name": "To Do", "statusCategory": {"key": "new"}},
+            "reporter": {"displayName": "Ann"},
+            "description": {
+                "type": "doc",
+                "version": 1,
+                "content": blocks,
+            },
+        },
+    });
+    let base = format!("http://jira.test/rest/api/3/issue/{key}");
+    gh.serve_url(
+        &format!("{base}?fields=summary,status,reporter,description"),
+        &issue.to_string(),
+    );
+    gh.serve_url(
+        &format!("{base}/comment?orderBy=created&startAt=0&maxResults=100"),
+        r#"{"comments":[],"total":0}"#,
+    );
+}
+
+fn jira_text(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "text", "text": text})
+}
+
+fn jira_init(p: &Project, slug: &str) -> String {
+    p.ferrule(&["run", "init", slug, "--issue", "KEY-2"])
+        .env("FERRULE_JIRA_CREDENTIALS", JIRA_CREDENTIALS)
+        .text()
+}
+
+/// S9, RU-R-079, RU-E-041 — a Jira issue naming its epic by key starts a slice
+/// run of that epic, whether the line carries its marks as text or Jira holds
+/// them as bold type and returns none.
+#[test]
+fn it_init_on_a_jira_issue_is_a_slice_of_its_epic() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(&p.gh, "KEY-1", &serde_json::json!([jira_text("The epic.")]));
+    let literal = "**Part of epic** KEY-1 · **Slice** 1 of 3 · **Depends on** none";
+    let strong = |text: &str| serde_json::json!({"type": "text", "text": text, "marks": [{"type": "strong"}]});
+    let bold = serde_json::json!([
+        strong("Part of epic"),
+        jira_text(" KEY-1 · "),
+        strong("Slice"),
+        jira_text(" 1 of 3 · "),
+        strong("Depends on"),
+        jira_text(" none"),
+    ]);
+    for (slug, content, line) in [
+        ("sl", serde_json::json!([jira_text(literal)]), literal),
+        (
+            "sm",
+            bold,
+            "Part of epic KEY-1 · Slice 1 of 3 · Depends on none",
+        ),
+    ] {
+        serve_jira_issue(&p.gh, "KEY-2", &content);
+        assert_eq!(
+            jira_init(&p, slug),
+            format!("init=done slug={slug} kind=slice epic=KEY-1\nexit=0")
+        );
+        assert_eq!(p.field(slug, "kind"), "slice");
+        assert_eq!(p.field(slug, "epic"), "KEY-1");
+        let path = p
+            .root
+            .join(".ferrule/runs")
+            .join(slug)
+            .join("slice-line.md");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), format!("{line}\n"));
+    }
+}
+
+/// RU-E-042 — a link preview that leads to another Jira site names no epic, so
+/// the run starts as a plain run.
+#[test]
+fn it_init_on_a_jira_link_preview_runs_plain() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &preview_line("http://other.test/browse/KEY-1"),
+    );
+    assert_eq!(jira_init(&p, "sl"), "init=done slug=sl\nexit=0");
+    let card = p.ok(&["board", "show", "sl"]);
+    assert!(!card.contains("kind:"), "{card}");
+}
+
+/// A slice line whose epic is a link preview of `url`.
+fn preview_line(url: &str) -> serde_json::Value {
+    serde_json::json!([
+        jira_text("**Part of epic** "),
+        {"type": "inlineCard", "attrs": {"url": url}},
+        jira_text(" · **Slice** 1 of 3 · **Depends on** none"),
+    ])
+}
+
+/// RU-R-083 — a link preview of an issue on the same site names the epic.
+#[test]
+fn it_init_on_a_jira_link_preview_is_a_slice() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_issue(&p.gh, "KEY-1", &serde_json::json!([jira_text("The epic.")]));
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &preview_line("http://jira.test/browse/KEY-1"),
+    );
+    assert_eq!(
+        jira_init(&p, "sl"),
+        "init=done slug=sl kind=slice epic=KEY-1\nexit=0"
+    );
+    assert_eq!(
+        std::fs::read_to_string(p.root.join(".ferrule/runs/sl/slice-line.md")).unwrap(),
+        "**Part of epic** KEY-1 · **Slice** 1 of 3 · **Depends on** none\n"
+    );
+}
+
+fn jira_heading(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "heading", "attrs": {"level": 2}, "content": [jira_text(text)]})
+}
+
+fn jira_paragraph(text: &str) -> serde_json::Value {
+    serde_json::json!({"type": "paragraph", "content": [jira_text(text)]})
+}
+
+/// RU-R-082 — the headings of a Jira epic reach the slice run's `epic.md`.
+#[test]
+fn it_a_jira_slice_run_holds_its_epics_spec() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_doc(
+        &p.gh,
+        "KEY-1",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Requirements"),
+            jira_paragraph("The need."),
+            jira_heading("Scenarios"),
+            jira_paragraph("The flow."),
+        ]),
+    );
+    serve_jira_issue(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([jira_text("**Part of epic** KEY-1")]),
+    );
+    jira_init(&p, "sl");
+    let epic = std::fs::read_to_string(p.root.join(".ferrule/runs/sl/epic.md")).unwrap();
+    assert!(epic.contains("## Requirements\nThe need."), "{epic}");
+    assert!(epic.contains("## Scenarios\nThe flow."), "{epic}");
+    assert!(!epic.contains("## Goal"), "{epic}");
+}
+
+/// RU-R-085, RU-R-088 — a hand-written Jira issue with a scenarios heading stays the
+/// run's request.
+#[test]
+fn it_init_keeps_the_text_of_a_jira_issue_with_scenarios() {
+    let p = Project::new();
+    use_jira(&p);
+    serve_jira_doc(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Scenarios"),
+            jira_paragraph("The flow."),
+        ]),
+    );
+    jira_init(&p, "sl");
+    let request = std::fs::read_to_string(p.root.join(".ferrule/runs/sl/request.md")).unwrap();
+    for text in ["## Goal", "The aim.", "## Scenarios", "The flow."] {
+        assert!(request.contains(text), "{text}: {request}");
+    }
+    assert!(!p.root.join(".ferrule/runs/sl/issue-spec.md").exists());
+}
+
+/// RU-E-043 — Jira returns a numbered scenario item without its bold marks,
+/// which still marks ferrule's own body.
+#[test]
+fn it_init_takes_no_request_from_a_ferrule_issue_on_jira() {
+    let p = Project::new();
+    use_jira(&p);
+    let item = serde_json::json!({"type": "paragraph", "content": [
+        {"type": "text", "text": "S1", "marks": [{"type": "strong"}]},
+        jira_text(" — Restart"),
+    ]});
+    serve_jira_doc(
+        &p.gh,
+        "KEY-2",
+        &serde_json::json!([
+            jira_heading("Goal"),
+            jira_paragraph("The aim."),
+            jira_heading("Scenarios"),
+            {"type": "bulletList", "content": [{"type": "listItem", "content": [item]}]},
+        ]),
+    );
+    jira_init(&p, "sl");
+    let dir = p.root.join(".ferrule/runs/sl");
+    assert!(!dir.join("request.md").exists());
+    let spec = std::fs::read_to_string(dir.join("issue-spec.md")).unwrap();
+    assert!(spec.contains("- S1 — Restart"), "{spec}");
+}
+
+/// S10, RU-R-081 — on a Jira epic, a slice's text names the epic by its bare key.
+#[test]
+fn it_issue_body_names_a_jira_epic_by_its_key() {
+    let p = epic_project(&[]);
+    use_jira(&p);
+    seed_set(&p.root, "lb", &["issue=KEY-1"]);
+    let got = p.ok(&["issue", "body", "lb", "--slice", "1"]);
+    assert!(
+        got.lines()
+            .any(|l| l.starts_with("**Part of epic** KEY-1 ·")),
+        "{got}"
+    );
+}
+
 /// The demo run as a slice run of epic 70 on issue 12 and milestone 4.
 fn slice_run() -> Project {
     let p = Project::new();
@@ -4597,6 +4845,10 @@ fn it_rebase_keeps_the_approved_reviews() {
 
 /// `ferrule run merge demo <args>` in the run's worktree.
 fn merge(p: &Project, args: &[&str]) -> String {
+    merge_run(p, args).text()
+}
+
+fn merge_run(p: &Project, args: &[&str]) -> Run {
     let mut all = vec!["run", "merge", "demo"];
     all.extend_from_slice(args);
     p.gh.on(Run::new(all))
@@ -4610,7 +4862,6 @@ fn merge(p: &Project, args: &[&str]) -> String {
         .env("GIT_CONFIG_KEY_0", "commit.gpgsign")
         .env("GIT_CONFIG_VALUE_0", "false")
         .cwd(p.worktree())
-        .text()
 }
 
 /// Moves `main` so that it conflicts with stage s1 and starts the merge
@@ -5265,6 +5516,71 @@ fn it_gate2_sets_each_stage_tier() {
     gate2_ready(&p, &tier_plan("batched | —", "batched | —"));
     p.ok(&["gate", "approve", "demo", "gate2", "--tiers", "s2=skipped"]);
     assert_eq!(tiers(&p), ["own", "batched", "skipped"]);
+}
+
+/// GA-R-203, GA-R-204 — a plan of 40 stages lists them all in the PR body, with one
+/// summary row per stage and with rows that group stages.
+#[test]
+fn it_a_plan_of_forty_stages_lists_them_all() {
+    use std::fmt::Write as _;
+
+    let title = |n: u32| {
+        if n == 0 {
+            "Land spec".to_owned()
+        } else {
+            format!("Part {n}")
+        }
+    };
+    let mut plan = String::from(
+        "# demo — plan (rev 1)\n\n## Shared\n\
+         | Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n",
+    );
+    let head = "# demo — plan summary (rev 1)\n\nDecide: 40 stages.\n\n\
+                | Stage | What | Pins | Files | Stop |\n|---|---|---|---|---|\n";
+    let mut rows = head.to_owned();
+    for n in 0..40 {
+        let blocked = if n == 0 {
+            "—".to_owned()
+        } else {
+            format!("s{}", n - 1)
+        };
+        let stop = if n == 7 { "yes — new type" } else { "—" };
+        let _ = writeln!(
+            plan,
+            "| s{n} | {} | src/part.rs | {blocked} | own | — |",
+            title(n)
+        );
+        let _ = writeln!(rows, "| s{n} | {} | — | 1 | {stop} |", title(n));
+    }
+    plan.push_str("\n## Stage s0: Land spec\n");
+    let grouped = format!(
+        "{head}| s0 | Land spec | — | 1 | — |\n| s1–s30 | The parts | — | 30 | — |\n\
+         | s31–s39 | … | — | 9 | — |\n"
+    );
+    for (summary, one_per_stage) in [(&rows, true), (&grouped, false)] {
+        let p = Project::new();
+        gate2_ready(&p, &plan);
+        let file = p.run_dir().join("plan.summary.md");
+        std::fs::write(&file, summary).unwrap();
+        if one_per_stage {
+            let shown = p.ok(&["prompt", "show", "--no-lines", file.to_str().unwrap()]);
+            assert!(shown.contains("plan.summary.md"), "{shown}");
+            let stop = p.ok(&["prompt", "render", "demo", "gate2"]);
+            assert!(stop.contains("create 40 stage cards"), "{stop}");
+        }
+        p.ok(&["gate", "approve", "demo", "gate2"]);
+        if one_per_stage {
+            assert_eq!(p.field("demo.s7", "stop"), "yes");
+        }
+        let body = p.ok(&["pr", "body", "demo", "draft"]);
+        let listed: Vec<&str> = body.lines().filter(|l| l.contains("<!-- s")).collect();
+        assert_eq!(listed.len(), 40, "{body}");
+        for (n, line) in (0..).zip(listed) {
+            assert!(line.contains(&format!("] {} ", title(n))), "{line}");
+        }
+        let full = p.ok(&["pr", "body", "demo", "full"]);
+        assert!(full.contains(" · 40 stages ·"), "{full}");
+    }
 }
 
 /// GA-R-071, S2 — a skipped stage with a risk is refused, by the plan or by
@@ -6750,4 +7066,228 @@ fn it_rebase_after_a_resolved_merge_conflicts_again() {
     push_main(&p, "b.txt", "b\n");
     let got = rebase(&p, &[]);
     assert!(got.starts_with("rebase=conflict "), "{got}");
+}
+
+/// Stdout and stderr of a run, then its exit code: an internal error goes to
+/// stderr.
+fn all_text(run: Run) -> String {
+    let out = run.output();
+    format!(
+        "{}{}exit={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+        out.status.code().expect("exit code")
+    )
+}
+
+/// `ferrule stage commit <args>` in the run's worktree, stderr included.
+fn commit_all(p: &Project, args: &[&str]) -> String {
+    let mut all = vec!["stage", "commit"];
+    all.extend_from_slice(args);
+    all_text(
+        p.gh.on(Run::new(all))
+            .env("CLAUDE_PROJECT_DIR", &p.root)
+            .env("FERRULE_NOW", "2026-10-05T09:00")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .cwd(p.worktree()),
+    )
+}
+
+/// The internal error of a log line of `event` the board rejects.
+fn assert_rejected(got: &str, event: &str, reason: &str) {
+    assert!(got.ends_with("exit=4"), "{got}");
+    assert!(got.contains("the log refused its own line"), "{got}");
+    assert!(got.contains(&format!("event={event}")), "{got}");
+    assert!(got.contains(&format!("reason={reason}")), "{got}");
+    assert!(!got.contains("reason=card"), "{got}");
+}
+
+/// Tags `rev` in the run's worktree with a name of `len` characters.
+fn long_tag(p: &Project, rev: &str, len: usize) -> String {
+    let tag = "t".repeat(len);
+    git(&p.worktree(), &["tag", &tag, rev]);
+    tag
+}
+
+/// Fetches `main` into the run's worktree and returns the name of the fetched
+/// branch, `origin/main`.
+fn fetched_main(p: &Project) -> &'static str {
+    git(&p.worktree(), &["fetch", "-q", "origin", "main"]);
+    "origin/main"
+}
+
+/// Writes `script` as the hook `name` of the main checkout.
+fn hook(p: &Project, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = p.root.join(".git/hooks");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A nested path longer than a log line.
+fn long_path() -> (String, String) {
+    let dir = format!("{}/{}", "a".repeat(60), "b".repeat(60));
+    let file = format!("{dir}/{}.txt", "c".repeat(60));
+    (dir, file)
+}
+
+/// GW-R-157, BO-R-029, S3 — a merge whose log line would be rejected starts
+/// no merge and logs nothing.
+#[test]
+fn it_merge_with_a_rejected_line_changes_nothing() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+}
+
+/// GW-R-157 — a resolved merge whose log line would be rejected is not
+/// committed and stays in progress.
+#[test]
+fn it_resolved_merge_with_a_rejected_line_stays_in_progress() {
+    let p = pushed_s1();
+    merge_conflict(&p);
+    let wt = p.worktree();
+    std::fs::write(wt.join("src/client.rs"), "resolved\n").unwrap();
+    git(&wt, &["add", "src/client.rs"]);
+    let tag = long_tag(&p, "origin/main", 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+    git(&wt, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]);
+}
+
+/// GW-R-158, BO-R-029, S4 — a rebase whose log line would be rejected is not
+/// started and logs nothing.
+#[test]
+fn it_rebase_with_a_rejected_line_changes_nothing() {
+    let p = pushed_s1();
+    p.diverge_branch("main");
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(rebase_run(&p, &["--onto", &tag]));
+    assert_rejected(&got, "rebase", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
+}
+
+/// S6 — a run that has no card is still refused as one.
+#[test]
+fn it_merge_refuses_a_run_without_a_card() {
+    let p = pushed_s1();
+    let got = in_dir(&p, &p.worktree(), &["run", "merge", "nope"]);
+    assert!(got.starts_with("merge=refused reason=card"), "{got}");
+    assert!(got.ends_with("exit=1"), "{got}");
+}
+
+/// GW-R-159, BO-R-029, S8 — a stage commit with a line the board would
+/// reject commits and logs nothing.
+#[test]
+fn it_stage_commit_with_a_rejected_line_commits_nothing() {
+    let p = rust_project();
+    let (dir, file) = long_path();
+    std::fs::create_dir_all(p.worktree().join(dir)).unwrap();
+    std::fs::write(p.worktree().join(&file), "n\n").unwrap();
+    git(&p.worktree(), &["add", &file]);
+    let (head, before) = (head_of(&p), p.ok(&["board", "show", "demo.s1"]));
+    let got = commit_all(&p, &["demo.s1", "-m", "x"]);
+    assert_rejected(&got, "files-outside", "length");
+    assert_eq!(head_of(&p), head);
+    assert_eq!(p.ok(&["board", "show", "demo.s1"]), before);
+    assert_eq!(
+        git(&p.worktree(), &["diff", "--cached", "--name-only"]),
+        file
+    );
+}
+
+/// GW-R-159 — a stage commit on a run card, which takes no `commit=`,
+/// commits nothing.
+#[test]
+fn it_stage_commit_on_a_run_card_commits_nothing() {
+    let p = rust_project();
+    seed_set(&p.root, "demo", &["gate2=2026-10-05"]);
+    p.ok(&["board", "move", "demo", "inprogress"]);
+    p.ok(&["board", "move", "demo", "inreview"]);
+    std::fs::write(p.worktree().join("notes.txt"), "n\n").unwrap();
+    git(&p.worktree(), &["add", "notes.txt"]);
+    let (head, before) = (head_of(&p), p.ok(&["board", "show", "demo"]));
+    let got = commit_all(&p, &["demo", "-m", "x"]);
+    assert_rejected(&got, "commit", "scope");
+    assert_eq!(head_of(&p), head);
+    assert_eq!(p.ok(&["board", "show", "demo"]), before);
+}
+
+/// GW-R-160 — adopting a commit with a line the board rejects logs none of
+/// its lines.
+#[test]
+fn it_adopt_with_a_rejected_line_logs_nothing() {
+    let p = rust_project();
+    let crate_sha = git(&p.worktree(), &["rev-parse", "--short", "HEAD"]);
+    log_commit_of(&p, &crate_sha);
+    let (dir, file) = long_path();
+    std::fs::create_dir_all(p.worktree().join(dir)).unwrap();
+    let head = outside_commit(&p, &[&file], "outside");
+    let before = p.ok(&["board", "show", "demo.s1"]);
+    let got = commit_all(&p, &["demo.s1", "--adopt", &head]);
+    assert_rejected(&got, "files-outside", "length");
+    assert_eq!(p.ok(&["board", "show", "demo.s1"]), before);
+}
+
+/// GW-E-062 — a line rejected after the commit is made answers
+/// `card-log=failed`.
+#[test]
+fn it_stage_commit_reports_a_line_rejected_after_the_commit() {
+    let p = rust_project();
+    let bin = env!("CARGO_BIN_EXE_ferrule");
+    hook(
+        &p,
+        "pre-commit",
+        &format!("\"{bin}\" board move demo.s1 inprogress >/dev/null"),
+    );
+    std::fs::write(p.worktree().join("notes.txt"), "n\n").unwrap();
+    git(&p.worktree(), &["add", "notes.txt"]);
+    let head = head_of(&p);
+    let got = commit_all(&p, &["demo.s1", "-m", "x"]);
+    assert!(got.contains("card-log=failed"), "{got}");
+    assert!(got.ends_with("exit=1"), "{got}");
+    assert_ne!(head_of(&p), head);
+}
+
+/// GW-E-063 — a merge line at the limit is rejected after the merge when git
+/// then abbreviates the new head to more characters.
+#[test]
+fn it_merge_with_a_longer_head_can_fail_after_the_merge() {
+    let p = pushed_s1();
+    push_main(&p, "a.txt", "a\n");
+    // Timestamp, space, `merge=<h> base=<tag> from=<h>`: 160 characters.
+    let len = 160 - 35 - 2 * wt_head(&p).len();
+    let tag = long_tag(&p, fetched_main(&p), len);
+    hook(&p, "pre-merge-commit", "git config core.abbrev 40");
+    let got = all_text(merge_run(&p, &["--base", &tag]));
+    assert_rejected(&got, "merge", "length");
+    assert_eq!(parents(&p), 2);
+}
+
+/// GW-E-064 — the rebase line is checked even when the rebase would leave
+/// nothing to log.
+#[test]
+fn it_rebase_checks_the_line_even_when_nothing_changes() {
+    let p = pushed_s1();
+    let tag = long_tag(&p, fetched_main(&p), 130);
+    let (head, before) = (wt_head(&p), cards(&p));
+    let got = all_text(rebase_run(&p, &["--onto", &tag]));
+    assert_rejected(&got, "rebase", "length");
+    assert_eq!(wt_head(&p), head);
+    assert_eq!(cards(&p), before);
 }

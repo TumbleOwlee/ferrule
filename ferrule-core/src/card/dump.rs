@@ -157,7 +157,7 @@ fn live(
             continue;
         }
         let mut stages = Vec::new();
-        for (n, id, st) in board::stages(r.conn(), slug)? {
+        for (n, id, st) in r.stages(slug)? {
             stages.push(CardEntry {
                 fields: fields_map(r.fields(&id)?),
                 id,
@@ -175,7 +175,7 @@ fn live(
                     }
                     _ => (None, None),
                 };
-                let files = approval::marker(r.conn(), slug)?
+                let files = approval::marker(r, slug)?
                     .into_iter()
                     .filter(|(at, _)| *at == stop.at)
                     .map(|(_, p)| p.to_string_lossy().into_owned())
@@ -246,7 +246,7 @@ fn archived(
     wanted: &[State],
     out: &mut Vec<RunEntry>,
 ) -> Result<(), crate::run::archive::Error> {
-    for a in archive::archived_runs(r.conn(), run)? {
+    for a in archive::archived_runs(r, run)? {
         let mut card = None;
         let mut stages = Vec::new();
         let mut events = Vec::new();
@@ -305,9 +305,9 @@ pub fn dump(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::card::board;
+    use crate::card::board::testing as board;
     use crate::run::archive::{CiCheck, Seal, seal};
-    use crate::store::Store;
+    use crate::store::Board;
 
     const AT: &str = "2026-10-04T11:50";
 
@@ -405,19 +405,19 @@ mod tests {
         assert_eq!(e.text.as_deref(), Some("some words"));
     }
 
-    fn create(s: &mut Store, id: &str, state: board::State, fields: &[(&str, &str)]) {
+    fn create(s: &mut Board, id: &str, state: board::State, fields: &[(&str, &str)]) {
         let f: Vec<(String, String)> = fields
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        board::create(&mut s.conn, id, state, &f, "t").unwrap();
+        board::create(s, id, state, &f, "t").unwrap();
     }
 
-    fn read(s: &Store, run: Option<&str>, wanted: &[State], archived: bool) -> Dump {
-        dump(&Reader::new(&s.conn), run, wanted, archived).unwrap()
+    fn read(s: &Board, run: Option<&str>, wanted: &[State], archived: bool) -> Dump {
+        s.read(|r| dump(r, run, wanted, archived)).unwrap()
     }
 
-    fn seal_at(s: &mut Store, slug: &str, at: &str, abandoned: bool) {
+    fn seal_at(s: &mut Board, slug: &str, at: &str, abandoned: bool) {
         let dir = tempfile::tempdir().unwrap();
         let layout = crate::project::Layout::new(dir.path().to_path_buf());
         let spec = Seal {
@@ -427,7 +427,7 @@ mod tests {
             abandoned,
             checks: vec![],
         };
-        seal(&mut s.conn, &layout, slug, at, spec).unwrap();
+        seal(s, &layout, slug, at, spec).unwrap();
     }
 
     fn slugs(d: &Dump) -> Vec<&str> {
@@ -437,7 +437,7 @@ mod tests {
     /// BO-R-018 — the document's version is 1.
     #[test]
     fn ut_dump_version() {
-        let s = Store::memory().unwrap();
+        let s = Board::memory().unwrap();
         let d = read(&s, None, &[], false);
         assert_eq!(d.version, 1);
         assert!(d.runs.is_empty());
@@ -446,7 +446,7 @@ mod tests {
     /// BO-R-012 — a run card holds id, state and fields in stored order, and no `stage` key.
     #[test]
     fn ut_dump_run_card_shape() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(
             &mut s,
             "r",
@@ -466,7 +466,7 @@ mod tests {
     /// BO-R-026 — stage cards come in numeric stage order, each with `s<n>`.
     #[test]
     fn ut_dump_stage_cards_in_stage_order() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         for id in ["r", "r.s10", "r.s2"] {
             create(&mut s, id, State::Open, &[("branch", "T")]);
         }
@@ -483,7 +483,7 @@ mod tests {
     /// BO-R-027 — live runs come in slug order.
     #[test]
     fn ut_dump_runs_in_slug_order() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         for id in ["b", "a.s0", "a", "c"] {
             create(&mut s, id, State::Open, &[]);
         }
@@ -493,12 +493,12 @@ mod tests {
     /// BO-R-013 — events of the parent and stage cards, oldest first.
     #[test]
     fn ut_dump_events_oldest_first() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Open, &[]);
         create(&mut s, "r.s0", State::Open, &[]);
-        board::insert_body(&s.conn, "r", "2026-10-04T10:00", "note a");
-        board::insert_body(&s.conn, "r", "2026-10-04T10:02", "note c");
-        board::insert_body(&s.conn, "r.s0", "2026-10-04T10:01", "note b");
+        board::insert_body(&mut s, "r", "2026-10-04T10:00", "note a");
+        board::insert_body(&mut s, "r", "2026-10-04T10:02", "note c");
+        board::insert_body(&mut s, "r.s0", "2026-10-04T10:01", "note b");
         let d = read(&s, None, &[], false);
         let got: Vec<_> = d.runs[0]
             .events
@@ -515,10 +515,11 @@ mod tests {
         );
     }
 
-    fn shown(s: &Store, run: &str, pos: i64, path: &str, at: &str) {
-        s.conn
+    fn shown(s: &mut Board, run: &str, pos: i64, path: &str, at: &str) {
+        s.raw()
             .execute(
-                "INSERT INTO approvals (run, pos, path, rev, shown_at) VALUES (?1, ?2, ?3, NULL, ?4)",
+                "INSERT INTO approvals (run, pos, path, rev, shown_at) \
+                 VALUES (?1, ?2, ?3, NULL, ?4)",
                 rusqlite::params![run, pos, path, at],
             )
             .unwrap();
@@ -527,12 +528,12 @@ mod tests {
     /// BO-R-017, BO-R-014 — `waiting` carries the stop's kind, gate, time and the files opened at that time.
     #[test]
     fn ut_dump_waiting_files_of_the_stop() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Open, &[]);
-        board::insert_body(&s.conn, "r", AT, "stop kind=approval gate=gate2");
-        shown(&s, "r", 0, "/x/plan.md", AT);
-        shown(&s, "r", 1, "/x/spec.md", AT);
-        shown(&s, "r", 2, "/x/old.md", "2026-10-04T09:00");
+        board::insert_body(&mut s, "r", AT, "stop kind=approval gate=gate2");
+        shown(&mut s, "r", 0, "/x/plan.md", AT);
+        shown(&mut s, "r", 1, "/x/spec.md", AT);
+        shown(&mut s, "r", 2, "/x/old.md", "2026-10-04T09:00");
         let d = read(&s, None, &[], false);
         let w = d.runs[0].waiting.as_ref().unwrap();
         assert_eq!(w.kind.as_deref(), Some("approval"));
@@ -544,10 +545,10 @@ mod tests {
     /// BO-E-007 — a stop with no files shown lists an empty `files`.
     #[test]
     fn ut_dump_waiting_without_files() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Open, &[]);
-        board::insert_body(&s.conn, "r", AT, "stop kind=question");
-        shown(&s, "r", 0, "/x/old.md", "2026-10-04T09:00");
+        board::insert_body(&mut s, "r", AT, "stop kind=question");
+        shown(&mut s, "r", 0, "/x/old.md", "2026-10-04T09:00");
         let d = read(&s, None, &[], false);
         assert!(d.runs[0].waiting.as_ref().unwrap().files.is_empty());
     }
@@ -555,11 +556,11 @@ mod tests {
     /// BO-E-011 — a later stop in the same minute shows the earlier stop's files.
     #[test]
     fn ut_dump_waiting_files_same_minute() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Open, &[]);
-        board::insert_body(&s.conn, "r", AT, "stop kind=approval gate=gate2");
-        board::insert_body(&s.conn, "r", AT, "stop kind=question");
-        shown(&s, "r", 0, "/x/plan.md", AT);
+        board::insert_body(&mut s, "r", AT, "stop kind=approval gate=gate2");
+        board::insert_body(&mut s, "r", AT, "stop kind=question");
+        shown(&mut s, "r", 0, "/x/plan.md", AT);
         let d = read(&s, None, &[], false);
         let w = d.runs[0].waiting.as_ref().unwrap();
         assert_eq!(w.kind.as_deref(), Some("question"));
@@ -569,17 +570,17 @@ mod tests {
     /// BO-R-014 — an answered stop leaves `waiting` null.
     #[test]
     fn ut_dump_waiting_answered_is_null() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Open, &[]);
-        board::insert_body(&s.conn, "r", AT, "stop kind=approval gate=gate2");
-        board::insert_body(&s.conn, "r", AT, "approved=gate2");
+        board::insert_body(&mut s, "r", AT, "stop kind=approval gate=gate2");
+        board::insert_body(&mut s, "r", AT, "approved=gate2");
         assert!(read(&s, None, &[], false).runs[0].waiting.is_none());
     }
 
     /// BO-R-019 — `--run` limits the document to that slug.
     #[test]
     fn ut_dump_run_filter() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         for id in ["a", "b", "b.s0"] {
             create(&mut s, id, State::Open, &[]);
         }
@@ -596,7 +597,7 @@ mod tests {
     /// BO-R-025 — `--state` keeps runs whose card is in a state, each with all its stage cards.
     #[test]
     fn ut_dump_state_filter_keeps_all_stages() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "a", State::InProgress, &[]);
         create(&mut s, "b", State::InReview, &[]);
         create(&mut s, "b.s0", State::Done, &[]);
@@ -612,7 +613,7 @@ mod tests {
     /// BO-E-013 — stage cards without a run card show `card` null and list those stages.
     #[test]
     fn ut_dump_orphan_stage_cards() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "x.s0", State::Open, &[]);
         create(&mut s, "x.s1", State::Open, &[]);
         let d = read(&s, None, &[], false);
@@ -624,7 +625,7 @@ mod tests {
     /// BO-E-014 — `--state` never matches an entry whose `card` is null.
     #[test]
     fn ut_dump_state_skips_entry_without_card() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "x.s0", State::Open, &[]);
         assert_eq!(slugs(&read(&s, None, &[], false)), ["x"]);
         for st in State::ALL {
@@ -635,7 +636,7 @@ mod tests {
     /// BO-R-020 — archived runs appear only with the flag.
     #[test]
     fn ut_dump_archived_only_with_flag() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Done, &[]);
         seal_at(&mut s, "r", "2026-10-04T12:00", false);
         assert!(read(&s, None, &[], false).runs.is_empty());
@@ -645,7 +646,7 @@ mod tests {
     /// BO-R-022 — an archive entry holds the archive's time and abandoned flag.
     #[test]
     fn ut_dump_archived_object() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Done, &[("branch", "T")]);
         seal_at(&mut s, "r", "2026-10-04T12:00", true);
         let d = read(&s, None, &[], true);
@@ -653,7 +654,7 @@ mod tests {
         assert_eq!((a.at.as_str(), a.abandoned), ("2026-10-04T12:00", true));
         assert_eq!(d.runs[0].card.as_ref().unwrap().fields["branch"], "T");
         let live = {
-            let mut s = Store::memory().unwrap();
+            let mut s = Board::memory().unwrap();
             create(&mut s, "r", State::Open, &[]);
             read(&s, None, &[], false)
         };
@@ -663,7 +664,7 @@ mod tests {
     /// BO-R-024, BO-R-028 — archive entries follow the live ones, oldest first, one per archive.
     #[test]
     fn ut_dump_archive_entries_after_live() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Done, &[]);
         seal_at(&mut s, "r", "2026-10-04T12:00", false);
         create(&mut s, "q", State::Done, &[]);
@@ -679,12 +680,12 @@ mod tests {
     /// BO-E-008 — an archived run's `waiting` is null; its events are listed oldest first.
     #[test]
     fn ut_dump_archived_waiting_null() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::Done, &[]);
         create(&mut s, "r.s0", State::Done, &[]);
-        board::insert_body(&s.conn, "r.s0", "2026-10-04T10:05", "note b");
-        board::insert_body(&s.conn, "r", "2026-10-04T10:01", "note a");
-        board::insert_body(&s.conn, "r", "2026-10-04T10:05", "stop kind=question");
+        board::insert_body(&mut s, "r.s0", "2026-10-04T10:05", "note b");
+        board::insert_body(&mut s, "r", "2026-10-04T10:01", "note a");
+        board::insert_body(&mut s, "r", "2026-10-04T10:05", "stop kind=question");
         seal_at(&mut s, "r", "2026-10-04T12:00", false);
         let d = read(&s, None, &[], true);
         assert!(d.runs[0].waiting.is_none());
@@ -700,7 +701,7 @@ mod tests {
     /// BO-E-009 — `--state` matches an archived run by its card's state at archiving.
     #[test]
     fn ut_dump_state_matches_archived_card_state() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r", State::InReview, &[]);
         seal_at(&mut s, "r", "2026-10-04T12:00", false);
         assert_eq!(slugs(&read(&s, None, &[State::InReview], true)), ["r"]);
@@ -710,7 +711,7 @@ mod tests {
     /// BO-E-010 — an archive of stage cards only shows `card` null and lists them.
     #[test]
     fn ut_dump_stage_only_archive() {
-        let mut s = Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         create(&mut s, "r.s0", State::Done, &[("branch", "T")]);
         seal_at(&mut s, "r", "2026-10-04T12:00", false);
         let d = read(&s, None, &[], true);

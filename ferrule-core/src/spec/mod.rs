@@ -237,7 +237,7 @@ pub fn defined_id(line: &str) -> Option<&str> {
 /// first. `None` when the branch shares no history with `reference`.
 #[must_use]
 pub fn collisions(worktree: &Path, reference: &str) -> Option<Vec<String>> {
-    let base = crate::git::out(worktree, &["merge-base", "HEAD", reference])?;
+    let base = crate::git::merge_base(worktree, "HEAD", reference)?;
     let diff = crate::git::out(worktree, &["diff", &base, "HEAD", "--", "docs/specs"])?;
     let added: std::collections::BTreeSet<&str> = diff
         .lines()

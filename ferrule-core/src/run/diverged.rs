@@ -84,7 +84,7 @@ fn check_within(dir: &Path, branch: &str, limit: Duration) -> Option<Diverged> {
     if !is_diverged(&ancestry) {
         return None;
     }
-    let short = |sha: &str| git::out(dir, &["rev-parse", "--short", sha]);
+    let short = |sha: &str| git::short(dir, sha);
     Some(Diverged {
         local: short(&local)?,
         remote: short(&remote)?,

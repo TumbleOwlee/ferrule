@@ -11,23 +11,24 @@
 //! | s1 | Add backoff | ferrowl-modbus/src/client_core.rs, ferrowl-modbus/src/lib.rs | s0 |
 //! ```
 
+use crate::artifacts::Artifact;
+use crate::card::entry::Entry;
+use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
-
-use rusqlite::Connection;
 
 use crate::card::board::{self, NewCard, State};
 use crate::card::typed::{Change, Grant, Name, Typed};
 use crate::config::Config;
 use crate::git;
 use crate::issue::request::{self, Part};
-use crate::pr::publish::{self, Target};
+use crate::pr::publish;
 use crate::project::Layout;
 use crate::prompt;
 use crate::refusal::Refusal;
-use crate::remote::{self, IssueTracker, Item, ItemRef, Milestones};
+use crate::remote::{self, Hosts, IssueTracker, ItemRef};
 use crate::run::check;
 use crate::run::tier::{self, Risk, Tier, TierRefused};
-use crate::store::Board;
+use crate::store::{Board, Reader};
 
 /// Why `run init`, `gate approve` or `stage replan` refused.
 #[derive(Debug)]
@@ -253,18 +254,20 @@ impl From<publish::Error> for Error {
     }
 }
 
+impl From<filing::Error> for Error {
+    fn from(e: filing::Error) -> Self {
+        match e {
+            filing::Error::Remote(e) => Error::Remote(e),
+            other => Error::Publish(other.into()),
+        }
+    }
+}
+
 fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     if lines.is_empty() {
         return Ok(());
     }
     std::fs::write(path, format!("{}\n", lines.join("\n")))
-}
-
-/// The comments of an issue, as `issue request --comments` prints them.
-fn comments(item: &Item) -> String {
-    let text = item.text();
-    let after = text.split_once(" comment(s) ---\n").map_or("", |(_, r)| r);
-    after.strip_prefix('\n').unwrap_or(after).to_owned()
 }
 
 /// What `run init` starts a run on.
@@ -277,22 +280,13 @@ pub struct Init<'a> {
     pub start_blocked: bool,
 }
 
-/// What the issue of a new run is a slice of.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SliceOf {
-    /// The epic a `**Part of epic**` line names, on a tracker without milestones.
-    Epic(String),
-    /// A milestone, and the issue's place in it.
-    Milestone { number: u64, rank: u32 },
-}
-
 /// The longest blocker text a `blocked-start` line carries, in chars.
 const BLOCKER_TEXT: usize = 100;
 
 /// The open blockers as the card logs them: the cites joined by `, `, then
 /// the unreadable count; cites are dropped from the end, a `+<j> more`
 /// standing for them, until the text fits.
-fn blocker_text(cites: &[&str], unreadable: u32) -> String {
+fn blocker_text(cites: &[String], unreadable: u32) -> String {
     let unread = |lead: bool| match (unreadable, lead) {
         (0, _) => None,
         (k, true) => Some(format!("+{k} unreadable")),
@@ -315,56 +309,6 @@ fn blocker_text(cites: &[&str], unreadable: u32) -> String {
         .unwrap_or_else(|| join(0))
 }
 
-/// An issue's place in its milestone, read from the host.
-struct InMilestone {
-    number: u64,
-    rank: u32,
-    description: String,
-    /// The `blocked-start` line of an approved start with open blockers.
-    log: Vec<(String, Vec<String>)>,
-}
-
-/// The milestone `n` is in, `None` when it is in none. Open blockers refuse
-/// the start unless `start_blocked`.
-fn milestone_slice(
-    ms: &dyn Milestones,
-    n: &ItemRef,
-    start_blocked: bool,
-) -> Result<Option<InMilestone>, Error> {
-    let links = ms.links(n)?;
-    let Some(m) = links.milestone else {
-        return Ok(None);
-    };
-    let issues = ms.issues_in(m.number)?;
-    let at = issues.iter().position(|i| Some(*i) == n.number());
-    let open: Vec<&str> = links
-        .blocked_by
-        .iter()
-        .filter(|b| b.open)
-        .map(|b| b.cite.as_str())
-        .collect();
-    let mut log = Vec::new();
-    if !open.is_empty() || links.unreadable > 0 {
-        if !start_blocked {
-            return Err(Error::Refused(GateRefusal::Blocked {
-                issue: n.to_string(),
-                blockers: open.iter().map(|c| (*c).to_owned()).collect(),
-                unreadable: links.unreadable,
-            }));
-        }
-        log.push((
-            "blocked-start".to_owned(),
-            vec!["--".to_owned(), blocker_text(&open, links.unreadable)],
-        ));
-    }
-    Ok(Some(InMilestone {
-        number: m.number,
-        rank: u32::try_from(at.unwrap_or(issues.len()) + 1).unwrap_or(u32::MAX),
-        description: m.description,
-        log,
-    }))
-}
-
 /// Creates the parent card and the run's directory. With an issue the user
 /// named, stores its request and any brief it carries. On a tracker with
 /// milestones an issue in one is a slice of it: the card records `kind:
@@ -383,113 +327,81 @@ fn milestone_slice(
 pub fn init(
     db: &mut Board,
     layout: &Layout,
-    config: &Config,
-    slug: &str,
-    spec: Init<'_>,
-    now: &str,
-) -> Result<Option<SliceOf>, Error> {
-    let tracker = remote::issue_tracker(config, &layout.root);
-    init_with(db, layout, &*tracker, slug, spec, now)
-}
-
-fn init_with(
-    db: &mut Board,
-    layout: &Layout,
     tracker: &dyn IssueTracker,
     slug: &str,
     spec: Init<'_>,
     now: &str,
-) -> Result<Option<SliceOf>, Error> {
+) -> Result<Option<SliceOrigin>, Error> {
     let Init {
         issue,
         request,
         start_blocked,
     } = spec;
-    let conn = db.conn_mut();
-    if board::state(conn, slug)?.is_some() || !board::stages(conn, slug)?.is_empty() {
+    if db.read(|r| {
+        Ok::<_, rusqlite::Error>(r.state(slug)?.is_some() || !r.stages(slug)?.is_empty())
+    })? {
         return Err(Error::Refused(GateRefusal::Exists));
     }
     let item = issue.map(|n| tracker.view(n)).transpose()?;
     let mut fields = Vec::new();
     let mut log = Vec::new();
-    let mut slice = None;
-    let mut description = None;
-    let mut epic_item = None;
     if request {
         fields.push(("kind".to_owned(), "request".to_owned()));
     }
     if let Some(n) = issue {
         fields.push(("named-issue".to_owned(), n.to_string()));
     }
-    match (tracker.milestones(), issue) {
-        (Some(ms), Some(n)) if !request => {
-            if let Some(f) = milestone_slice(ms, n, start_blocked)? {
-                fields.push(("kind".to_owned(), "slice".to_owned()));
-                fields.push(("milestone".to_owned(), f.number.to_string()));
-                fields.push(("slice".to_owned(), f.rank.to_string()));
-                log.extend(f.log);
-                slice = Some(SliceOf::Milestone {
-                    number: f.number,
-                    rank: f.rank,
-                });
-                description = Some(f.description);
-            }
-        }
-        (None, Some(_)) if !request => {
-            let epic = item
-                .as_ref()
-                .and_then(|i| request::part(&i.body, Part::Epic).into_iter().next());
-            epic_item = epic
-                .as_deref()
-                .map(|e| ItemRef::parse(e).and_then(|e| tracker.view(&e)))
-                .transpose()?;
-            if let Some(e) = epic {
-                fields.push(("kind".to_owned(), "slice".to_owned()));
-                fields.push(("epic".to_owned(), e.clone()));
-                slice = Some(SliceOf::Epic(e));
-            }
-        }
-        _ => {}
+    let mut slice = None;
+    if let (Some(n), Some(item), false) = (issue, &item, request) {
+        slice = tracker.filing().slice_of(n, item)?;
     }
-    board::create_all(
-        conn,
-        &[NewCard {
-            id: slug.to_owned(),
-            state: State::Open,
-            fields,
-            log,
-        }],
-        now,
-    )
-    .map_err(Error::Board)?;
+    if let (Some(n), Some(s)) = (issue, &slice) {
+        fields.push(("kind".to_owned(), "slice".to_owned()));
+        fields.push((s.epic.key.to_owned(), s.epic.id.to_string()));
+        if let Some(rank) = s.rank {
+            fields.push(("slice".to_owned(), rank.to_string()));
+        }
+        if !s.blockers.is_empty() || s.unreadable > 0 {
+            if !start_blocked {
+                return Err(Error::Refused(GateRefusal::Blocked {
+                    issue: n.to_string(),
+                    blockers: s.blockers.clone(),
+                    unreadable: s.unreadable,
+                }));
+            }
+            log.push(Entry::BlockedStart {
+                blockers: blocker_text(&s.blockers, s.unreadable),
+            });
+        }
+    }
+    let card = NewCard {
+        id: slug.to_owned(),
+        state: State::Open,
+        fields,
+        log,
+    };
+    db.write(|w| w.create_all(&[card], now))
+        .map_err(Error::Board)?;
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
+    let run = layout.run(slug);
     if let Some(item) = &item {
         write_lines(
-            &dir.join("request.md"),
+            &run.path(Artifact::Request),
             &request::part(&item.body, Part::Request),
         )?;
-        write_lines(
-            &dir.join("issue-spec.md"),
-            &request::part(&item.body, Part::Spec),
-        )?;
-        if let Some(e) = &epic_item {
+        if request::ferrule_wrote(&item.body) {
             write_lines(
-                &dir.join("slice-line.md"),
-                &request::part(&item.body, Part::SliceLine),
+                &run.path(Artifact::IssueSpec),
+                &request::part(&item.body, Part::Spec),
             )?;
-            let mut text = request::part(&e.body, Part::Spec).join("\n");
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&comments(e));
-            if !text.is_empty() {
-                std::fs::write(dir.join("epic.md"), text)?;
-            }
         }
     }
-    if let Some(d) = description.filter(|d| !d.is_empty()) {
-        std::fs::write(dir.join("epic.md"), d)?;
+    if let Some(s) = &slice {
+        write_lines(&run.path(Artifact::SliceLine), &s.line)?;
+        if !s.text.is_empty() {
+            run.write(Artifact::Epic, &s.text)?;
+        }
     }
     Ok(slice)
 }
@@ -557,11 +469,11 @@ fn has(v: Option<&str>) -> bool {
 /// `arch` (a date, `no-arch` or `skipped`), every later gate `gate2`.
 /// gate1 and arch have none: a non-behavior run starts at arch.
 fn missing(
-    conn: &Connection,
+    r: &Reader<'_>,
     slug: &str,
     gate: Gate,
 ) -> rusqlite::Result<Option<(&'static str, &'static str)>> {
-    let field = |k: &str| board::field(conn, slug, k);
+    let field = |k: &str| r.field(slug, k);
     Ok(match gate {
         Gate::Gate1 | Gate::Arch => None,
         Gate::Epic => (field("kind")?.as_deref() != Some("epic")).then_some(("gate1", " --epic")),
@@ -757,6 +669,52 @@ pub fn stop_arg(v: Option<&str>) -> Vec<u32> {
         .collect()
 }
 
+/// A gate the user approved, with what that gate's approval takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Approval {
+    /// `epic`: the run is an epic.
+    Gate1 {
+        epic: bool,
+    },
+    /// `plan_stop`: gate 2 stops for the user instead of passing as a notice.
+    Arch {
+        plan_stop: bool,
+    },
+    Epic,
+    Gate2(Gate2),
+    Stage,
+    Replan,
+    Gate4,
+}
+
+/// What gate 2 takes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gate2 {
+    /// As typed: read after the plan checks, so refusals keep their order.
+    pub issue: Option<String>,
+    pub branch: Option<String>,
+    /// Stages that stop, beyond those plan.summary.md marks.
+    pub stops: Vec<u32>,
+    pub tiers: Vec<(u32, Tier)>,
+    pub live_repo: Option<String>,
+}
+
+impl Approval {
+    /// The gate approved.
+    #[must_use]
+    pub fn gate(&self) -> Gate {
+        match self {
+            Approval::Gate1 { .. } => Gate::Gate1,
+            Approval::Arch { .. } => Gate::Arch,
+            Approval::Epic => Gate::Epic,
+            Approval::Gate2(_) => Gate::Gate2,
+            Approval::Stage => Gate::Stage,
+            Approval::Replan => Gate::Replan,
+            Approval::Gate4 => Gate::Gate4,
+        }
+    }
+}
+
 /// What an approval did, for the status line.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Approved {
@@ -769,71 +727,61 @@ pub struct Approved {
     pub recorded: bool,
 }
 
-/// The last `key=` of `args`.
-fn arg<'a>(args: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    args.iter()
-        .rev()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
-}
-
 /// Gate 2's work, in order: the issue filed or rewritten and the worktree
 /// and branch (both idempotent), then one board transaction: the dates,
 /// branch, the parent moved, the stage cards created. A refused
 /// move leaves no gate 2 field and no stage card.
 #[allow(clippy::too_many_arguments)]
 fn approve_gate2(
-    conn: &mut Connection,
+    db: &mut Board,
     layout: &Layout,
     config: &Config,
+    hosts: &Hosts,
     slug: &str,
-    args: &[(String, String)],
+    gate2: &Gate2,
     now: &str,
     gate1_pending: bool,
     out: &mut Approved,
 ) -> Result<(), Error> {
     let today = now.get(..10).unwrap_or(now);
-    let plan = std::fs::read_to_string(layout.run_dir(slug).join("plan.md"))
+    let run = layout.run(slug);
+    let stages = run
+        .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    let stages = plan_stages(&plan);
     if stages.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
-    let summary =
-        std::fs::read_to_string(layout.run_dir(slug).join("plan.summary.md")).unwrap_or_default();
-    let mut stops = summary_stops(&summary);
-    stops.extend(stop_arg(arg(args, "stops")));
-    // A stage marked to stop takes its own review; a malformed `--tiers` was
-    // refused at the command line.
-    let mut over = tier::parse_overrides(arg(args, "tiers").unwrap_or("")).unwrap_or_default();
+    let mut stops = run.plan_stops();
+    stops.extend(&gate2.stops);
+    // A stage marked to stop takes its own review.
+    let mut over = gate2.tiers.clone();
     over.extend(stops.iter().map(|&n| (n, Tier::Own)));
     let tiers = settle_tiers(&stages, &over)?;
-    let reuse = match arg(args, "issue") {
+    let reuse = match gate2.issue.as_deref() {
         None | Some("" | "new") => None,
         Some(n) => Some(n.parse().map_err(|_| Error::Refused(GateRefusal::Usage))?),
     };
-    let recorded = board::field(conn, slug, "branch")?.filter(|b| !b.is_empty());
-    if let (Some(card), Some(asked)) = (&recorded, arg(args, "branch"))
+    let recorded = db
+        .read(|r| r.field(slug, "branch"))?
+        .filter(|b| !b.is_empty());
+    if let (Some(card), Some(asked)) = (&recorded, &gate2.branch)
         && card != asked
     {
         return Err(Error::Refused(GateRefusal::Branch(card.clone())));
     }
     let branch = recorded
-        .or_else(|| arg(args, "branch").map(str::to_owned))
+        .or_else(|| gate2.branch.clone())
         .unwrap_or_else(|| format!("feat/{slug}"));
-    let root = layout.root.clone();
     let mut run = publish::Run {
-        conn,
+        db,
         layout,
         config,
-        root: &root,
         slug,
         now,
-        host: remote::code_host(config, &root),
-        tracker: remote::issue_tracker(config, &root),
+        hosts,
     };
-    out.issue = Some(run.file(Target::Run, reuse)?.0);
-    let wt = super::worktree(conn, layout, slug, slug)?;
+    out.issue = Some(run.file_run(reuse)?.0);
+    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)
         .map_err(|e| Error::Refused(GateRefusal::Worktree(e)))?;
     out.worktree = Some(
@@ -849,26 +797,36 @@ fn approve_gate2(
     if !out.recorded {
         fields.push(("gate2".to_owned(), today.to_owned()));
     }
-    if let Some(repo) = arg(args, "live-repo") {
-        fields.push(("live-repo".to_owned(), repo.to_owned()));
+    if let Some(repo) = &gate2.live_repo {
+        fields.push(("live-repo".to_owned(), repo.clone()));
     }
-    let existing = board::stages(conn, slug)?;
+    let existing = db.read(|r| r.stages(slug))?;
     let fresh: Vec<PlanStage> = stages
         .into_iter()
         .filter(|s| !existing.iter().any(|(n, _, _)| *n == s.n))
         .collect();
     let cards = stage_cards(slug, &fresh, &stops, &tiers, &branch);
-    match board::set_move_create(conn, slug, &fields, State::InProgress, &cards, now) {
+    let moved = db.write(|w| {
+        w.set_all(slug, &fields)
+            .map_err(|e| board::BatchError::Card(slug.to_owned(), e))?;
+        w.move_card(slug, State::InProgress, now, &|_, _| false)
+            .map_err(|e| board::BatchError::Move(slug.to_owned(), e))?;
+        w.create_all(&cards, now)
+    });
+    match moved {
         Ok(()) => {}
         Err(board::BatchError::Move(_, board::MoveError::Sql(e))) => return Err(Error::Sql(e)),
+        Err(e @ board::BatchError::Move(_, board::MoveError::Log(_))) => {
+            return Err(Error::Board(e));
+        }
         Err(board::BatchError::Move(..)) => return Err(Error::Refused(GateRefusal::Move)),
         Err(e) => return Err(Error::Board(e)),
     }
-    out.stages = Some(board::stages(conn, slug)?.len());
+    out.stages = Some(db.read(|r| r.stages(slug))?.len());
     Ok(())
 }
 
-/// Records the approval of `gate`: its date, what was shown, and
+/// Records `approval`: its date, what was shown, and
 /// at gate 2 the issue, the worktree, the parent's move and the stage
 /// cards. Refused before anything is written when a gate it follows is
 /// not approved or the parent card is in a state the gate is not approved
@@ -877,68 +835,71 @@ pub fn approve(
     db: &mut Board,
     layout: &Layout,
     config: &Config,
-    gate: Gate,
+    hosts: &Hosts,
     slug: &str,
-    args: &[(String, String)],
+    approval: &Approval,
     now: &str,
 ) -> Result<Approved, Error> {
-    let conn = db.conn_mut();
-    let Some(state) = board::state(conn, slug)? else {
-        return Err(Error::Refused(GateRefusal::Card));
-    };
-    if let Some((missing, flags)) = missing(conn, slug, gate)? {
-        return Err(Error::Refused(GateRefusal::Order { missing, flags }));
-    }
-    if !gate.states().contains(&state) {
-        return Err(Error::Refused(GateRefusal::State { gate, state }));
-    }
+    let gate = approval.gate();
     let today = now.get(..10).unwrap_or(now);
-    let gate1_pending = !board::is_date(board::field(conn, slug, "gate1")?.as_deref());
-    let mut out = Approved {
-        recorded: match gate.field() {
-            Some(f) => board::is_date(board::field(conn, slug, f)?.as_deref()),
-            None => false,
-        },
-        ..Approved::default()
-    };
-    let mut fields = Vec::new();
-    if gate1_pending && matches!(gate, Gate::Arch | Gate::Epic) {
-        fields.push(("gate1".to_owned(), today.to_owned()));
-    }
-    if let Some(f) = gate.field()
-        && !out.recorded
-        && gate != Gate::Gate2
-    {
-        fields.push((f.to_owned(), today.to_owned()));
-    }
-    if gate == Gate::Gate1
-        && arg(args, "kind") == Some("epic")
-        && board::field(conn, slug, "kind")?.as_deref() != Some("epic")
-    {
-        let past = has(board::field(conn, slug, "arch")?.as_deref())
-            || has(board::field(conn, slug, "gate2")?.as_deref())
-            || !board::stages(conn, slug)?.is_empty();
-        if past {
-            return Err(Error::Refused(GateRefusal::Epic));
+    let (gate1_pending, mut out, mut fields, seen) = db.read(|r| {
+        let Some(state) = r.state(slug)? else {
+            return Err(Error::Refused(GateRefusal::Card));
+        };
+        if let Some((missing, flags)) = missing(r, slug, gate)? {
+            return Err(Error::Refused(GateRefusal::Order { missing, flags }));
         }
-        fields.push(("kind".to_owned(), "epic".to_owned()));
-    }
-    let seen = prompt::render::seen(conn, layout, slug)?;
-    if gate == Gate::Gate2 {
+        if !gate.states().contains(&state) {
+            return Err(Error::Refused(GateRefusal::State { gate, state }));
+        }
+        let gate1_pending = !board::is_date(r.field(slug, "gate1")?.as_deref());
+        let out = Approved {
+            recorded: match gate.field() {
+                Some(f) => board::is_date(r.field(slug, f)?.as_deref()),
+                None => false,
+            },
+            ..Approved::default()
+        };
+        let mut fields = Vec::new();
+        if gate1_pending && matches!(gate, Gate::Arch | Gate::Epic) {
+            fields.push(("gate1".to_owned(), today.to_owned()));
+        }
+        if let Some(f) = gate.field()
+            && !out.recorded
+            && gate != Gate::Gate2
+        {
+            fields.push((f.to_owned(), today.to_owned()));
+        }
+        if matches!(approval, Approval::Gate1 { epic: true })
+            && r.field(slug, "kind")?.as_deref() != Some("epic")
+        {
+            let past = has(r.field(slug, "arch")?.as_deref())
+                || has(r.field(slug, "gate2")?.as_deref())
+                || !r.stages(slug)?.is_empty();
+            if past {
+                return Err(Error::Refused(GateRefusal::Epic));
+            }
+            fields.push(("kind".to_owned(), "epic".to_owned()));
+        }
+        let seen = prompt::render::seen(r, layout, slug)?;
+        Ok::<_, Error>((gate1_pending, out, fields, seen))
+    })?;
+    if let Approval::Gate2(gate2) = approval {
         // Its issue, worktree and cards come first, each idempotent, and
         // write in their own transaction; what was shown follows.
         approve_gate2(
-            conn,
+            db,
             layout,
             config,
+            hosts,
             slug,
-            args,
+            gate2,
             now,
             gate1_pending,
             &mut out,
         )?;
         fields.clear();
-    } else if gate == Gate::Arch && arg(args, "plan-stop") == Some("yes") {
+    } else if matches!(approval, Approval::Arch { plan_stop: true }) {
         fields.push(("plan-stop".to_owned(), "yes".to_owned()));
     }
     let stop = matches!(gate, Gate::Arch | Gate::Epic);
@@ -957,31 +918,37 @@ pub fn approve(
             })?;
         }
         for e in &seen {
-            w.log(slug, e, &[], now).map_err(|e| match e {
+            w.record(slug, e, now).map_err(|e| match e {
                 board::LogError::Sql(e) => Error::Sql(e),
                 e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
             })?;
         }
         for l in &checks {
-            w.log(slug, check::EVENT, &l.args(), now)
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)
                 .map_err(|e| match e {
                     board::LogError::Sql(e) => Error::Sql(e),
                     e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
                 })?;
         }
-        let approved = format!("approved={}", gate.as_str());
-        w.log(slug, &approved, &[], now).map_err(|e| match e {
-            board::LogError::Sql(e) => Error::Sql(e),
-            e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-        })?;
+        w.record(slug, &Entry::Approved(gate), now)
+            .map_err(|e| match e {
+                board::LogError::Sql(e) => Error::Sql(e),
+                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
+            })?;
         Ok::<_, Error>(())
     })?;
     if stop {
         check::clear(layout, slug)?;
         check::Loop::remove(layout, slug)?;
     }
-    out.record = seen.join(" ");
+    out.record = bodies(&seen);
     Ok(out)
+}
+
+/// The bodies of `entries`, space-separated.
+fn bodies(entries: &[Entry]) -> String {
+    let bodies: Vec<String> = entries.iter().map(ToString::to_string).collect();
+    bodies.join(" ")
 }
 
 /// What a `change` answer did.
@@ -998,17 +965,17 @@ pub struct Changed {
 
 /// The refusals shared by `change` and `ready`: `Card`, `Order` (epic without
 /// `kind: epic`), `State` (not open), `Answered` (`arch` holds a value).
-fn stop_open(conn: &Connection, slug: &str, gate: Gate) -> Result<(), Error> {
-    let Some(state) = board::state(conn, slug)? else {
+fn stop_open(r: &Reader<'_>, slug: &str, gate: Gate) -> Result<(), Error> {
+    let Some(state) = r.state(slug)? else {
         return Err(Error::Refused(GateRefusal::Card));
     };
-    if let Some((missing, flags)) = missing(conn, slug, gate)? {
+    if let Some((missing, flags)) = missing(r, slug, gate)? {
         return Err(Error::Refused(GateRefusal::Order { missing, flags }));
     }
     if !gate.states().contains(&state) {
         return Err(Error::Refused(GateRefusal::State { gate, state }));
     }
-    if let Some(arch) = board::field(conn, slug, "arch")?.filter(|a| has(Some(a))) {
+    if let Some(arch) = r.field(slug, "arch")?.filter(|a| has(Some(a))) {
         return Err(Error::Refused(GateRefusal::Answered { gate, arch }));
     }
     Ok(())
@@ -1029,7 +996,7 @@ pub fn change(
     answer: &str,
     now: &str,
 ) -> Result<Changed, Error> {
-    stop_open(db.conn_mut(), slug, gate)?;
+    db.read(|r| stop_open(r, slug, gate))?;
     let marked: Vec<check::Check> = check::Check::ALL
         .into_iter()
         .filter(|&c| check::is_marked(layout, slug, c))
@@ -1037,7 +1004,7 @@ pub fn change(
     let logged = check::pending(layout, slug, check::Answer::Change(answer));
     db.write(|w| {
         for l in &logged {
-            w.log(slug, check::EVENT, &l.args(), now)
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)
                 .map_err(|e| match e {
                     board::LogError::Sql(e) => Error::Sql(e),
                     e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
@@ -1050,7 +1017,7 @@ pub fn change(
     }
     let results = check::Check::ALL
         .into_iter()
-        .map(|c| layout.run_dir(slug).join(c.file()))
+        .map(|c| layout.run(slug).path(Artifact::Check(c)))
         .filter(|p| p.is_file())
         .collect();
     Ok(Changed {
@@ -1087,7 +1054,7 @@ pub fn ready(
     verdict: &check::Verdict,
     now: &str,
 ) -> Result<Ready, Error> {
-    stop_open(db.conn_mut(), slug, gate)?;
+    db.read(|r| stop_open(r, slug, gate))?;
     let mut lp = check::Loop::load(layout, slug);
     if lp.passed_back == Some(lp.run) {
         let mut logged = Vec::new();
@@ -1116,7 +1083,7 @@ pub fn ready(
         }
         db.write(|w| {
             for l in &logged {
-                w.log(slug, check::EVENT, &l.args(), now)
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)
                     .map_err(|e| match e {
                         board::LogError::Sql(e) => Error::Sql(e),
                         e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
@@ -1142,10 +1109,10 @@ pub fn ready(
 
 /// The stage a re-plan starts from: the lowest without a commit, or, when
 /// every stage has one (asked at gate 4), the next free number.
-fn replan_from(conn: &Connection, slug: &str) -> rusqlite::Result<u32> {
-    let stages = board::stages(conn, slug)?;
+fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
+    let stages = r.stages(slug)?;
     for (n, id, _) in &stages {
-        if board::last_value(conn, id, Name::Commit)?.is_none() {
+        if r.last_value(id, Name::Commit)?.is_none() {
             return Ok(*n);
         }
     }
@@ -1159,14 +1126,16 @@ fn replan_from(conn: &Connection, slug: &str) -> rusqlite::Result<u32> {
 pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> Result<u32, Error> {
     let dir = layout.run_dir(slug);
     let snapshot = dir.join("plan.prev.md.tmp");
-    if dir.join("plan.md").is_file() {
-        std::fs::copy(dir.join("plan.md"), &snapshot)?;
+    let run = layout.run(slug);
+    let plan = run.path(Artifact::Plan);
+    if plan.is_file() {
+        std::fs::copy(plan, &snapshot)?;
     }
     let started = db.write(|w| {
-        let Some(st) = board::state(w.conn(), slug)? else {
+        let Some(st) = w.state(slug)? else {
             return Err(Error::Refused(GateRefusal::Card));
         };
-        let from = replan_from(w.conn(), slug)?;
+        let from = replan_from(w, slug)?;
         // The run rejoins at gate 4, which is approved anew.
         let gates = [("gate4".to_owned(), String::new())];
         w.set_all(slug, &gates).map_err(|e| match e {
@@ -1177,20 +1146,23 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
             w.move_card(slug, State::InProgress, now, &|_, _| false)
                 .map_err(|e| match e {
                     board::MoveError::Sql(e) => Error::Sql(e),
+                    e @ board::MoveError::Log(_) => {
+                        Error::Board(board::BatchError::Move(slug.to_owned(), e))
+                    }
                     _ => Error::Refused(GateRefusal::Move),
                 })?;
         }
-        w.log(slug, "replan", &[format!("from=s{from}")], now)
+        w.record(slug, &Entry::Replan { from }, now)
             .map_err(|e| match e {
                 board::LogError::Sql(e) => Error::Sql(e),
-                _ => Error::Refused(GateRefusal::Card),
+                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
             })?;
         Ok(from)
     });
     match started {
         Ok(from) => {
             if snapshot.is_file() {
-                std::fs::rename(&snapshot, dir.join("plan.prev.md"))?;
+                std::fs::rename(&snapshot, run.path(Artifact::PlanPrev))?;
             }
             Ok(from)
         }
@@ -1213,10 +1185,10 @@ pub fn replan_approve(
     stops: &[u32],
     now: &str,
 ) -> Result<(u32, usize), Error> {
-    let conn = db.conn_mut();
     // Only a start logged after the last approval is pending; approving
     // again would recreate stages that have since progressed.
-    let from: u32 = board::events(conn, slug, &[Name::Replan, Name::ReplanApproved])?
+    let from: u32 = db
+        .read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?
         .iter()
         .rev()
         .map(board::Event::typed)
@@ -1226,19 +1198,18 @@ pub fn replan_approve(
             _ => None,
         })
         .ok_or(Error::Refused(GateRefusal::NoReplan))?;
-    let dir = layout.run_dir(slug);
-    let plan = std::fs::read_to_string(dir.join("plan.md"))
+    let run = layout.run(slug);
+    let table = run
+        .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    let table = plan_stages(&plan);
     let fresh: Vec<PlanStage> = table.iter().filter(|s| s.n >= from).cloned().collect();
-    let summary = std::fs::read_to_string(dir.join("plan.summary.md")).unwrap_or_default();
-    let mut all_stops = summary_stops(&summary);
+    let mut all_stops = run.plan_stops();
     all_stops.extend_from_slice(stops);
     let over: Vec<(u32, Tier)> = all_stops.iter().map(|&n| (n, Tier::Own)).collect();
     let tiers = settle_tiers(&fresh, &over)?;
     let mut delete = Vec::new();
     let mut relog = Vec::new();
-    let on_board = board::stages(conn, slug)?;
+    let on_board = db.read(|r| r.stages(slug))?;
     let total = on_board.len();
     for (n, id, _) in on_board {
         if n < from {
@@ -1246,13 +1217,13 @@ pub fn replan_approve(
         }
         // A stage committed after the first uncommitted one is work on the
         // branch: its card stays, and the new plan may not reuse its number.
-        if board::last_value(conn, &id, Name::Commit)?.is_some() {
+        if db.read(|r| r.last_value(&id, Name::Commit))?.is_some() {
             if fresh.iter().any(|s| s.n == n) {
                 return Err(Error::Refused(GateRefusal::Committed(n)));
             }
             continue;
         }
-        for e in board::events(conn, &id, &[Name::SpecDelta])? {
+        for e in db.read(|r| r.events(&id, &[Name::SpecDelta]))? {
             if let Typed::SpecDelta {
                 id: eid,
                 change: Some(Change::Added),
@@ -1261,16 +1232,10 @@ pub fn replan_approve(
             } = e.typed()
             {
                 let origin = origin.unwrap_or("impl");
-                relog.push((
-                    "spec-delta".to_owned(),
-                    vec![
-                        eid.to_owned(),
-                        "added".to_owned(),
-                        format!("origin={origin}"),
-                        "--".to_owned(),
-                        "retired".to_owned(),
-                    ],
-                ));
+                relog.push(Entry::SpecRetired {
+                    id: eid.to_owned(),
+                    origin: origin.to_owned(),
+                });
             }
         }
         delete.push(id);
@@ -1281,16 +1246,27 @@ pub fn replan_approve(
     if table.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
-    relog.push(("replan=approved".to_owned(), Vec::new()));
-    let branch = board::field(conn, slug, "branch")?.unwrap_or_default();
+    relog.push(Entry::ReplanApproved(Grant::Approved));
+    let branch = db.read(|r| r.field(slug, "branch"))?.unwrap_or_default();
     let cards = stage_cards(slug, &fresh, &all_stops, &tiers, &branch);
-    board::replace_cards(conn, slug, &delete, &relog, &cards, now).map_err(Error::Board)?;
+    db.write(|w| {
+        for entry in &relog {
+            w.record(slug, entry, now)
+                .map_err(|e| board::BatchError::Log(slug.to_owned(), e))?;
+        }
+        for id in &delete {
+            w.remove(id)?;
+        }
+        w.create_all(&cards, now)
+    })
+    .map_err(Error::Board)?;
     Ok((from, cards.len()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
     #[test]
     fn ut_plan_stage_table() {
@@ -1318,7 +1294,7 @@ mod tests {
         assert_eq!(stop_arg(Some("s1, s3")), [1, 3]);
     }
 
-    use crate::remote::fake::{FakeTracker, Issues};
+    use crate::remote::fake::{FakeHost, FakeTracker, Issues};
     use crate::remote::{Blocker, IssueLinks, Milestone};
 
     fn setup() -> (tempfile::TempDir, Board, Layout) {
@@ -1371,17 +1347,22 @@ mod tests {
         layout: &Layout,
         tracker: &FakeTracker,
         start_blocked: bool,
-    ) -> Result<Option<SliceOf>, Error> {
+    ) -> Result<Option<SliceOrigin>, Error> {
         let issue = ItemRef::Number(11);
         let spec = Init {
             issue: Some(&issue),
             request: false,
             start_blocked,
         };
-        init_with(db, layout, tracker, "r", spec, "2026-01-02T03:04")
+        init(db, layout, tracker, "r", spec, "2026-01-02T03:04")
     }
 
-    fn blocked(r: Result<Option<SliceOf>, Error>) -> (Vec<String>, u32) {
+    /// A slice's epic field, epic and rank.
+    fn placed(slice: Option<SliceOrigin>) -> Option<(&'static str, String, Option<u32>)> {
+        slice.map(|s| (s.epic.key, s.epic.id.to_string(), s.rank))
+    }
+
+    fn blocked(r: Result<Option<SliceOrigin>, Error>) -> (Vec<String>, u32) {
         match r {
             Err(Error::Refused(GateRefusal::Blocked {
                 blockers,
@@ -1400,8 +1381,8 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(Vec::new(), 0));
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Milestone { number: 4, rank: 2 }));
-        let mut f = |k| board::field(db.conn_mut(), "r", k).unwrap();
+        assert_eq!(placed(got), Some(("milestone", "4".to_owned(), Some(2))));
+        let f = |k| board::field(&db, "r", k).unwrap();
         assert_eq!(f("kind").as_deref(), Some("slice"));
         assert_eq!(f("milestone").as_deref(), Some("4"));
         assert_eq!(f("slice").as_deref(), Some("2"));
@@ -1422,7 +1403,7 @@ mod tests {
         let t = slice_tracker(in_milestone(Vec::new(), 0));
         t.0.borrow_mut().issues_in.insert(4, vec![10, 12]);
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Milestone { number: 4, rank: 3 }));
+        assert_eq!(placed(got), Some(("milestone", "4".to_owned(), Some(3))));
     }
 
     /// RU-R-032 — a blocked slice refuses, naming each open blocker and
@@ -1439,7 +1420,7 @@ mod tests {
         let (names, unreadable) = blocked(start(&mut db, &layout, &t, false));
         assert_eq!(names, ["#3", "o/r#5"]);
         assert_eq!(unreadable, 0);
-        assert_eq!(board::state(db.conn_mut(), "r").unwrap(), None);
+        assert_eq!(board::state(&db, "r").unwrap(), None);
         assert!(!layout.run_dir("r").exists());
     }
 
@@ -1460,7 +1441,7 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(vec![blocker("#3", 3, true)], 1));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].text.as_deref(), Some("#3 +1 unreadable"));
         assert_eq!(
@@ -1477,7 +1458,7 @@ mod tests {
         let (_d, mut db, layout) = setup();
         let t = slice_tracker(in_milestone(vec![blocker("#4", 4, false)], 0));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         assert!(events.is_empty());
     }
 
@@ -1490,7 +1471,7 @@ mod tests {
             .collect();
         let t = slice_tracker(in_milestone(many, 3));
         start(&mut db, &layout, &t, true).unwrap();
-        let events = board::events(db.conn_mut(), "r", &[Name::BlockedStart]).unwrap();
+        let events = board::events(&db, "r", &[Name::BlockedStart]).unwrap();
         let text = events[0].text.as_deref().unwrap();
         assert!(text.chars().count() <= 100, "{text}");
         assert!(text.starts_with("owner/repo#1000, "), "{text}");
@@ -1510,7 +1491,7 @@ mod tests {
         );
         let got = start(&mut db, &layout, &t, false).unwrap();
         assert_eq!(got, None);
-        assert_eq!(board::field(db.conn_mut(), "r", "kind").unwrap(), None);
+        assert_eq!(board::field(&db, "r", "kind").unwrap(), None);
         assert!(!t.calls().iter().any(|c| c == "view 70"));
     }
 
@@ -1531,9 +1512,9 @@ mod tests {
                 .insert(70, "## Spec (rev 1)\n\nthe epic".to_owned());
         }
         let got = start(&mut db, &layout, &t, false).unwrap();
-        assert_eq!(got, Some(SliceOf::Epic("70".to_owned())));
+        assert_eq!(placed(got), Some(("epic", "70".to_owned(), None)));
         assert_eq!(
-            board::field(db.conn_mut(), "r", "epic").unwrap().as_deref(),
+            board::field(&db, "r", "epic").unwrap().as_deref(),
             Some("70")
         );
         let dir = layout.run_dir("r");
@@ -1557,13 +1538,218 @@ mod tests {
             request: true,
             start_blocked: false,
         };
-        let got = init_with(&mut db, &layout, &t, "r", spec, "2026-01-02T03:04").unwrap();
+        let got = init(&mut db, &layout, &t, "r", spec, "2026-01-02T03:04").unwrap();
         assert_eq!(got, None);
         assert!(!t.calls().iter().any(|c| c.starts_with("links")));
         assert_eq!(
-            board::field(db.conn_mut(), "r", "kind").unwrap().as_deref(),
+            board::field(&db, "r", "kind").unwrap().as_deref(),
             Some("request")
         );
+    }
+
+    const PLAN: &str = "## Shared\n| Stage | Title | Files | Blocked by |\n|---|---|---|---|\n| s0 | Land spec | a.md | — |\n| s1 | Add backoff | a.rs | s0 |\n";
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    /// A git repository whose run `r` waits for gate 2, with `plan` as its
+    /// plan.md, on a fake host and tracker.
+    fn gate2_setup(plan: &str) -> (tempfile::TempDir, Board, Layout, FakeTracker, Hosts) {
+        let (dir, mut db, layout) = setup();
+        git_in(dir.path(), &["init", "-q", "-b", "main"]);
+        git_in(dir.path(), &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let run = layout.run_dir("r");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("plan.md"), plan).unwrap();
+        std::fs::write(
+            run.join("issue.md"),
+            "# Retry clients\n\n## Goal\nReconnect.\n",
+        )
+        .unwrap();
+        let fields = [("arch".to_owned(), "2026-01-01".to_owned())];
+        board::create(&mut db, "r", State::Open, &fields, "2026-01-02T03:04").unwrap();
+        let t = FakeTracker::default();
+        let hosts = Hosts {
+            code: Box::new(FakeHost::default()),
+            tracker: Box::new(t.clone()),
+        };
+        (dir, db, layout, t, hosts)
+    }
+
+    fn gate2(
+        db: &mut Board,
+        layout: &Layout,
+        config: &Config,
+        hosts: &Hosts,
+        gate2: Gate2,
+    ) -> Result<Approved, Error> {
+        let approval = Approval::Gate2(gate2);
+        let now = "2026-01-02T03:04";
+        approve(db, layout, config, hosts, "r", &approval, now)
+    }
+
+    fn filed(tracker: &FakeTracker) -> usize {
+        let calls = tracker.calls();
+        calls.iter().filter(|c| c.starts_with("create ")).count()
+    }
+
+    /// Gate 2 files the issue before the worktree, and writes no card without one.
+    #[test]
+    fn ut_gate2_files_the_issue_before_it_writes_the_cards() {
+        let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
+        let mut broken = Config::default();
+        "no-such-branch".clone_into(&mut broken.main_branch);
+        let got = gate2(&mut db, &layout, &broken, &hosts, Gate2::default());
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::Worktree(_)))),
+            "{got:?}"
+        );
+        assert_eq!(filed(&t), 1, "the issue comes first");
+        assert!(board::stages(&db, "r").unwrap().is_empty());
+        assert_eq!(board::field(&db, "r", "branch").unwrap(), None);
+
+        let got = gate2(
+            &mut db,
+            &layout,
+            &Config::default(),
+            &hosts,
+            Gate2::default(),
+        )
+        .unwrap();
+        assert_eq!(got.stages, Some(2));
+        assert!(layout.worktree("r").is_dir());
+        assert_eq!(
+            board::field(&db, "r", "branch").unwrap().as_deref(),
+            Some("feat/r")
+        );
+    }
+
+    /// A gate 2 rerun files no second issue and creates only the missing cards.
+    #[test]
+    fn ut_gate2_rerun_writes_only_what_is_missing() {
+        let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
+        let config = Config::default();
+        gate2(&mut db, &layout, &config, &hosts, Gate2::default()).unwrap();
+        board::set(&mut db, "r.s1", "title", "Kept").unwrap();
+        let more = format!("{PLAN}| s2 | Add jitter | b.rs | s1 |\n");
+        std::fs::write(layout.run_dir("r").join("plan.md"), more).unwrap();
+        let got = gate2(&mut db, &layout, &config, &hosts, Gate2::default()).unwrap();
+        assert!(got.recorded);
+        assert_eq!(got.stages, Some(3));
+        assert_eq!(filed(&t), 1);
+        let title = |id| board::field(&db, id, "title").unwrap();
+        assert_eq!(title("r.s1").as_deref(), Some("Kept"));
+        assert_eq!(title("r.s2").as_deref(), Some("Add jitter"));
+    }
+
+    /// GA-R-071 — a refused plan, tier or issue leaves tracker and board untouched.
+    #[test]
+    fn ut_gate2_refusal_calls_no_host() {
+        let risky = "## Shared\n| Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n| s1 | t | a.rs | — | skipped | public-surface |\n";
+        for (plan, reason) in [("no table", "no-stages"), (risky, "tier")] {
+            let (_d, mut db, layout, t, hosts) = gate2_setup(plan);
+            let got = gate2(
+                &mut db,
+                &layout,
+                &Config::default(),
+                &hosts,
+                Gate2::default(),
+            );
+            assert!(
+                matches!(&got, Err(Error::Refused(r)) if r.as_str() == reason),
+                "{got:?}"
+            );
+            assert!(t.calls().is_empty());
+            assert!(board::stages(&db, "r").unwrap().is_empty());
+            assert!(!layout.worktree("r").exists());
+        }
+        let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
+        let over = Gate2 {
+            issue: Some("seven".to_owned()),
+            ..Gate2::default()
+        };
+        let got = gate2(&mut db, &layout, &Config::default(), &hosts, over);
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::Usage))),
+            "{got:?}"
+        );
+        assert!(t.calls().is_empty());
+    }
+
+    /// Each approval names its own gate.
+    /// Pins that a gate 2 approval and a re-plan approval of a run without a
+    /// plan.md are refused as `no-plan`.
+    #[test]
+    fn ut_an_approval_without_a_plan_is_refused() {
+        let (_d, mut db, layout, t, hosts) = gate2_setup(PLAN);
+        std::fs::remove_file(layout.run_dir("r").join("plan.md")).unwrap();
+        let config = Config::default();
+        let got = gate2(&mut db, &layout, &config, &hosts, Gate2::default());
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
+            "{got:?}"
+        );
+        assert!(t.calls().is_empty());
+        board::record(&mut db, "r", &Entry::Replan { from: 1 }, "2026-01-02T03:04").unwrap();
+        let got = replan_approve(&mut db, &layout, "r", &[], "2026-01-02T03:04");
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::NoPlan))),
+            "{got:?}"
+        );
+    }
+
+    /// Pins that a gate 2 approval whose card refuses the move writes no
+    /// gate field and no stage card.
+    #[test]
+    fn ut_gate2_refused_move_writes_nothing() {
+        let (_d, mut db, layout, _t, hosts) = gate2_setup(PLAN);
+        board::create(&mut db, "q", State::Done, &[], "t").unwrap();
+        std::fs::rename(layout.run_dir("r"), layout.run_dir("q")).unwrap();
+        let now = "2026-01-02T03:04";
+        let got = approve_gate2(
+            &mut db,
+            &layout,
+            &Config::default(),
+            &hosts,
+            "q",
+            &Gate2::default(),
+            now,
+            false,
+            &mut Approved::default(),
+        );
+        assert!(
+            matches!(got, Err(Error::Refused(GateRefusal::Move))),
+            "{got:?}"
+        );
+        for key in ["branch", "gate2"] {
+            assert_eq!(board::field(&db, "q", key).unwrap(), None);
+        }
+        assert!(board::stages(&db, "q").unwrap().is_empty());
+    }
+
+    #[test]
+    fn ut_an_approval_names_its_gate() {
+        let cases = [
+            (Approval::Gate1 { epic: true }, Gate::Gate1),
+            (Approval::Arch { plan_stop: true }, Gate::Arch),
+            (Approval::Epic, Gate::Epic),
+            (Approval::Gate2(Gate2::default()), Gate::Gate2),
+            (Approval::Stage, Gate::Stage),
+            (Approval::Replan, Gate::Replan),
+            (Approval::Gate4, Gate::Gate4),
+        ];
+        for (approval, gate) in cases {
+            assert_eq!(approval.gate(), gate);
+        }
     }
 
     /// GA-E-005 — `--live-repo` takes exactly `<owner>/<name>` of plain characters.
@@ -1577,5 +1763,25 @@ mod tests {
             let e = parse_live_repo(bad).unwrap_err();
             assert!(e.contains("<owner>/<name>"), "{bad}: {e}");
         }
+    }
+
+    /// BO-R-029 — a re-plan or a gate 2 approval whose `moved=` or `replan`
+    /// line is rejected fails as a board write, not as a refused gate.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let late = "2026-10-05T09:00".repeat(12);
+        for state in [State::InProgress, State::InReview] {
+            let (_dir, mut db, layout) = setup();
+            db.write(|w| w.create("demo", state, &[], "t")).unwrap();
+            let e = replan_start(&mut db, &layout, "demo", &late).unwrap_err();
+            assert!(matches!(e, Error::Board(_)), "{e}");
+            assert!(e.to_string().contains("reason=length"), "{e}");
+        }
+        let (_dir, mut db, layout, _, hosts) = gate2_setup(PLAN);
+        let approval = Approval::Gate2(Gate2::default());
+        let config = Config::default();
+        let e = approve(&mut db, &layout, &config, &hosts, "r", &approval, &late).unwrap_err();
+        assert!(matches!(e, Error::Board(_)), "{e}");
+        assert!(e.to_string().contains("event=moved"), "{e}");
     }
 }

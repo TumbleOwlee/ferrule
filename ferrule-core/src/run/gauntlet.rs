@@ -5,19 +5,22 @@
 //! tree passes again without running anything. A worktree with changes
 //! beyond `HEAD` is dirty: its pass is never cached.
 
+use crate::artifacts::Artifact;
+use crate::card::entry::Entry;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 
-use crate::config::{Coverage, Level, Step, Test};
+use crate::config::{Config, Coverage, Level, Step};
 use crate::git;
+use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::run::testproof::{TestCommand, TestCommands};
-use crate::store::Board;
+use crate::store::{Board, Reader, Writer};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -251,23 +254,37 @@ pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<St
     }
 }
 
+/// Which gauntlet run: its level, with what decides its base and checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Before a push; with `stage`, that stage's checks.
+    Push {
+        stage: Option<u32>,
+    },
+    /// `stage_tests`: also run the tests the diff since the review base adds.
+    Review {
+        stage_tests: bool,
+    },
+    Full,
+}
+
 /// What a gauntlet run covers.
 #[derive(Debug, Clone, Copy)]
-pub struct Steps<'a> {
+struct Steps<'a> {
     pub all: &'a [Step],
     pub level: Level,
-    /// `--stage s<n>`: also run the tests this stage's diff adds or rewrites.
-    pub stage: Option<u32>,
+    /// Also run the tests the diff since `base` adds or rewrites.
+    pub stage_tests: bool,
     /// The commit the stage's diff, and a review point's `{crates}`, start from.
     pub base: Option<&'a str>,
     pub stack: Option<&'a str>,
     /// The stage commits before any review (batched or skipped):
-    /// at push with `stage`, the review-level steps run too, `{crates}` as
+    /// at push with `stage_tests`, the review-level steps run too, `{crates}` as
     /// the crates the stage's diff since `base` touches; none when it
     /// touches no crate or the stack is not Rust.
     pub unreviewed: bool,
     /// The `[test]` table the stage's new tests run with.
-    pub test: &'a Test,
+    pub test: &'a TestCommands,
 }
 
 /// Package names of the crates whose files differ between `base` and the
@@ -328,11 +345,11 @@ fn selected(wt: &Path, steps: Steps<'_>) -> Vec<Step> {
     let rust = steps.stack == Some("rust");
     let crates = match (steps.level, steps.base) {
         (Level::Review, Some(base)) => crates(wt, base),
-        (Level::Push, Some(base)) if steps.stage.is_some() => crates(wt, base),
+        (Level::Push, Some(base)) if steps.stage_tests => crates(wt, base),
         _ => Vec::new(),
     };
     let widen = steps.level == Level::Push
-        && steps.stage.is_some()
+        && steps.stage_tests
         && steps.unreviewed
         && rust
         && !crates.is_empty();
@@ -452,15 +469,11 @@ impl TestCall {
 /// per test; commands without test detection add none. A call's step has
 /// `coverage: None`, `at: []` and its command's timeout.
 fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
-    let (Some(_), Some(base), Ok(commands)) = (
-        steps.stage,
-        steps.base,
-        TestCommands::from_config(steps.test),
-    ) else {
+    let (true, Some(base)) = (steps.stage_tests, steps.base) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for command in commands.iter() {
+    for command in steps.test.iter() {
         let Some(detect) = &command.detect else {
             continue;
         };
@@ -515,7 +528,7 @@ fn stage_tests(wt: &Path, steps: Steps<'_>) -> Vec<TestCall> {
 /// # Errors
 ///
 /// The state database failed.
-pub fn base(
+fn base(
     db: &Board,
     wt: &Path,
     run: &str,
@@ -524,30 +537,28 @@ pub fn base(
     main: &str,
 ) -> Result<Option<String>, crate::store::Error> {
     db.read(|r| {
-        let conn = r.conn();
         let me = match level {
             Level::Push => stage,
             Level::Review => {
-                let first = crate::card::board::stages(conn, run)?
+                let first = r
+                    .stages(run)?
                     .into_iter()
                     .filter(|(_, _, st)| *st != crate::card::board::State::Done)
                     .map(|(n, _, _)| n)
                     .min();
                 match first {
-                    Some(n) => Some(
-                        match crate::run::tier::review_point(conn, wt, run, n, main)? {
-                            crate::run::tier::ReviewPoint::Batch(v) => v[0],
-                            crate::run::tier::ReviewPoint::Stage(_)
-                            | crate::run::tier::ReviewPoint::None => n,
-                        },
-                    ),
+                    Some(n) => Some(match crate::run::tier::review_point(r, wt, run, n, main)? {
+                        crate::run::tier::ReviewPoint::Batch(v) => v[0],
+                        crate::run::tier::ReviewPoint::Stage(_)
+                        | crate::run::tier::ReviewPoint::None => n,
+                    }),
                     None => None,
                 }
             }
             Level::Full => None,
         };
         match me {
-            Some(n) => Ok(crate::run::stage_base(conn, wt, run, n, main)?),
+            Some(n) => Ok(crate::run::stage_base(r, wt, run, n, main)?),
             None => Ok(None),
         }
     })
@@ -560,51 +571,97 @@ pub fn base(
 /// # Errors
 ///
 /// The state database failed.
-pub fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::store::Error> {
+fn unreviewed(db: &Board, slug: &str, stage: u32) -> Result<bool, crate::store::Error> {
     db.read(|r| {
-        let conn = r.conn();
-        Ok(
-            crate::run::tier::effective(conn, slug, stage)?.effective
-                != crate::run::tier::Tier::Own,
-        )
+        Ok(crate::run::tier::effective(r, slug, stage)?.effective != crate::run::tier::Tier::Own)
     })
 }
 
-/// Runs the gauntlet for `run` in `wt`, its log at `log`; at the full level
-/// on a clean worktree the result is logged on the run card.
+/// What a scope's run is made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Derived {
+    level: Level,
+    base: Option<String>,
+    stage_tests: bool,
+    unreviewed: bool,
+}
+
+/// The level, base and checks of `scope` for `run`, its worktree at `wt`.
+fn derive(
+    db: &Board,
+    wt: &Path,
+    run: &str,
+    scope: Scope,
+    main: &str,
+) -> Result<Derived, crate::store::Error> {
+    let (level, stage, stage_tests) = match scope {
+        Scope::Push { stage } => (Level::Push, stage, stage.is_some()),
+        Scope::Review { stage_tests } => (Level::Review, None, stage_tests),
+        Scope::Full => (Level::Full, None, false),
+    };
+    Ok(Derived {
+        level,
+        base: base(db, wt, run, level, stage, main)?,
+        stage_tests,
+        unreviewed: match stage {
+            Some(n) => unreviewed(db, run, n)?,
+            None => false,
+        },
+    })
+}
+
+/// Runs the gauntlet of `scope` in run `slug`'s worktree, its log at the run
+/// directory's `gauntlet.log`; at the full level on a clean worktree the
+/// result is logged on the run card.
+///
+/// # Errors
+///
+/// The state database, git or a step's log failed.
 pub fn run(
     db: &mut Board,
-    run: &str,
-    wt: &Path,
-    log: &Path,
-    steps: Steps<'_>,
+    layout: &Layout,
+    config: &Config,
+    slug: &str,
+    scope: Scope,
     force: bool,
     now: &str,
 ) -> Result<Outcome, Box<dyn std::error::Error + Send + Sync>> {
-    let outcome = run_in(db.conn(), run, wt, log, steps, force, now)?;
-    if steps.level == Level::Full {
+    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let log = layout.run(slug).path(Artifact::GauntletLog);
+    let derived = derive(db, &wt, slug, scope, &config.main_branch)?;
+    let steps = Steps {
+        all: &config.gauntlet.step,
+        level: derived.level,
+        stage_tests: derived.stage_tests,
+        base: derived.base.as_deref(),
+        stack: config.stack.as_deref(),
+        unreviewed: derived.unreviewed,
+        test: &config.test,
+    };
+    let outcome = run_in(db, slug, &wt, &log, steps, force, now)?;
+    if derived.level == Level::Full {
         match &outcome {
             Outcome::Pass {
                 cov,
                 sha,
                 dirty: false,
                 ..
-            } => db.write(|w| {
-                w.log(
-                    run,
-                    "gauntlet=pass",
-                    &[format!("cov={cov}"), format!("sha={sha}")],
-                    now,
-                )
-            })?,
+            } => {
+                let entry = Entry::GauntletPass {
+                    cov: cov.clone(),
+                    sha: sha.clone(),
+                };
+                db.write(|w| w.record(slug, &entry, now))?;
+            }
             Outcome::Fail {
                 step, sha, timeout, ..
-            } if !dirty(wt) => {
-                let mut args = vec![format!("step={step}"), format!("sha={sha}")];
-                if *timeout {
-                    args.push("reason=timeout".to_owned());
-                }
-                db.write(|w| w.log(run, "gauntlet=fail", &args, now))?;
+            } if !dirty(&wt) => {
+                let entry = Entry::GauntletFail {
+                    step: step.clone(),
+                    sha: sha.clone(),
+                    timeout: *timeout,
+                };
+                db.write(|w| w.record(slug, &entry, now))?;
             }
             _ => {}
         }
@@ -612,9 +669,37 @@ pub fn run(
     Ok(outcome)
 }
 
-/// [`run`] without the card log, over a connection core code already holds.
-pub(crate) fn run_in(
-    conn: &Connection,
+/// The coverage of the pass `run` cached under `key`.
+fn cached(r: &Reader<'_>, run: &str, key: &str) -> rusqlite::Result<Option<String>> {
+    r.conn()
+        .query_row(
+            "SELECT cov FROM gauntlet_cache WHERE run = ?1 AND tree = ?2",
+            params![run, key],
+            |r| r.get(0),
+        )
+        .optional()
+}
+
+/// Drops the pass `run` has cached.
+fn clear(w: &Writer<'_>, run: &str) -> rusqlite::Result<()> {
+    w.conn()
+        .execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+    Ok(())
+}
+
+/// Caches a pass of `run` under `key`, replacing its earlier one.
+fn store(w: &Writer<'_>, run: &str, key: &str, cov: &str, now: &str) -> rusqlite::Result<()> {
+    w.conn().execute(
+        "INSERT INTO gauntlet_cache (run, tree, cov, at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (run) DO UPDATE SET tree = excluded.tree, cov = excluded.cov, at = excluded.at",
+        params![run, key, cov, now],
+    )?;
+    Ok(())
+}
+
+/// [`run`] without the card log.
+fn run_in(
+    db: &mut Board,
     run: &str,
     wt: &Path,
     log: &Path,
@@ -628,7 +713,7 @@ pub(crate) fn run_in(
     if steps.level == Level::Full && steps.all.is_empty() {
         return Ok(Outcome::NoSteps);
     }
-    let sha = git::out(wt, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let sha = git::short(wt, "HEAD").unwrap_or_default();
     let tree = tree(wt);
     let dirty = differs_from_head(wt, tree.as_deref());
     // The new tests run after the level's steps; they join the cache key, so
@@ -648,13 +733,7 @@ pub(crate) fn run_in(
     keyed.extend(calls.iter().map(|c| c.step.clone()));
     let key = tree.as_deref().map(|t| cache_key(t, &keyed));
     if let (Some(key), false, false) = (&key, force, dirty) {
-        let cached: Option<String> = conn
-            .query_row(
-                "SELECT cov FROM gauntlet_cache WHERE run = ?1 AND tree = ?2",
-                params![run, key],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let cached = db.read(|r| cached(r, run, key))?;
         if let Some(cov) = cached {
             return Ok(Outcome::Pass {
                 cov,
@@ -675,7 +754,7 @@ pub(crate) fn run_in(
         match run_step(wt, step, log)? {
             StepResult::Ok => {}
             r => {
-                conn.execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+                db.write(|w| clear(w, run))?;
                 return Ok(Outcome::Fail {
                     step: step.name.clone(),
                     sha,
@@ -693,7 +772,7 @@ pub(crate) fn run_in(
     }
     for call in &calls {
         if let Some(failed) = call.run(wt, log)? {
-            conn.execute("DELETE FROM gauntlet_cache WHERE run = ?1", params![run])?;
+            db.write(|w| clear(w, run))?;
             return Ok(Outcome::Fail {
                 step: failed
                     .names
@@ -709,11 +788,7 @@ pub(crate) fn run_in(
     }
     let cov = cov.unwrap_or_else(|| "?".to_owned());
     if let (Some(key), false) = (key, dirty) {
-        conn.execute(
-            "INSERT INTO gauntlet_cache (run, tree, cov, at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (run) DO UPDATE SET tree = excluded.tree, cov = excluded.cov, at = excluded.at",
-            params![run, key, cov, now],
-        )?;
+        db.write(|w| store(w, run, &key, &cov, now))?;
     }
     Ok(Outcome::Pass {
         cov,
@@ -767,7 +842,7 @@ mod tests {
             files: Vec::new(),
             declare: None,
         };
-        let test = Test {
+        let test = crate::config::RawTest {
             command: vec![config],
             timeout: Duration::from_secs(5),
         };
@@ -844,14 +919,12 @@ mod tests {
         base: Option<&'a str>,
         stack: Option<&'a str>,
     ) -> Steps<'a> {
-        static NO_TEST: Test = Test {
-            command: Vec::new(),
-            timeout: Duration::from_secs(5),
-        };
+        static NO_TEST: std::sync::LazyLock<TestCommands> =
+            std::sync::LazyLock::new(TestCommands::default);
         Steps {
             all: steps,
             level,
-            stage: None,
+            stage_tests: false,
             base,
             stack,
             unreviewed: false,
@@ -995,7 +1068,7 @@ mod tests {
         stack: Option<&'a str>,
     ) -> Steps<'a> {
         Steps {
-            stage,
+            stage_tests: stage.is_some(),
             unreviewed,
             ..all(steps, Level::Push, Some("HEAD"), stack)
         }
@@ -1008,6 +1081,97 @@ mod tests {
             step("pr", &["c"], &[Level::Push, Level::Review]),
             step("pc", &["cargo", "test", "{crates}"], &[Level::Push]),
         ]
+    }
+
+    /// Each scope takes its level, base and checks, with and without a
+    /// stage.
+    #[test]
+    fn ut_scope_derives_level_base_and_stage_tests() {
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path();
+        let commit = |message: &str| {
+            let args = [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                message,
+            ];
+            git::run(wt, &args).unwrap();
+            git::out(wt, &["rev-parse", "--short", "HEAD"]).unwrap()
+        };
+        git::run(wt, &["init", "-q", "-b", "main"]).unwrap();
+        commit("base");
+        git::run(wt, &["checkout", "-q", "-b", "feat/demo"]).unwrap();
+        let landed = commit("s0");
+        let mut db = Board::memory().unwrap();
+        let tier = [("tier".to_owned(), "batched".to_owned())];
+        db.write(|w| {
+            w.create("demo", State::InProgress, &[], NOW)?;
+            w.create("demo.s0", State::Done, &[], NOW)?;
+            w.create("demo.s1", State::Open, &tier, NOW)
+        })
+        .unwrap();
+        crate::card::board::testing::log(&mut db, "demo.s0", &format!("commit={landed}"), &[], NOW)
+            .unwrap();
+        let got = |scope| derive(&db, wt, "demo", scope, "main").unwrap();
+        let want = |level, base: bool, stage_tests, unreviewed| Derived {
+            level,
+            base: base.then(|| landed.clone()),
+            stage_tests,
+            unreviewed,
+        };
+        assert_eq!(
+            got(Scope::Push { stage: None }),
+            want(Level::Push, false, false, false)
+        );
+        assert_eq!(
+            got(Scope::Push { stage: Some(1) }),
+            want(Level::Push, true, true, true)
+        );
+        assert_eq!(
+            got(Scope::Review { stage_tests: false }),
+            want(Level::Review, true, false, false)
+        );
+        assert_eq!(
+            got(Scope::Review { stage_tests: true }),
+            want(Level::Review, true, true, false)
+        );
+        assert_eq!(got(Scope::Full), want(Level::Full, false, false, false));
+    }
+
+    /// Pins that a push-scope run runs only the steps naming the push level
+    /// and logs no gauntlet line.
+    #[test]
+    fn ut_push_scope_logs_no_gauntlet_line() {
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let wt = layout.worktree("demo");
+        std::fs::create_dir_all(&wt).unwrap();
+        git::run(&wt, &["init", "-q", "-b", "main"]).unwrap();
+        let mut db = Board::memory().unwrap();
+        db.write(|w| w.create("demo", State::InProgress, &[], NOW))
+            .unwrap();
+        let mut config = Config::default();
+        config.gauntlet.step = vec![
+            step("p", &["true"], &[Level::Push]),
+            step("f", &["false"], &[Level::Full]),
+        ];
+        let scope = Scope::Push { stage: None };
+        let got = run(&mut db, &layout, &config, "demo", scope, false, NOW).unwrap();
+        assert!(matches!(got, Outcome::Pass { .. }), "{got:?}");
+        let lines = db
+            .read(|r| r.events("demo", &[crate::card::typed::Name::Gauntlet]))
+            .unwrap();
+        assert!(lines.is_empty());
     }
 
     /// GA-R-115 — a stage is unreviewed at an effective tier other than own; a promotion makes it own.
@@ -1024,14 +1188,13 @@ mod tests {
             w.create("demo.s4", State::Open, &f("tier", "batched"), NOW)
         })
         .unwrap();
-        db.write(|w| {
-            w.log(
-                "demo.s4",
-                "tier=own",
-                &["promoted=spec-change".to_owned()],
-                NOW,
-            )
-        })
+        crate::card::board::testing::log(
+            &mut db,
+            "demo.s4",
+            "tier=own",
+            &["promoted=spec-change".to_owned()],
+            NOW,
+        )
         .unwrap();
         let got: Vec<bool> = (1..=4)
             .map(|n| unreviewed(&db, "demo", n).unwrap())
@@ -1156,5 +1319,63 @@ mod tests {
                 .success()
         });
         assert!(!alive, "grandchild {pid} survived the timeout");
+    }
+
+    /// Pins that no write transaction is open while a step runs: another
+    /// connection writes the board meanwhile.
+    #[test]
+    fn ut_a_running_step_leaves_the_board_writable() {
+        use crate::store::{Build, Site};
+        const NOW: &str = "2026-11-10T12:00";
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path().to_owned();
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["commit", "-q", "--allow-empty", "-m", "base"],
+        ] {
+            crate::git::run(&wt, args).unwrap();
+        }
+        let site = Site::new(wt.clone(), wt.clone(), Build::Release);
+        let mut db = Board::create(&site).unwrap();
+        let script = "touch started; i=0; while [ ! -f go ] && [ $i -lt 100 ]; \
+                      do sleep 0.1; i=$((i+1)); done";
+        let step = Step {
+            name: "wait".into(),
+            cmd: vec!["sh".into(), "-c".into(), script.into()],
+            timeout: Duration::from_secs(30),
+            coverage: None,
+            at: vec![Level::Full],
+        };
+        let other = std::thread::spawn({
+            let wt = wt.clone();
+            move || {
+                for _ in 0..100 {
+                    if wt.join("started").exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let wrote = Board::create(&site)
+                    .unwrap()
+                    .write(|w| w.create("demo", State::Open, &[], NOW));
+                std::fs::write(wt.join("go"), "").unwrap();
+                wrote
+            }
+        });
+        let steps = Steps {
+            all: std::slice::from_ref(&step),
+            level: Level::Full,
+            stage_tests: false,
+            base: None,
+            stack: None,
+            unreviewed: false,
+            test: &Config::default().test,
+        };
+        let log = wt.join("gauntlet.log");
+        let got = run_in(&mut db, "demo", &wt, &log, steps, false, NOW).unwrap();
+        other.join().unwrap().unwrap();
+        assert!(matches!(got, Outcome::Pass { .. }), "{got:?}");
     }
 }

@@ -18,6 +18,7 @@ mod tracker;
 pub use bitbucket::Bitbucket;
 pub use github::Gh;
 pub use host::{Checks, CodeHost, PrState, PrStatus, code_host};
+pub(crate) use item_ref::cite_text;
 pub use item_ref::{ItemRef, ref_list, refs, slot_list, slots};
 pub use jira::Jira;
 pub use milestones::{Blocker, IssueLinks, Milestone, Milestones, NewIssue};
@@ -31,6 +32,7 @@ use std::process::{Command, Stdio};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::config::Config;
 use crate::project::DIR;
 use crate::refusal::{Exit, Refusal};
 
@@ -794,6 +796,25 @@ pub(crate) fn pick_job<'a>(
             None => format!("Run {run} failed but no failing job found"),
         })
     })
+}
+
+/// The configured code host and issue tracker.
+pub struct Hosts {
+    /// The PR's.
+    pub code: Box<dyn CodeHost>,
+    /// The issues'.
+    pub tracker: Box<dyn IssueTracker>,
+}
+
+impl Hosts {
+    /// Both read their credentials on first use only.
+    #[must_use]
+    pub fn from_config(config: &Config, root: &Path) -> Self {
+        Hosts {
+            code: code_host(config, root),
+            tracker: issue_tracker(config, root),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -45,14 +45,14 @@ pub(super) fn init(slug: &str, spec: gate::Init<'_>, out: &mut impl Write) -> io
     let layout = layout();
     let config = crate::commands::config()?;
     let mut s = create_store()?;
-    match gate::init(&mut s, &layout, &config, slug, spec, &board::now()) {
+    let tracker = remote::issue_tracker(&config, &layout.root);
+    match gate::init(&mut s, &layout, &*tracker, slug, spec, &board::now()) {
         Ok(slice) => {
             write!(out, "init=done slug={slug}")?;
-            match slice {
-                None => {}
-                Some(gate::SliceOf::Epic(e)) => write!(out, " kind=slice epic={e}")?,
-                Some(gate::SliceOf::Milestone { number, rank }) => {
-                    write!(out, " kind=slice milestone={number} slice={rank}")?;
+            if let Some(s) = slice {
+                write!(out, " kind=slice {}={}", s.epic.key, s.epic.id)?;
+                if let Some(rank) = s.rank {
+                    write!(out, " slice={rank}")?;
                 }
             }
             writeln!(out)?;
@@ -73,10 +73,11 @@ pub(super) fn reconcile(slug: &str, local: bool, out: &mut impl Write) -> io::Re
         Ok(r) => r,
         Err(Error::Card) => return refuse(out, &Refusal::card("reconcile")),
         Err(Error::Sql(e)) => return Err(internal(e)),
+        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
     };
     if !local && let Some(s) = store.as_mut() {
         let branch = s
-            .read(|r| r.field(slug, "branch"))
+            .read(|r| r.run(&layout, slug).branch())
             .map_err(internal)?
             .unwrap_or_default();
         if !branch.is_empty()
@@ -122,6 +123,7 @@ pub(super) fn rebase(slug: &str, onto: Option<&str>, out: &mut impl Write) -> io
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("rebase")),
         Err(Error::Sql(e)) => Err(internal(e)),
+        Err(e @ Error::Rejected(_)) => Err(internal(e)),
     }
 }
 
@@ -143,6 +145,7 @@ pub(super) fn merge(slug: &str, base: Option<&str>, out: &mut impl Write) -> io:
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("merge")),
         Err(Error::Sql(e)) => Err(internal(e)),
+        Err(e @ Error::Rejected(_)) => Err(internal(e)),
     }
 }
 

@@ -13,7 +13,7 @@ A feature too big for one run: the author answered `size=epic`, or the architect
    2. Per slice, in `slices.md` order: `ferrule issue post {slug} --slice <n>`. The issue is filed in the milestone with its `area:` labels and no marker line. An open issue in the milestone already titled exactly as the slice's is adopted, never filed twice; the number is recorded at the slice's position in the parent card's `slices:` (`[71, -, 73]`, `-` not filed yet) — a later slice's `Depends on` makes it `blocked by` the issues it names.
    3. Without milestones (a tracker that has none): `ferrule issue post {slug}` once more rewrites the epic issue, the one exception to `ferrule guide show issue`'s never-rewritten rule, so its `## Slices` list links every child. On GitHub this step does not apply.
    4. `ferrule run cleanup {slug}` — no worktree, no CI; it records the metrics; cards and artifacts are archived.
-   5. One notice line: `Epic · {slug} · milestone #<m> · slices #a, #b, … filed · start with /fe-feature on #a`. Without milestones: `Epic · {slug} · #<e> · slices #a, #b, … filed · start with /fe-feature on #a`.
+   5. One notice line: `Epic · {slug} · milestone #<m> · slices #a, #b, … filed · start with /fe-feature on #a`. Without milestones: `Epic · {slug} · #<e> · slices #a, #b, … filed · start with /fe-feature on #a`. A Jira issue stands as its bare key: `Epic · {slug} · KEY-1 · slices KEY-2, KEY-3, … filed · start with /fe-feature on KEY-2`.
 
 <!-- include: design-checks -->
 
@@ -21,9 +21,9 @@ The human closes the milestone once its last slice merges; the epic stays open u
 
 ### Slice run
 
-`/fe-feature` on a child issue ("take issue #n"), a normal run otherwise.
-- **Gate 1 board:** `ferrule run init {slug} --issue <n>` already recorded `kind: slice`, `milestone` and `slice` on the card, and wrote the milestone's description to `epic.md`; there is no `slice-line.md`. Name `epic.md`'s path in every spawn brief of the run except the implementer's. Without milestones the card holds `epic: <e>` instead, `slice-line.md` holds the `**Part of epic**` line and `epic.md` the epic as it stands.
+`/fe-feature` on a child issue ("take issue #n", on Jira "take issue KEY-1"), a normal run otherwise.
+- **Gate 1 board:** `ferrule run init {slug} --issue <n>` already recorded `kind: slice`, `milestone` and `slice` on the card, and wrote the milestone's description to `epic.md`; there is no `slice-line.md`. Name `epic.md`'s path in every spawn brief of the run except the implementer's. Without milestones the card holds `epic: <number or key>` instead, `slice-line.md` holds the `**Part of epic**` line and `epic.md` the epic as it stands.
 - **Blocked slice** — `init=refused reason=blocked`: see `ferrule guide show gate1`.
 - **Kept skeleton change** — write `milestone-change.md` and run `ferrule issue post {slug} --comment`: the milestone's description is updated in place with a changelog entry. Without milestones it posts `issue-comment.md` on the epic.
-- **Split** — `ferrule issue post {slug} --split` files the split-off issue in the same milestone with `parent` set to the issue it came from. Without milestones it prepends `**Part of epic** #<e> · split from #<slice>` and names it in a one-line comment on the epic.
+- **Split** — `ferrule issue post {slug} --split` files the split-off issue in the same milestone with `parent` set to the issue it came from. Without milestones it prepends `**Part of epic** #<e> · split from #<slice>` (a Jira epic by its bare key: `**Part of epic** KEY-1 · …`) and names it in a one-line comment on the epic.
 - Slices whose `Depends on` don't chain may run at the same time; gate 4's ID collision check covers them.

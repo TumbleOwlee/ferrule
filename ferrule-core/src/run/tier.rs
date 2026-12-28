@@ -2,11 +2,10 @@
 //! stage, gate 2 settles them, and a skipped tier is refused on a stage
 //! that carries a risk.
 
+use crate::card::entry::Entry;
+use crate::store::Reader;
 use std::path::Path;
 
-use rusqlite::Connection;
-
-use crate::card::board;
 use crate::card::typed::{Name, Typed};
 use crate::config::Config;
 use crate::git;
@@ -219,13 +218,12 @@ pub fn decide(
     after_blocker: bool,
     now: &str,
 ) -> Result<String, Error> {
-    let conn = db.conn_mut();
     let card = card_id(slug, stage);
-    if board::state(conn, &card)?.is_none() {
+    if db.read(|r| r.state(&card))?.is_none() {
         return Err(Error::Card);
     }
-    let wt = board::worktree(conn, layout, slug, &card)?;
-    let st = effective(conn, slug, stage)?;
+    let wt = db.read(|r| r.worktree(layout, slug, &card))?;
+    let st = db.read(|r| effective(r, slug, stage))?;
     let promotion = if after_blocker {
         Some(Promotion::BatchBlocker)
     } else if st.promoted.is_some() {
@@ -234,7 +232,8 @@ pub fn decide(
         && spec_changed(
             &wt,
             stage,
-            crate::run::stage_base(conn, &wt, slug, stage, &config.main_branch)?.as_deref(),
+            db.read(|r| crate::run::stage_base(r, &wt, slug, stage, &config.main_branch))?
+                .as_deref(),
         )
     {
         Some(Promotion::SpecChange)
@@ -246,27 +245,21 @@ pub fn decide(
     } else {
         st.planned
     };
-    let same = board::last_event(conn, &card, &[Name::Tier])?.is_some_and(|e| {
-        matches!(e.typed(), Typed::Tier { tier: t, promoted }
-            if t == tier && promoted == promotion.map(Promotion::as_str))
-    });
+    let same = db
+        .read(|r| r.last_event(&card, &[Name::Tier]))?
+        .is_some_and(|e| {
+            matches!(e.typed(), Typed::Tier { tier: t, promoted }
+                if t == tier && promoted == promotion.map(Promotion::as_str))
+        });
     if !same {
-        let args: Vec<String> = promotion
-            .map(|p| format!("promoted={}", p.as_str()))
-            .into_iter()
-            .collect();
-        board::log(conn, &card, &format!("tier={}", tier.as_str()), &args, now).map_err(
-            |e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                // The card exists and the line is built here: neither can fail.
-                other @ (board::LogError::Card | board::LogError::Reject(_)) => Error::Sql(
-                    rusqlite::Error::ToSqlConversionFailure(other.to_string().into()),
-                ),
-            },
-        )?;
+        let entry = Entry::Tier {
+            tier,
+            promoted: promotion,
+        };
+        db.write(|w| Ok::<_, Error>(w.record(&card, &entry, now)?))?;
     }
     let mut line = format!("tier={} review=", tier.as_str());
-    match review_point(conn, &wt, slug, stage, &config.main_branch)? {
+    match db.read(|r| review_point(r, &wt, slug, stage, &config.main_branch))? {
         ReviewPoint::Stage(_) => line.push_str("stage"),
         ReviewPoint::None => line.push_str("none"),
         ReviewPoint::Batch(v) => {
@@ -287,8 +280,8 @@ fn card_id(slug: &str, stage: u32) -> String {
 }
 
 /// The tier a stage card's `tier:` field plans, `own` when absent.
-fn planned(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
-    Ok(board::field(conn, &card_id(slug, stage), "tier")?
+fn planned(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
+    Ok(r.field(&card_id(slug, stage), "tier")?
         .as_deref()
         .and_then(Tier::parse)
         .unwrap_or(Tier::Own))
@@ -300,14 +293,14 @@ fn planned(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<Tier> 
 /// # Errors
 ///
 /// The state database failed.
-pub fn effective(conn: &Connection, slug: &str, stage: u32) -> rusqlite::Result<StageTier> {
-    let planned = planned(conn, slug, stage)?;
-    let promoted = board::last_event(conn, &card_id(slug, stage), &[Name::Tier])?.and_then(|e| {
-        match e.typed() {
+pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<StageTier> {
+    let planned = planned(r, slug, stage)?;
+    let promoted = r
+        .last_event(&card_id(slug, stage), &[Name::Tier])?
+        .and_then(|e| match e.typed() {
             Typed::Tier { promoted, .. } => promoted.and_then(Promotion::parse),
             _ => None,
-        }
-    });
+        });
     Ok(StageTier {
         planned,
         effective: if promoted.is_some() {
@@ -369,13 +362,13 @@ fn committed_lines(wt: &Path, base: &str, to: &str) -> usize {
 ///
 /// The state database failed.
 pub fn review_point(
-    conn: &Connection,
+    r: &Reader<'_>,
     wt: &Path,
     slug: &str,
     stage: u32,
     main: &str,
 ) -> rusqlite::Result<ReviewPoint> {
-    let cards = board::stages(conn, slug)?;
+    let cards = r.stages(slug)?;
     let mut open: Vec<u32> = Vec::new();
     let mut open_base: Option<String> = None;
     for (i, (k, id, _)) in cards
@@ -384,7 +377,7 @@ pub fn review_point(
         .filter(|(_, (k, _, _))| *k <= stage)
     {
         let k = *k;
-        let t = effective(conn, slug, k)?;
+        let t = effective(r, slug, k)?;
         match t.effective {
             Tier::Skipped => {
                 if k == stage {
@@ -407,16 +400,17 @@ pub fn review_point(
             Tier::Batched => {
                 open.push(k);
                 if open.len() == 1 {
-                    open_base = crate::run::stage_base(conn, wt, slug, open[0], main)?;
+                    open_base = crate::run::stage_base(r, wt, slug, open[0], main)?;
                 }
                 let lines = match (&open_base, k == stage) {
                     (Some(b), true) => crate::run::diff_size(wt, b).map_or(0, |(l, _)| l),
-                    (Some(b), false) => board::last_value(conn, id, Name::Commit)?
+                    (Some(b), false) => r
+                        .last_value(id, Name::Commit)?
                         .map_or(0, |c| committed_lines(wt, b, &c)),
                     (None, _) => 0,
                 };
                 let next = match cards.get(i + 1) {
-                    Some((n, _, _)) => planned(conn, slug, *n)? != Tier::Batched,
+                    Some((n, _, _)) => planned(r, slug, *n)? != Tier::Batched,
                     None => true,
                 };
                 if open.len() >= BATCH_STAGES || lines >= BATCH_LINES || next {
@@ -434,6 +428,7 @@ pub fn review_point(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::testing as board;
 
     fn stage(n: u32, tier: Option<Tier>, risk: &[Risk]) -> PlanStage {
         PlanStage {
@@ -556,29 +551,29 @@ mod tests {
             assert_eq!(Promotion::parse(p.as_str()), Some(p));
         }
         assert_eq!(Promotion::parse("never"), None);
-        let mut s = crate::store::Store::memory().unwrap();
+        let mut s = Board::memory().unwrap();
         board::create(
-            &mut s.conn,
+            &mut s,
             "r.s1",
             board::State::Open,
             &[("tier".to_owned(), "batched".to_owned())],
             "t",
         )
         .unwrap();
-        let got = effective(&s.conn, "r", 1).unwrap();
+        let got = s.read(|r| effective(r, "r", 1)).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Batched, None)
         );
         board::log(
-            &mut s.conn,
+            &mut s,
             "r.s1",
             "tier=own",
             &["promoted=spec-change".to_owned()],
             "t",
         )
         .unwrap();
-        let got = effective(&s.conn, "r", 1).unwrap();
+        let got = s.read(|r| effective(r, "r", 1)).unwrap();
         assert_eq!(
             (got.planned, got.effective, got.promoted),
             (Tier::Batched, Tier::Own, Some(Promotion::SpecChange))
@@ -615,5 +610,24 @@ mod tests {
         assert!(!spec_changed(wt, 0, Some(EMPTY_TREE)));
         git(&["add", "docs"]);
         assert!(spec_changed(wt, 1, Some(EMPTY_TREE)), "tracked");
+    }
+
+    /// BO-R-029 — a tier decision whose line is rejected names the rejected
+    /// line, not the database.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_owned());
+        let mut db = crate::store::Board::memory().unwrap();
+        db.write(|w| {
+            w.create("demo", board::State::InProgress, &[], "t")?;
+            w.create("demo.s1", board::State::Open, &[], "t")
+        })
+        .unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let config = Config::default();
+        let e = decide(&mut db, &layout, &config, "demo", 1, false, &late).unwrap_err();
+        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

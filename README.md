@@ -260,7 +260,7 @@ Commands are grouped by what they act on. Most are run by the orchestrating agen
 | 1 | Refused |
 | 2 | Usage error |
 | 3 | Content refused (a body naming a stage, a summary over its cap) |
-| 4 | Internal error: the state database, git, the filesystem or `ferrule.toml` failed; stderr `ferrule: <error>` |
+| 4 | Internal error: the state database, git, the filesystem or `ferrule.toml` failed, or the board rejected a log line ferrule wrote; stderr `ferrule: <error>` |
 
 Every command prints `key=value` status lines. A refusal's status line ends in `hint=<fix>` (always the last key, free text to the end of the line) unless it already names its fix.
 
@@ -368,7 +368,7 @@ allow = ["make check"]       # word prefixes it lets through; it runs only its r
 
 [thresholds]
 read_budget = 3              # read events one stage card may carry
-summary_max_lines = 25       # caps on *.summary.md and *.verdict.md
+summary_max_lines = 25       # caps on *.summary.md and *.verdict.md, the stage table of plan.summary.md not counted
 summary_max_bytes = 2048
 search_max = 40              # spec related/refs and issue search refuse more hits
 ci_wait = "2h"               # ci wait gives up on the PR's checks after this

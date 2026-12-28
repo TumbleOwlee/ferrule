@@ -5,7 +5,8 @@ mod detect;
 mod syntax;
 mod template;
 
-pub use detect::Detector;
+use crate::card::entry::Entry;
+use detect::Detector;
 
 use std::path::Path;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use crate::card::board::{LogError, State};
 use crate::card::typed::{Name, Typed};
 use crate::config::Step;
+use crate::config::{RawTest, TestCommandConfig};
 use crate::run::commit::CommitRefused;
 use crate::run::gauntlet;
 use crate::store::{Board, Reader};
@@ -148,11 +150,11 @@ pub fn red(
         return Ok(Err(ProofRefused::NoFailure));
     }
     db.write(|w| {
-        let mut args = vec![format!("test={test}")];
-        if let Some(m) = mutation {
-            args.push(format!("mutation={m}"));
-        }
-        w.log(card, "test-red", &args, now).map_err(log_failed)
+        let entry = Entry::TestRed {
+            test: test.to_owned(),
+            mutation: mutation.map(str::to_owned),
+        };
+        w.record(card, &entry, now).map_err(log_failed)
     })?;
     Ok(Ok(vec![test.to_owned()]))
 }
@@ -225,8 +227,11 @@ pub fn pins(
         Pick::NoCommand => return Ok(Err(ProofRefused::NoCommand)),
         Pick::Prefix(p) => return Ok(Err(ProofRefused::Prefix(p))),
     }
-    let args = vec![format!("test={test}"), "--".to_owned(), why.to_owned()];
-    db.write(|w| w.log(card, "test-pins", &args, now).map_err(log_failed))?;
+    let entry = Entry::TestPins {
+        test: test.to_owned(),
+        why: why.to_owned(),
+    };
+    db.write(|w| w.record(card, &entry, now).map_err(log_failed))?;
     Ok(Ok(()))
 }
 
@@ -301,10 +306,35 @@ impl TestCommand {
     }
 }
 
-/// The configured test commands, checked.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// `[test]`: the commands `stage red` and the stage checks run one test with,
+/// checked.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "RawTest")]
 pub struct TestCommands {
+    /// The tables as configured; only the config tests read them.
+    pub(crate) command: Vec<TestCommandConfig>,
+    /// Shared by every command; only the config tests read it here, each
+    /// command holds its own copy.
+    pub(crate) timeout: Duration,
     commands: Vec<TestCommand>,
+}
+
+impl Default for TestCommands {
+    fn default() -> Self {
+        TestCommands {
+            command: Vec::new(),
+            timeout: RawTest::default().timeout,
+            commands: Vec::new(),
+        }
+    }
+}
+
+impl TryFrom<RawTest> for TestCommands {
+    type Error = String;
+
+    fn try_from(raw: RawTest) -> Result<Self, String> {
+        TestCommands::from_config(&raw)
+    }
 }
 
 /// The command a test name picks.
@@ -331,7 +361,7 @@ impl TestCommands {
     /// declaration pattern without a `name` group, or `files` and `declare`
     /// not set together, or an `escape` other than `regex`; the message names
     /// the command.
-    pub fn from_config(test: &crate::config::Test) -> Result<TestCommands, String> {
+    pub(crate) fn from_config(test: &RawTest) -> Result<TestCommands, String> {
         let several = test.command.len() > 1;
         let mut commands = Vec::new();
         for (n, c) in test.command.iter().enumerate() {
@@ -392,7 +422,11 @@ impl TestCommands {
                 }
             }
         }
-        Ok(TestCommands { commands })
+        Ok(TestCommands {
+            command: test.command.clone(),
+            timeout: test.timeout,
+            commands,
+        })
     }
 
     /// The command whose prefix `name` starts with, and the name without it;
@@ -441,7 +475,7 @@ impl TestCommands {
 mod tests {
     use super::*;
     use crate::card::board::State;
-    use crate::config::{Test, TestCommandConfig};
+    use crate::config::{RawTest, TestCommandConfig};
 
     const NOW: &str = "2026-11-10T12:00";
 
@@ -461,7 +495,7 @@ mod tests {
     }
 
     fn cmds(list: Vec<TestCommandConfig>) -> TestCommands {
-        let t = Test {
+        let t = RawTest {
             command: list,
             timeout: Duration::from_secs(30),
         };
@@ -677,7 +711,7 @@ mod tests {
     /// GW-R-099 — a run past the command's timeout is refused with `Run`.
     #[test]
     fn ut_red_refuses_a_run_past_its_timeout() {
-        let t = Test {
+        let t = RawTest {
             command: vec![cfg(None, &["sh", "-c", "sleep 5 # {test}"], None)],
             timeout: Duration::from_secs(1),
         };
@@ -712,7 +746,7 @@ mod tests {
 
     fn log(db: &mut Board, card: &str, event: &str, args: &[&str]) {
         let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
-        db.write(|w| w.log(card, event, &args, NOW)).unwrap();
+        crate::card::board::testing::log(db, card, event, &args, NOW).unwrap();
     }
 
     fn checked(
@@ -851,7 +885,7 @@ mod tests {
     #[test]
     fn ut_test_escape_must_be_regex() {
         let bad = |prefix: Option<&str>| {
-            let t = Test {
+            let t = RawTest {
                 command: vec![TestCommandConfig {
                     escape: Some("glob".into()),
                     ..cfg(prefix, &["x", "{test}"], None)

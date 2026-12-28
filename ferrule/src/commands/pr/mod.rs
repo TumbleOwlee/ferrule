@@ -81,8 +81,9 @@ Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Backend: reads from the configured code host (`backend` in ferrule.toml).";
 
 const PR_BODY_AFTER_LONG_HELP: &str = "\
-Output (stdout): the body, line 1 `# <title>`, ending `Closes #<issue>`; posts
-nothing. `draft` is the progress form, `full` the gate 4 form from pr.md.
+Output (stdout): the body, line 1 `# <title>`, ending `Closes #<n>`, or
+`Closes KEY-1` for a Jira issue; posts nothing. `draft` is the progress form,
+`full` the gate 4 form from pr.md.
 Refusals:
   body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...);
@@ -262,8 +263,8 @@ pub enum PrCommand {
     },
     /// Assemble the PR body from the run's files and cards.
     ///
-    /// Ends `Closes #<issue>`. Exits 3 when the body names a stage or an
-    /// agent.
+    /// Ends `Closes #<n>`, or `Closes KEY-1` for a Jira issue. Exits 3 when
+    /// the body names a stage or an agent.
     #[command(after_long_help = PR_BODY_AFTER_LONG_HELP)]
     Body {
         /// The run's slug.
@@ -354,7 +355,7 @@ pub(crate) fn failed(
     let root = project::root();
     let dir = ferrule_core::git::at(&root);
     // A detached HEAD names no branch: `HEAD` would be looked up as one.
-    let current = || git::out(dir, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let current = || git::branch(dir);
     let branch = branch
         .map(str::to_owned)
         .or_else(current)
@@ -458,8 +459,7 @@ fn publish_pr(
 /// `git push -u origin <current branch>`, refusing the main branch.
 fn push_branch(config: &Config, out: &mut impl Write) -> io::Result<u8> {
     let here = std::env::current_dir()?;
-    let Some(branch) = ferrule_core::git::out(&here, &["symbolic-ref", "--short", "-q", "HEAD"])
-    else {
+    let Some(branch) = ferrule_core::git::branch(&here) else {
         return refuse(
             out,
             &Refusal::new("push", "no-branch").hint("check out a branch first"),

@@ -1,8 +1,9 @@
 //! The run's live check: while it is open, `ferrule hook shell` lets a
 //! `gh api` write through to the repository the run named at gate 2.
 
-use crate::card::board::{self, LogError};
+use crate::card::entry::Entry;
 use crate::card::typed::{Name, Typed};
+use crate::run::Error;
 use crate::store::{Board, Reader};
 
 /// Why a live check was not opened or closed.
@@ -19,31 +20,24 @@ pub enum LiveRefused {
 fn log(
     db: &mut Board,
     slug: &str,
-    line: &str,
+    open: bool,
     now: &str,
-) -> rusqlite::Result<Result<(), LiveRefused>> {
-    match db.write(|w| w.log(slug, line, &[], now)) {
-        Ok(()) => Ok(Ok(())),
-        Err(LogError::Sql(e)) => Err(e),
-        Err(_) => Ok(Err(LiveRefused::Card)),
-    }
+) -> Result<Result<(), LiveRefused>, Error> {
+    db.write(|w| w.record(slug, &Entry::LiveCheck { open }, now))?;
+    Ok(Ok(()))
 }
 
 /// Logs `live-check=open`; the named repository.
 ///
 /// # Errors
-/// The SQL error of the board.
-pub fn start(
-    db: &mut Board,
-    slug: &str,
-    now: &str,
-) -> rusqlite::Result<Result<String, LiveRefused>> {
+/// The board failed or rejected the line.
+pub fn start(db: &mut Board, slug: &str, now: &str) -> Result<Result<String, LiveRefused>, Error> {
     let repo = db.read(|r| {
         if r.state(slug)?.is_none() {
             return Ok::<_, rusqlite::Error>(Err(LiveRefused::Card));
         }
-        for (n, id, _) in board::stages(r.conn(), slug)? {
-            if n != 0 && board::last_value(r.conn(), &id, Name::Commit)?.is_none() {
+        for (n, id, _) in r.stages(slug)? {
+            if n != 0 && r.last_value(&id, Name::Commit)?.is_none() {
                 return Ok(Err(LiveRefused::OpenStage { stage: n }));
             }
         }
@@ -55,18 +49,18 @@ pub fn start(
     let Ok(repo) = repo else {
         return Ok(repo);
     };
-    Ok(log(db, slug, "live-check=open", now)?.map(|()| repo))
+    Ok(log(db, slug, true, now)?.map(|()| repo))
 }
 
 /// Logs `live-check=closed`.
 ///
 /// # Errors
-/// The SQL error of the board.
-pub fn end(db: &mut Board, slug: &str, now: &str) -> rusqlite::Result<Result<(), LiveRefused>> {
+/// The board failed or rejected the line.
+pub fn end(db: &mut Board, slug: &str, now: &str) -> Result<Result<(), LiveRefused>, Error> {
     if db.read(|r| r.state(slug))?.is_none() {
         return Ok(Err(LiveRefused::Card));
     }
-    log(db, slug, "live-check=closed", now)
+    log(db, slug, false, now)
 }
 
 /// `live-repo` of every run whose last `live-check=` is `open`; none when
@@ -136,14 +130,12 @@ mod tests {
             db.write(|w| w.create(&format!("demo.s{n}"), State::Open, &[], NOW))
                 .unwrap();
         }
-        db.write(|w| w.log("demo.s1", "commit=abc1234", &[], NOW))
-            .unwrap();
+        crate::card::board::testing::log(&mut db, "demo.s1", "commit=abc1234", &[], NOW).unwrap();
         assert_eq!(
             start(&mut db, "demo", NOW).unwrap(),
             Err(LiveRefused::OpenStage { stage: 2 })
         );
-        db.write(|w| w.log("demo.s2", "commit=abc1235", &[], NOW))
-            .unwrap();
+        crate::card::board::testing::log(&mut db, "demo.s2", "commit=abc1235", &[], NOW).unwrap();
         assert_eq!(start(&mut db, "demo", NOW).unwrap(), Ok("o/r".to_owned()));
 
         let mut db = board(None);
@@ -173,6 +165,21 @@ mod tests {
         start(&mut db, "demo", NOW).unwrap().unwrap();
         db.write(|w| w.set_all("demo", &[("live-repo".to_owned(), String::new())]))
             .unwrap();
+        assert!(open(&db).is_empty());
+    }
+
+    /// BO-R-029 — a live check whose line is rejected is not a missing card.
+    #[test]
+    fn ut_rejected_line_is_no_missing_card() {
+        let mut db = board(Some("o/r"));
+        let late = "2026-10-05T09:00".repeat(12);
+        for e in [
+            start(&mut db, "demo", &late).unwrap_err(),
+            end(&mut db, "demo", &late).unwrap_err(),
+        ] {
+            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(e.to_string().contains("reason=length"), "{e}");
+        }
         assert!(open(&db).is_empty());
     }
 }

@@ -2,9 +2,12 @@
 //! waited for.
 
 use super::{
-    Action, Error, Exit, Form, ItemRef, Refusal, Run, Target, board, body, follow_up_numbers, git,
-    numbers, remote, snapshot, spec, split_title,
+    Action, Error, Exit, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec,
+    split_title,
 };
+use crate::artifacts::Artifact;
+use crate::card::entry::Entry;
+use crate::card::typed::PrState;
 
 /// Why `pr publish` did not mark the PR ready.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,18 +67,18 @@ impl Run<'_> {
         &mut self,
         keep: Option<&[u32]>,
     ) -> Result<Result<(u64, Vec<ItemRef>), PublishRefused>, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
         if self.field("gate4")?.is_none() {
             return Ok(Err(PublishRefused::Gate4));
         }
-        let pr = match numbers(self.field("pr")?.as_deref()).first() {
-            Some(&n) => n,
+        let pr = match self.pr_number()? {
+            Some(n) => n,
             None => self.open_pr()?.0,
         };
         let pr_ref = ItemRef::Number(pr);
-        let threads = self.host.threads(&pr_ref)?.threads.len();
+        let threads = self.hosts.code.threads(&pr_ref)?.threads.len();
         if threads > 0 {
             return Ok(Err(PublishRefused::Threads(threads)));
         }
@@ -89,9 +92,10 @@ impl Run<'_> {
         if !hits.is_empty() {
             return Ok(Err(PublishRefused::Collide(hits)));
         }
-        let rendered = match snapshot(self.conn, |r| {
-            body::pr(r, self.layout, self.slug, Form::Full, &main)
-        }) {
+        let rendered = match self
+            .db
+            .read(|r| body::pr(r, self.layout, self.slug, Form::Full, &main))
+        {
             Ok(r) => r,
             Err(body::Error::StageRef(t)) => return Ok(Err(PublishRefused::StageRef(t))),
             Err(e) => return Err(e.into()),
@@ -101,29 +105,30 @@ impl Run<'_> {
         // Logged and ready, or merged or closed since: nothing to mark, the
         // follow-ups still to file.
         let ready = logged && {
-            let s = self.host.status(&pr_ref)?;
+            let s = self.hosts.code.status(&pr_ref)?;
             s.state != remote::PrState::Open || !s.draft
         };
         if !ready {
-            self.host.edit(&pr_ref, Some(&title), &body)?;
-            self.host.ready(&pr_ref)?;
+            self.hosts.code.edit(&pr_ref, Some(&title), &body)?;
+            self.hosts.code.ready(&pr_ref)?;
         }
         if !logged {
-            self.log("pr=ready", &[])?;
+            self.log(&Entry::Pr(PrState::Ready))?;
         }
         let mut filed = Vec::new();
         let mut new = false;
-        for k in follow_up_numbers(&self.layout.run_dir(self.slug)) {
+        for (k, _) in self.layout.run(self.slug).follow_ups() {
             if keep.is_some_and(|keep| !keep.contains(&k)) {
                 continue;
             }
-            let (n, action) = self.file(Target::FollowUp(k), None)?;
+            let Filed::Issue(n, action) = self.post(Target::FollowUp(k), None)? else {
+                continue;
+            };
             new |= action != Action::Recorded;
             filed.push(n);
         }
         if new {
-            let list: Vec<String> = filed.iter().map(ToString::to_string).collect();
-            self.log(&format!("follow-ups=[{}]", list.join(",")), &[])?;
+            self.log(&Entry::FollowUps(filed.clone()))?;
         }
         Ok(Ok((pr, filed)))
     }
@@ -131,15 +136,14 @@ impl Run<'_> {
     /// Waits for the PR's checks and what they came to; their output is
     /// written to the run's ci.log.
     pub fn wait_ci(&self) -> Result<remote::Checks, Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
-        let pr = numbers(self.field("pr")?.as_deref())
-            .first()
-            .copied()
-            .ok_or(Error::NoPr)?;
-        let checks = self.host.checks_watch(&ItemRef::Number(pr))?;
-        std::fs::write(self.layout.run_dir(self.slug).join("ci.log"), &checks.raw)
+        let pr = self.pr_number()?.ok_or(Error::NoPr)?;
+        let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
+        self.layout
+            .run(self.slug)
+            .write(Artifact::CiLog, &checks.raw)
             .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
         Ok(checks)
     }

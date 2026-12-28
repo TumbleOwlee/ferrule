@@ -1,6 +1,7 @@
 //! `stage commit`: a commit on the run's branch, never on the main branch,
 //! of a stage card in review, with `commit=<sha>` logged on the card.
 
+use crate::card::entry::Entry;
 use std::path::Path;
 
 use crate::card::board::{self, CardId, State};
@@ -8,8 +9,8 @@ use crate::card::typed::Name;
 use crate::git;
 use crate::hook::attribution;
 use crate::refusal::Refusal;
-use crate::run::gauntlet;
 use crate::run::testproof::{self, Skipped, TestChanges, TestCheck};
+use crate::run::{Error, gauntlet};
 use crate::store::Board;
 
 /// What `commit` is asked to commit.
@@ -167,7 +168,8 @@ pub struct Committed {
 /// board and HEAD the run's branch; `commit=<sha>` is then logged on it.
 ///
 /// # Errors
-/// The board could not be read.
+/// The board could not be read, or would reject one of the commit's lines;
+/// nothing is committed then.
 pub fn commit(
     db: Option<&mut Board>,
     here: &Path,
@@ -175,9 +177,9 @@ pub fn commit(
     args: CommitArgs<'_>,
     tests: TestCheck<'_>,
     now: &str,
-) -> rusqlite::Result<Result<Committed, CommitRefused>> {
+) -> Result<Result<Committed, CommitRefused>, Error> {
     let CommitArgs { card, message, add } = args;
-    let branch = git::out(here, &["symbolic-ref", "--short", "-q", "HEAD"]);
+    let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
     }
@@ -198,9 +200,8 @@ pub fn commit(
     }
     if git::ok(here, &["diff", "--cached", "--quiet"]) && git::commit(here, "MERGE_HEAD").is_none()
     {
-        let head = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
-        let dirty = git::out(here, &["rev-parse", "--show-toplevel"])
-            .is_none_or(|top| gauntlet::dirty(Path::new(&top)));
+        let head = git::short(here, "HEAD").unwrap_or_default();
+        let dirty = git::toplevel(here).is_none_or(|top| gauntlet::dirty(&top));
         return Ok(Err(CommitRefused::NothingStaged { head, dirty }));
     }
     let mut notes = Notes::default();
@@ -218,12 +219,18 @@ pub fn commit(
         notes.outside = outside_of(db, id, &staged)?;
     }
     let text = attribution::strip(message).unwrap_or_else(|| message.to_owned());
+    if let Some((db, id)) = on.as_ref() {
+        // The new head is not known yet: the old one stands in for it.
+        let head = git::short(here, "HEAD").unwrap_or_else(|| "0000000".to_owned());
+        let lines = entries(&head, tests.replaced, &notes);
+        db.read(|r| lines.iter().try_for_each(|e| r.check(id, e, now)))?;
+    }
     let dir = here.to_string_lossy();
     let args = ["-C", &dir, "commit", "-q", "-F", "-"];
     if crate::remote::run("git", &args, Some(&format!("{text}\n")), Path::new("")).is_err() {
         return Ok(Err(CommitRefused::Git));
     }
-    let sha = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let sha = git::short(here, "HEAD").unwrap_or_default();
     let logged = on.map(|(db, id)| log_commit(db, id, &sha, tests.replaced, &notes, now));
     Ok(Ok(Committed { sha, logged }))
 }
@@ -309,8 +316,8 @@ fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<Str
 
 /// What is stopped in the checkout `here` belongs to.
 fn underway(here: &Path) -> Option<git::Underway> {
-    let top = git::out(here, &["rev-parse", "--show-toplevel"]);
-    git::underway(top.as_deref().map_or(here, Path::new))
+    let top = git::toplevel(here);
+    git::underway(top.as_deref().unwrap_or(here))
 }
 
 fn log_commit(
@@ -321,47 +328,35 @@ fn log_commit(
     notes: &Notes,
     now: &str,
 ) -> Result<String, String> {
-    db.write(|w| w.log(id, &format!("commit={sha}"), &[], now))
-        .map_err(|e: board::LogError| e.to_string())?;
-    log_notes(db, id, replaced, notes, now)
-        .map(|()| id.to_owned())
-        .map_err(|e: board::LogError| e.to_string())
+    let entries = entries(sha, replaced, notes);
+    let (first, rest) = entries.split_at(1);
+    // Two writes: a refused note keeps the commit logged.
+    for batch in [first, rest] {
+        db.write(|w| batch.iter().try_for_each(|e| w.record(id, e, now)))
+            .map_err(|e: board::LogError| e.to_string())?;
+    }
+    Ok(id.to_owned())
 }
 
-/// Logs one `test-replaced` per pair, one `files-outside=` per outside path
-/// and `test-checks=skipped` when the test checks were skipped.
-fn log_notes(
-    db: &mut Board,
-    id: &str,
-    replaced: &[(String, String)],
-    notes: &Notes,
-    now: &str,
-) -> Result<(), board::LogError> {
-    db.write(|w| {
-        for (old, new) in replaced {
-            w.log(
-                id,
-                "test-replaced",
-                &[format!("old={old}"), format!("new={new}")],
-                now,
-            )?;
-        }
-        for path in &notes.outside {
-            w.log(id, &format!("files-outside={path}"), &[], now)?;
-        }
-        if let Some(skipped) = &notes.skipped {
-            let args = match skipped {
-                Skipped::NoCommand => vec!["reason=no-command".to_owned()],
-                Skipped::NoDetection(p) if p.is_empty() => vec!["reason=no-detection".to_owned()],
-                Skipped::NoDetection(p) => vec![
-                    "reason=no-detection".to_owned(),
-                    format!("prefixes={}", p.join(",")),
-                ],
-            };
-            w.log(id, "test-checks=skipped", &args, now)?;
-        }
-        Ok(())
-    })
+/// The commit's line, then one `test-replaced` per pair, one
+/// `files-outside=` per outside path and `test-checks=skipped` when the test
+/// checks were skipped.
+fn entries(sha: &str, replaced: &[(String, String)], notes: &Notes) -> Vec<Entry> {
+    let mut out = vec![Entry::Commit {
+        sha: sha.to_owned(),
+    }];
+    out.extend(replaced.iter().map(|(old, new)| Entry::TestReplaced {
+        old: old.clone(),
+        new: new.clone(),
+    }));
+    out.extend(
+        notes
+            .outside
+            .iter()
+            .map(|path| Entry::FilesOutside { path: path.clone() }),
+    );
+    out.extend(notes.skipped.clone().map(Entry::TestChecksSkipped));
+    out
 }
 
 /// The card and its state and, when asked or when the run names one, its branch.
@@ -396,7 +391,8 @@ fn stage_checks<'a>(
 /// `card`'s `commit=` after the `--adopt` checks; creates no commit.
 ///
 /// # Errors
-/// The board could not be read.
+/// The board could not be read or rejects one of the lines; none is logged
+/// then.
 pub fn adopt(
     db: Option<&mut Board>,
     here: &Path,
@@ -405,8 +401,8 @@ pub fn adopt(
     sha: &str,
     tests: TestCheck<'_>,
     now: &str,
-) -> rusqlite::Result<Result<Committed, CommitRefused>> {
-    let branch = git::out(here, &["symbolic-ref", "--short", "-q", "HEAD"]);
+) -> Result<Result<Committed, CommitRefused>, Error> {
+    let branch = git::branch(here);
     if branch.as_deref() == Some(main) {
         return Ok(Err(CommitRefused::Main(main.to_owned())));
     }
@@ -419,13 +415,11 @@ pub fn adopt(
         Ok(pair) => pair,
         Err(r) => return Ok(Err(r)),
     };
-    if git::out(here, &["rev-parse", "--show-toplevel"])
-        .is_none_or(|top| gauntlet::dirty(Path::new(&top)))
-    {
+    if git::toplevel(here).is_none_or(|top| gauntlet::dirty(&top)) {
         return Ok(Err(CommitRefused::Dirty));
     }
     let head = git::commit(here, "HEAD").unwrap_or_default();
-    let short = git::out(here, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let short = git::short(here, "HEAD").unwrap_or_default();
     if git::commit(here, sha).is_none_or(|full| full != head) {
         return Ok(Err(CommitRefused::NotHead { head: short }));
     }
@@ -447,7 +441,7 @@ pub fn adopt(
             logged.push(full);
         }
     }
-    let range = git::out(here, &["merge-base", "HEAD", main]).map(|base| format!("{base}..HEAD^"));
+    let range = git::merge_base(here, "HEAD", main).map(|base| format!("{base}..HEAD^"));
     let earlier = range.and_then(|r| git::out(here, &["rev-list", "--reverse", &r]));
     let Some(earlier) = earlier else {
         return Ok(Err(CommitRefused::NoMergeBase));
@@ -456,7 +450,7 @@ pub fn adopt(
         .split_whitespace()
         .find(|c| !logged.iter().any(|l| l == c))
     {
-        let sha = git::out(here, &["rev-parse", "--short", first]).unwrap_or_default();
+        let sha = git::short(here, first).unwrap_or_default();
         return Ok(Err(CommitRefused::Unlogged { sha }));
     }
     let mut notes = Notes::default();
@@ -488,6 +482,8 @@ pub fn adopt(
     if attribution::strip(&message).is_some() {
         return Ok(Err(CommitRefused::Trailers));
     }
-    let logged = Some(log_commit(db, id, &short, tests.replaced, &notes, now));
+    let lines = entries(&short, tests.replaced, &notes);
+    db.write(|w| lines.iter().try_for_each(|e| w.record(id, e, now)))?;
+    let logged = Some(Ok(id.to_owned()));
     Ok(Ok(Committed { sha: short, logged }))
 }

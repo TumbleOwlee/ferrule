@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use clap::{Subcommand, ValueEnum};
 use ferrule_core::card::board;
 use ferrule_core::refusal::{CARD_HINT, Refusal};
-use ferrule_core::run::testproof::{self, ProofRefused, TestCommands};
+use ferrule_core::run::testproof::{self, ProofRefused};
 use ferrule_core::run::{self as core_run, Error, gate};
 
 use super::board::store;
@@ -463,7 +463,7 @@ fn red(card: &str, test: &str, mutation: Option<&str>, out: &mut impl Write) -> 
         &mut s,
         &here,
         card,
-        &TestCommands::from_config(&config.test).unwrap_or_default(),
+        &config.test,
         test,
         mutation,
         &board::now(),
@@ -483,15 +483,8 @@ fn pins(card: &str, test: &str, why: &str, out: &mut impl Write) -> io::Result<u
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("pins"));
     };
-    let got = testproof::pins(
-        &mut s,
-        card,
-        &TestCommands::from_config(&config.test).unwrap_or_default(),
-        test,
-        why,
-        &board::now(),
-    )
-    .map_err(internal)?;
+    let got =
+        testproof::pins(&mut s, card, &config.test, test, why, &board::now()).map_err(internal)?;
     match got {
         Ok(()) => {
             writeln!(out, "pins=recorded test={test}")?;
@@ -540,6 +533,7 @@ fn stage_stop(slug: &str, stage: u32, threads: u32, out: &mut impl Write) -> io:
         Ok(None) => writeln!(out, "auto")?,
         Err(Error::Card) => return refuse(out, &Refusal::card("stage-stop")),
         Err(Error::Sql(e)) => return Err(internal(e)),
+        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
     }
     Ok(exit::OK)
 }
@@ -562,6 +556,7 @@ fn stage_tier(slug: &str, stage: u32, after_blocker: bool, out: &mut impl Write)
         Ok(line) => writeln!(out, "{line}")?,
         Err(Error::Card) => return refuse(out, &Refusal::card("stage-tier")),
         Err(Error::Sql(e)) => return Err(internal(e)),
+        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
     }
     Ok(exit::OK)
 }

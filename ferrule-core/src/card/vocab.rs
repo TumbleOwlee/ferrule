@@ -551,7 +551,7 @@ fn is_fixed_id(s: &str) -> bool {
     crate::spec::fixed_id_len(s.as_bytes()) == Some(s.len())
 }
 
-fn quoted(v: &str) -> String {
+pub(crate) fn quoted(v: &str) -> String {
     if v.contains(' ') {
         format!("\"{v}\"")
     } else {

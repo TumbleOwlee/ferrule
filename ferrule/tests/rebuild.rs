@@ -270,6 +270,44 @@ fn it_rebuild_refuses_and_writes_nothing() {
     check("run-rebuild-exists-artifacts", &r.rebuild());
 }
 
+/// RU-R-087 — the original request inside the issue adds nothing to the run.
+#[test]
+fn it_rebuild_skips_the_original_request() {
+    let r = Repo::new();
+    let block = "<details><summary>Original request</summary>\n\n## Goal\nOld goal.\n\
+                 ## Out of scope\n- Old limit\n## Scenarios\n- **S9** — Old\n</details>\n";
+    let text = std::fs::read_to_string(fixtures().join("issue/rebuild.txt")).unwrap();
+    let end = "--- 0 comment(s) ---";
+    let text = text.replace(end, &format!("{block}{end}"));
+    let key = ["issue", "view", "21", "--json", GH_FIELDS];
+    r.gh.clear(&key);
+    r.gh.serve(&key, &gh_json(&text));
+    r.rebuild();
+    let read = |f: &str| std::fs::read_to_string(r.root.join(".ferrule/runs/rb").join(f)).unwrap();
+    let issue = read("issue.md");
+    assert!(!issue.contains("## Out of scope"), "{issue}");
+    let diff = read("spec-diff.md");
+    assert!(diff.contains("S1") && !diff.contains("S9"), "{diff}");
+}
+
+/// RU-R-090, RU-E-047 — Jira drops the bold marks of an item and the indent
+/// of its steps.
+#[test]
+fn it_rebuild_reads_scenarios_without_bold_marks() {
+    let r = Repo::new();
+    let text = std::fs::read_to_string(fixtures().join("issue/rebuild.txt")).unwrap();
+    let text = text.replace("- **S1** — ", "- S1 — ").replace("  - ", "- ");
+    let key = ["issue", "view", "21", "--json", GH_FIELDS];
+    r.gh.clear(&key);
+    r.gh.serve(&key, &gh_json(&text));
+    r.rebuild();
+    let diff = std::fs::read_to_string(r.root.join(".ferrule/runs/rb/spec-diff.md")).unwrap();
+    let want = "## S1 — Server restarts during polling\n\
+                Given a client tab polling a TCP server\n\
+                When the server closes the connection\n";
+    assert!(diff.contains(want), "{diff}");
+}
+
 #[test]
 fn it_rebuild_re_adds_a_missing_worktree_and_refuses_a_blocked_one() {
     let r = Repo::new();
@@ -361,5 +399,78 @@ fn it_rebuild_refuses_a_bad_stage_before_the_worktree() {
         );
         assert_eq!(git(&r.root, &["worktree", "list"]), worktrees);
         assert!(!r.root.join(".ferrule/runs/rb").exists());
+    }
+}
+
+/// Serves the rebuild PR with both stage titles replaced by a dashed one.
+fn serve_dashed(r: &Repo, mark: &str) {
+    let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt"))
+        .unwrap()
+        .replace("SHA0", &r.sha0)
+        .replace("SHA1", &r.sha1)
+        .replace("Retry with backoff", "Read lines — strict")
+        .replace("Render reconnecting", "Read lines — strict")
+        .replace("tier batched", &format!("tier batched{mark}"));
+    r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+}
+
+/// GA-R-202, GA-R-203 — a rebuilt run of 40 stages lists them all, and its plan summary
+/// passes the size cap.
+#[test]
+fn it_rebuild_reads_forty_stages() {
+    let r = Repo::new();
+    let mut open = String::new();
+    for n in 2..40 {
+        let _ = writeln!(open, "- [ ] Part {n} — next <!-- s{n} blocked-by s1 -->");
+    }
+    let s2 = "- [ ] Render reconnecting — next <!-- s2 blocked-by s1 tier batched -->\n";
+    let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt")).unwrap();
+    assert!(text.contains(s2), "{text}");
+    let text = text
+        .replace("SHA0", &r.sha0)
+        .replace("SHA1", &r.sha1)
+        .replace(s2, &open);
+    r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+    r.rebuild();
+    let body = r.ferrule(&["pr", "body", "rb", "draft"]).text();
+    let listed = body.lines().filter(|l| l.contains("<!-- s")).count();
+    assert_eq!(listed, 40, "{body}");
+    let summary = r.root.join(".ferrule/runs/rb/plan.summary.md");
+    let shown = r
+        .ferrule(&["prompt", "show", "--no-lines", summary.to_str().unwrap()])
+        .text();
+    assert!(shown.ends_with("exit=0"), "{shown}");
+}
+
+/// GA-R-199, GA-R-200 — a done stage keeps its dashed title and its commit.
+#[test]
+fn it_rebuild_keeps_the_dashed_title_of_a_done_stage() {
+    let r = Repo::new();
+    serve_dashed(&r, "");
+    r.rebuild();
+    let s1 = r.ferrule(&["board", "show", "rb.s1"]).text();
+    assert!(
+        s1.contains("state: done")
+            && s1.contains("title: Read lines — strict")
+            && s1.contains(&format!("commit={}", r.sha1)),
+        "{s1}"
+    );
+}
+
+/// GA-R-093, GA-R-199 — an open stage keeps its dashed title, tier and stop mark.
+#[test]
+fn it_rebuild_keeps_the_dashed_title_of_an_open_stage() {
+    for (mark, stop) in [("", "stop: no"), (" stop", "stop: yes")] {
+        let r = Repo::new();
+        serve_dashed(&r, mark);
+        r.rebuild();
+        let s2 = r.ferrule(&["board", "show", "rb.s2"]).text();
+        assert!(
+            s2.contains("state: open")
+                && s2.contains("title: Read lines — strict")
+                && s2.contains("tier: batched")
+                && s2.contains(stop),
+            "{s2}"
+        );
     }
 }

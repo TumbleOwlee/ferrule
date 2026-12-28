@@ -1,7 +1,9 @@
 //! PR review feedback routed back to the stages that own the commented
 //! files.
 
-use super::{Error, ItemRef, Run, Sync, board, numbers, remote};
+use super::{Error, ItemRef, Run, Sync, board, remote};
+use crate::artifacts::Artifact;
+use crate::card::entry::Entry;
 
 impl Run<'_> {
     /// Fetches the PR's open threads into the run's pr-feedback.md and, with
@@ -10,15 +12,12 @@ impl Run<'_> {
     /// The PR, the thread count, the stages moved and, when any moved, the
     /// PR body's sync.
     pub fn route_feedback(&mut self) -> Result<(u64, usize, Vec<u32>, Option<Sync>), Error> {
-        if board::state(self.conn, self.slug)?.is_none() {
+        if !self.has_card()? {
             return Err(Error::Card);
         }
-        let pr = numbers(self.field("pr")?.as_deref())
-            .first()
-            .copied()
-            .ok_or(Error::NoPr)?;
-        let fetched = self.host.threads(&ItemRef::Number(pr))?;
-        let file = self.layout.run_dir(self.slug).join("pr-feedback.md");
+        let pr = self.pr_number()?.ok_or(Error::NoPr)?;
+        let fetched = self.hosts.code.threads(&ItemRef::Number(pr))?;
+        let file = self.layout.run(self.slug).path(Artifact::PrFeedback);
         let mut text = fetched.file(self.now);
         if let Ok(old) = std::fs::read_to_string(&file) {
             text = crate::pr::feedback::carry_over(&old, &text);
@@ -29,13 +28,13 @@ impl Run<'_> {
         if count == 0 {
             return Ok((pr, 0, Vec::new(), None));
         }
-        let stages = board::stages(self.conn, self.slug)?;
+        let stages = self.db.read(|r| r.stages(self.slug))?;
         let mut owners: Vec<u32> = Vec::new();
         for t in &fetched.threads {
             let path = t.path.rsplit_once(':').map_or(t.path.as_str(), |(p, _)| p);
             let mut owner = stages.last().map(|(n, _, _)| *n);
             for (n, id, _) in &stages {
-                let files = board::field(self.conn, id, "files")?.unwrap_or_default();
+                let files = self.db.read(|r| r.field(id, "files"))?.unwrap_or_default();
                 if board::file_list(&files).contains(&path) {
                     owner = Some(*n);
                     break;
@@ -50,28 +49,23 @@ impl Run<'_> {
         owners.sort_unstable();
         // The stages back to inprogress and the count in one transaction,
         // the count last: a refused move logs nothing and moves nothing.
-        let tx = self
-            .conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let w = crate::store::Writer::new(&tx);
-        for n in &owners {
-            match w.move_card(
-                &format!("{}.s{n}", self.slug),
-                board::State::InProgress,
-                self.now,
-                &|_, _| false,
-            ) {
-                Ok(()) => {}
-                Err(board::MoveError::Sql(e)) => return Err(Error::Sql(e)),
-                Err(e) => return Err(Error::Moved(*n, e.to_string())),
+        self.db.write(|w| {
+            for n in &owners {
+                match w.move_card(
+                    &format!("{}.s{n}", self.slug),
+                    board::State::InProgress,
+                    self.now,
+                    &|_, _| false,
+                ) {
+                    Ok(()) => {}
+                    Err(board::MoveError::Sql(e)) => return Err(Error::Sql(e)),
+                    Err(board::MoveError::Log(r)) => return Err(Error::Rejected(r)),
+                    Err(e) => return Err(Error::Moved(*n, e.to_string())),
+                }
             }
-        }
-        match w.log(self.slug, &format!("feedback={count}"), &[], self.now) {
-            Ok(()) => {}
-            Err(board::LogError::Sql(e)) => return Err(Error::Sql(e)),
-            Err(_) => return Err(Error::Card),
-        }
-        tx.commit()?;
+            w.record(self.slug, &Entry::Feedback { count }, self.now)?;
+            Ok(())
+        })?;
         let sync = if owners.is_empty() {
             None
         } else {
