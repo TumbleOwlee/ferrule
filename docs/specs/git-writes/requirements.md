@@ -349,3 +349,13 @@
 **GW-R-121** — `ferrule setup install` writes no allow rule for `ferrule run cleanup`, the replacement of `git worktree remove`, or `ferrule gate approve`, the replacement of `git worktree add`.
 
 **GW-R-122** — `ferrule setup uninstall` removes the allow rules `ferrule setup install` added and keeps an allow rule the file held before.
+
+## Merge risk
+
+**GW-R-165** — The ready PR's body states whether the change is easy to roll back.
+
+**GW-R-166** — The ready PR's body states what the change could break.
+
+**GW-R-167** — The ready PR's body of a bug fix shows the failing output before the fix and the passing output after it, without secret values.
+
+**GW-R-168** — Assembling the full PR body refuses a `pr.md` whose `## Merge risk` section is missing or empty.

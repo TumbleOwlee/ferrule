@@ -42,7 +42,7 @@
 
 ## ferrule run abandon output
 
-- `abandon=plan` followed by one line per effect: `uncommitted <path>`, `unpushed <sha> <subject>`, `close-pr <n>`, `delete-remote-branch <branch>`, `delete-branch <branch>`, `remove-worktree <path>`, then `hint=on the user's word only: ferrule run abandon <slug> --confirm` (RU-R-045, RU-R-046, RU-E-020, RU-R-059, RU-R-060, RU-E-030, RU-E-031, RU-E-032)
+- `abandon=plan` followed by one line per effect: `uncommitted <path>`, `unpushed <sha> <subject>`, `close-pr <n>`, `delete-remote-branch <branch>`, `delete-branch <branch>`, `remove-worktree <path>`, then `hint=on the user's word only: ferrule run abandon <slug> --confirm` (RU-R-045, RU-R-046, RU-E-020, RU-R-059, RU-R-060, RU-E-030, RU-E-031, RU-E-032). The scratch checkout that `--confirm` deletes is not listed (RU-R-103)
 - `abandon=done archive=<id>`, with ` issue=<n>` when the run references an issue and ` resumed` when an earlier abandon archived the run (RU-R-047, RU-R-056, RU-E-021)
 - `abandon=already archive=<id>` — the run is fully abandoned, exit 0 (RU-E-026)
 
@@ -82,6 +82,7 @@
 - `slice` — a slice run's rank in its milestone. Set only by ferrule (RU-R-017)
 - `live-repo` — the repository named at gate 2. Set only by ferrule, `ferrule board set` refuses a value (GA-R-062, RU-E-018)
 - `plan-stop: yes` — set by `ferrule gate approve <slug> arch --plan-stop`. Only ferrule sets it (GA-R-129)
+- `diagnosis` — `reproduced`, `not-reproduced` or `skipped` on the run card of a bug fix (GA-R-248)
 
 ## Card events
 
@@ -117,3 +118,14 @@
 ## Run files
 
 - `milestone-change.md` — a kept change on a slice run: a `Decision:` line, a `Summary:` line, then `@@ old`, `@@ new` and `@@ end` blocks of the text to replace in the milestone description (RU-R-020, RU-R-021)
+
+## ferrule run scratch
+
+- `scratch=done path=<path>` — the scratch checkout was added or already existed (RU-R-100, RU-E-055)
+- `scratch=removed` — it was deleted, or there was none (RU-R-101, RU-E-056)
+- `scratch=refused reason=card` — the slug has no run card (RU-R-100)
+- `scratch=refused reason=worktree detail="<error>"` — git could not add or remove the checkout (RU-R-100, RU-R-101)
+
+## Skills
+
+- `/fe-retro` — proposes changes from past runs. Only the user starts it (RU-R-095)

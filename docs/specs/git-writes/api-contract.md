@@ -119,3 +119,9 @@
 ## ferrule setup install allow rules
 
 - `Bash(<cmd>)` and `Bash(<cmd> :*)` in `permissions.allow` for each command GW-R-118 names, in that order. The same shape as the deny rules (GW-R-118).
+
+## Body refusals
+
+- `body=refused reason=no-merge-risk` of `ferrule pr body <slug> full` (GW-R-168)
+- `publish=refused reason=no-merge-risk` of `ferrule pr publish` (GW-R-168)
+- `pr-body=refused reason=no-merge-risk` of `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` and `ferrule stage replan <slug> approve` (GW-E-066)

@@ -68,6 +68,16 @@
 
 **GA-R-125** — A `Needs user` item the branch review leaves is asked on gate 4's stop, never a stop of its own.
 
+**GA-R-239** — The branch review and `/fe-review` check the branch against a fixed list of code smells.
+
+**GA-R-240** — Plan, stage and batch reviews do not check for code smells.
+
+**GA-R-241** — A smell that a small local change removes is a minor.
+
+**GA-R-242** — A smell that needs restructuring is a proposed follow-up, not a finding.
+
+**GA-R-243** — A smell needs restructuring when its removal changes more than one file or a signature that another file uses.
+
 ## Stage review
 
 **GA-R-011** — The reviewer guide's stage scope directs the review to read the worktree's uncommitted changes as well as the commits since its base.
@@ -135,6 +145,18 @@
 **GA-R-101** — `ferrule gate next` logs a clean review's minor count above 0 as `minors=<n>` on its `review=` card event.
 
 **GA-R-138** — The reviewer's plan review status line reports its minor count as `minors=<n>`.
+
+**GA-R-226** — The planner, implementer and reviewer guides state the same test quality rules.
+
+**GA-R-227** — The test quality rules take a test's expected values from the spec or a known literal.
+
+**GA-R-228** — The test quality rules send tests through the public interface.
+
+**GA-R-229** — The test quality rules allow a mock only at a system boundary, where it behaves as the real dependency does.
+
+**GA-R-230** — The reviewer guide rates a test that computes its expected value the way the code does as a major.
+
+**GA-R-231** — The reviewer guide rates every breach of the test quality rules other than GA-R-230 as a minor.
 
 ## Guide rules
 
@@ -237,6 +259,14 @@
 **GA-R-205** — The planner guide states that the plan summary has one row per stage, never a range.
 
 **GA-R-208** — A guide that names the run's worktree shows the absolute path of the worktree that the run's `worktree` field names.
+
+**GA-R-232** — The plan names, for each test, the interface it goes through.
+
+**GA-R-233** — The planner guide prefers stages that each work from end to end over stages that each build one layer.
+
+**GA-R-234** — The planner guide cuts a wide rename into stages that add the new form, move the callers and delete the old form, in that order.
+
+**GA-R-235** — The plan review checks the stage cut against GA-R-233 and GA-R-234.
 
 ## Plan gate
 
@@ -376,7 +406,7 @@
 
 **GA-R-162** — After the architect answers `ready`, a comprehension check runs before the architecture stop is shown.
 
-**GA-R-163** — The comprehension check reads only the run's `spec-diff.md`, `architecture.md` and the loop's marked findings, with no project instruction file in its context.
+**GA-R-163** — The comprehension check reads only the run's `spec-diff.md`, `architecture.md` and the loop's marked findings, and the project's `GLOSSARY.md`, with no project instruction file in its context.
 
 **GA-R-145** — The comprehension check states in its own words what the change proposes and how the existing system works.
 
@@ -451,3 +481,55 @@
 **GA-R-174** — `ferrule gate ready <slug> <arch|epic>` removes both check result files of the run. An absent file is no error.
 
 **GA-R-175** — `ferrule gate ready` refuses every run `ferrule gate change` refuses, for the same reason, and removes nothing.
+
+**GA-R-236** — The architect guide and the zoom-out check state the deletion test: a module whose removal makes its complexity vanish is a pass-through.
+
+**GA-R-237** — The architect guide and the zoom-out check treat an interface with one implementation as unproven and one with two as justified.
+
+**GA-R-238** — For a major new interface, the architect offers the user two or three competing designs, and they are drafted only when the user accepts.
+
+**GA-R-249** — Each model that `[design] models` lists drafts one competing design.
+
+**GA-R-250** — Ferrule refuses a `[design] models` that does not list two or three different models.
+
+**GA-R-251** — A new interface is major when it is public surface or has at least two callers or implementations, and the architect sees at least two workable shapes for it.
+
+**GA-R-253** — The zoom-out check reports a pass-through module and an unproven interface as findings.
+
+**GA-R-254** — The architect leaves out a pass-through module and an unproven interface, or records why the design needs it.
+
+## Diagnosis
+
+**GA-R-217** — A run whose goal is a bug fix gets a diagnosis before its brief, architecture and plan, unless the user says to skip it.
+
+**GA-R-218** — A diagnosis names one command that fails on the symptom the user described and that the diagnoser has run.
+
+**GA-R-219** — A diagnosis reduces the reproduction to the parts without which the bug no longer shows.
+
+**GA-R-220** — The diagnoser writes 3 to 5 possible causes, each with a prediction that a test can refute, before it tests any of them.
+
+**GA-R-221** — `diagnosis.md` states the cause and where the regression test belongs.
+
+**GA-R-222** — The diagnosis is shown at the run's first stop and adds no stop of its own.
+
+**GA-R-223** — A bug that the diagnoser cannot reproduce stops the run, shows what was tried and lets the user supply more information, continue without a reproduction or end the run.
+
+**GA-R-224** — The diagnoser leaves the user's checkout unchanged.
+
+**GA-R-225** — `diagnosis.md` holds no secret value.
+
+**GA-R-248** — The run card of a bug fix records `diagnosis` as `reproduced`, `not-reproduced` or `skipped`.
+
+## Prototypes
+
+**GA-R-244** — The author and the architect may offer a small throwaway prototype as one option of a question, and it is built only when the user chooses it.
+
+**GA-R-245** — A prototype is deleted once its question is answered.
+
+**GA-R-246** — The answer to a prototype's question is recorded as a decision of the run.
+
+**GA-R-252** — A prototype is small when it answers one question, starts with one command, adds no dependency to the project and has at most about 200 lines.
+
+## Throwaway code
+
+**GA-R-247** — The Write and Edit calls of the agent that diagnoses and builds prototypes are refused outside `.ferrule/scratch/` and a run's `diagnosis.md` and `question.md`.

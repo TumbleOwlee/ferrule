@@ -131,3 +131,27 @@
 **GA-E-055** — When `ferrule gate ready` cannot update a design check's result file or the run's `check-loop.md`, it logs no `design-check` event, so a rerun logs each event once.
 
 **GA-E-056** — When `ferrule gate change` cannot update a design check's result file, it does not log that check's `design-check` event, so a rerun logs the event once.
+
+**GA-E-064** — A competing design whose model is unavailable is left out, and the comparison says so.
+
+## Diagnosis
+
+**GA-E-059** — `/fe-request` runs no diagnosis. Its issue describes the symptom, and the `/fe-feature` run that takes the issue diagnoses it.
+
+**GA-E-060** — A bug that shows only sometimes counts as reproduced when the command repeats the trigger until it fails reliably.
+
+**GA-E-061** — When no test can reach the bug the way it occurs, `diagnosis.md` says so instead of naming a place for the regression test.
+
+## Prototypes
+
+**GA-E-062** — A question that only a large prototype could settle gets no prototype offer.
+
+**GA-E-065** — A prototype that outgrows the limits of GA-R-252 is given up, and its question is asked again without the prototype option.
+
+## Throwaway code
+
+**GA-E-063** — The limit of GA-R-247 does not cover shell commands. The agent's guide alone keeps those out of the user's checkout.
+
+## Branch review
+
+**GA-E-066** — `/fe-review` names a smell that needs restructuring to the developer as a proposed follow-up and files no issue for it.
