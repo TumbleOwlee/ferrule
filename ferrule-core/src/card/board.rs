@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::card::entry::Entry;
+use crate::card::stage::{self, StageCard};
 use crate::card::typed::{Change, Name, Typed, Verdict};
 use crate::card::vocab::{self, Context, Reject};
 use crate::store::{Board, Reader, Writer};
@@ -368,7 +369,7 @@ pub fn stamp_minutes(s: &str) -> Option<i64> {
     Some(days * 1440 + num(11, 13)? * 60 + num(14, 16)?)
 }
 
-fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
+pub(super) fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
     let s: Option<String> = conn
         .query_row("SELECT state FROM cards WHERE id = ?1", [id], |r| r.get(0))
         .optional()?;
@@ -384,19 +385,8 @@ pub fn is_date(v: Option<&str>) -> bool {
     })
 }
 
-/// The paths of a stage card's `files` field value, `[a, b]`; `[]` gives none.
-#[must_use]
-pub fn file_list(value: &str) -> Vec<&str> {
-    value
-        .trim_matches(|c| c == '[' || c == ']')
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !f.is_empty())
-        .collect()
-}
-
 /// One frontmatter field of a card.
-fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT value FROM card_fields WHERE card = ?1 AND key = ?2",
         [id, key],
@@ -535,7 +525,11 @@ fn last_event(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<O
 }
 
 /// The value of a card's newest `name` line.
-fn last_value(conn: &Connection, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+pub(super) fn last_value(
+    conn: &Connection,
+    id: &str,
+    name: Name,
+) -> rusqlite::Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT value FROM events WHERE card = ?1 AND name = ?2 ORDER BY id DESC LIMIT 1",
@@ -739,7 +733,7 @@ fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
 }
 
 /// A run's stage cards as `(n, id, state)`, in stage order.
-fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+pub(super) fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
     let mut st =
         conn.prepare("SELECT id, stage, state FROM cards WHERE run = ?1 AND stage IS NOT NULL")?;
     let rows = st.query_map([run], |r| {
@@ -1154,15 +1148,8 @@ fn refusal(
         return Ok(match (from, to) {
             (Open, InProgress) => {
                 let deps = field(conn, card.id, "blocked-by")?.unwrap_or_default();
-                let mut blocked = false;
-                for dep in list(&deps) {
-                    let dep = if dep.contains('.') {
-                        dep.to_owned()
-                    } else {
-                        format!("{}.{dep}", card.run)
-                    };
-                    blocked |= state(conn, &dep)? != Some(Done);
-                }
+                let blockers = stage::blockers(card.run, &deps);
+                let blocked = stage::blocked(conn, card.run, &blockers)?;
                 plain(blocked.then_some(Refusal::BlockedBy))
             }
             (InProgress, InReview) | (InReview | Done, InProgress) => None,
@@ -1303,8 +1290,12 @@ impl Reader<'_> {
         run_events(self.conn(), run, names)
     }
 
-    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
-        stages(self.conn(), run)
+    pub fn stage(&self, run: &str, n: u32) -> rusqlite::Result<Option<StageCard>> {
+        stage::one(self.conn(), run, n)
+    }
+
+    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<StageCard>> {
+        stage::all(self.conn(), run)
     }
 
     pub fn last_event(&self, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
@@ -1638,7 +1629,7 @@ pub(crate) mod testing {
         db.read(|r| r.run_log_lines(run, event))
     }
 
-    pub(crate) fn stages(db: &Board, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+    pub(crate) fn stages(db: &Board, run: &str) -> rusqlite::Result<Vec<StageCard>> {
         db.read(|r| r.stages(run))
     }
 
@@ -1736,15 +1727,6 @@ mod tests {
     use super::*;
 
     use crate::store::{Board, Build, Site};
-
-    /// The `files` value parses to its paths.
-    #[test]
-    fn file_list_splits_the_bracketed_paths() {
-        assert_eq!(file_list("[a, b]"), ["a", "b"]);
-        assert_eq!(file_list("[a]"), ["a"]);
-        assert!(file_list("[]").is_empty());
-        assert!(file_list("").is_empty());
-    }
 
     fn raw(s: &mut Board, card: &str, at: &str, body: &str) {
         insert_body(s, card, at, body);

@@ -180,11 +180,9 @@ impl Run<'_> {
     fn verified(&self, head: &str) -> Result<Result<(), PushRefused>, Error> {
         self.db.read(|r| {
             let mut stage = None;
-            for (n, id, _) in r.stages(self.slug)? {
-                if let Some(c) = r.last_value(&id, Name::Commit)?
-                    && board::same_commit(head, &c)
-                {
-                    stage = Some(n);
+            for card in r.stages(self.slug)? {
+                if card.commit.is_some_and(|c| board::same_commit(head, &c)) {
+                    stage = Some(card.n);
                 }
             }
             let merged = r

@@ -821,7 +821,7 @@ fn approve_gate2(
     let existing = db.read(|r| r.stages(slug))?;
     let fresh: Vec<PlanStage> = stages
         .into_iter()
-        .filter(|s| !existing.iter().any(|(n, _, _)| *n == s.n))
+        .filter(|s| !existing.iter().any(|card| card.n == s.n))
         .collect();
     let cards = stage_cards(slug, &fresh, &stops, &tiers, &branch);
     db.write(|w| {
@@ -1110,12 +1110,12 @@ pub fn ready(
 /// every stage has one (asked at gate 4), the next free number.
 fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
     let stages = r.stages(slug)?;
-    for (n, id, _) in &stages {
-        if r.last_value(id, Name::Commit)?.is_none() {
-            return Ok(*n);
+    for card in &stages {
+        if card.commit.is_none() {
+            return Ok(card.n);
         }
     }
-    Ok(stages.iter().map(|(n, _, _)| n + 1).max().unwrap_or(1))
+    Ok(stages.iter().map(|card| card.n + 1).max().unwrap_or(1))
 }
 
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
@@ -1198,19 +1198,20 @@ pub fn replan_approve(
     let mut relog = Vec::new();
     let on_board = db.read(|r| r.stages(slug))?;
     let total = on_board.len();
-    for (n, id, _) in on_board {
+    for card in on_board {
+        let n = card.n;
         if n < from {
             continue;
         }
         // A stage committed after the first uncommitted one is work on the
         // branch: its card stays, and the new plan may not reuse its number.
-        if db.read(|r| r.last_value(&id, Name::Commit))?.is_some() {
+        if card.commit.is_some() {
             if fresh.iter().any(|s| s.n == n) {
                 return Err(Error::Refused(GateRefusal::Committed(n)));
             }
             continue;
         }
-        for e in db.read(|r| r.events(&id, &[Name::SpecDelta]))? {
+        for e in db.read(|r| r.events(&card.id, &[Name::SpecDelta]))? {
             if let Typed::SpecDelta {
                 id: eid,
                 change: Some(Change::Added),
@@ -1225,7 +1226,7 @@ pub fn replan_approve(
                 });
             }
         }
-        delete.push(id);
+        delete.push(card.id);
     }
     if total == delete.len() && fresh.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStageLeft));

@@ -303,13 +303,16 @@ fn check_tests(
 /// The paths of the NUL-separated `touched` outside the card's `files` list;
 /// none when the card has no `files` field.
 fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<String>> {
-    let Some(files) = db.read(|r| r.field(card, "files"))? else {
+    let id = board::CardId::parse(card);
+    let Some(n) = id.stage.and_then(|s| s.parse().ok()) else {
         return Ok(Vec::new());
     };
-    let allowed = board::file_list(&files);
+    let Some(allowed) = db.read(|r| r.stage(id.run, n))?.and_then(|s| s.files) else {
+        return Ok(Vec::new());
+    };
     Ok(touched
         .split('\0')
-        .filter(|p| !p.is_empty() && !allowed.contains(p))
+        .filter(|p| !p.is_empty() && !allowed.iter().any(|f| f == p))
         .map(str::to_owned)
         .collect())
 }

@@ -246,8 +246,10 @@ pub(crate) fn prepare(
     if dirty {
         return Ok(Err(Pre::Dirty));
     }
-    if let Some((_, id, _)) = stages.iter().find(|(_, _, s)| *s == State::InProgress) {
-        return Ok(Err(Pre::State { card: id.clone() }));
+    if let Some(card) = stages.iter().find(|card| card.state == State::InProgress) {
+        return Ok(Err(Pre::State {
+            card: card.id.clone(),
+        }));
     }
     let base = if let Some(b) = base {
         b.to_owned()

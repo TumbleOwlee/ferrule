@@ -6,7 +6,7 @@ mod golden;
 use std::path::Path;
 use std::process::Command;
 
-use golden::{Run, fixtures, seed_log};
+use golden::{Run, fixtures, seed_log, seed_set};
 
 /// The fixture board imported and its artifacts under `.ferrule/runs/`.
 fn project() -> tempfile::TempDir {
@@ -335,4 +335,55 @@ fn it_pr_draft_lists_the_spec_changes_the_branch_commits() {
         "exit=0"
     );
     ferrule(p, &["pr", "body", "mrcpr", "draft"]).golden("pr-body-mrcpr-draft-nobranch");
+}
+
+/// The draft body's line of stage s2, with `blocked-by` set to `blocker`.
+fn s2_line(p: &Path, blocker: &str) -> String {
+    seed_set(p, "demo.s2", &[&format!("blocked-by=[{blocker}]")]);
+    let out = ferrule(p, &["pr", "body", "demo", "draft"]).text();
+    out.lines()
+        .find(|l| l.contains("<!-- s2"))
+        .unwrap_or_else(|| panic!("no s2 line: {out}"))
+        .to_owned()
+}
+
+fn start_s2(p: &Path) -> String {
+    ferrule(p, &["board", "move", "demo.s2", "inprogress"]).text()
+}
+
+/// GA-R-206 — a done blocker in short form does not block.
+#[test]
+fn it_pr_body_shows_a_done_short_blocker_as_done() {
+    let p = project();
+    let p = p.path();
+    let line = s2_line(p, "s0");
+    assert!(line.ends_with("— next <!-- s2 blocked-by s0 -->"), "{line}");
+    assert!(start_s2(p).ends_with("exit=0"));
+}
+
+/// GA-R-206 — a blocker in short form that is not done blocks.
+#[test]
+fn it_pr_body_shows_an_open_short_blocker_as_blocked() {
+    let p = project();
+    let line = s2_line(p.path(), "s1");
+    assert!(
+        line.ends_with("— blocked <!-- s2 blocked-by s1 -->"),
+        "{line}"
+    );
+}
+
+/// GA-E-054 — a blocker without a card blocks, as `board move` refuses.
+#[test]
+fn it_pr_body_shows_a_missing_blocker_as_blocked() {
+    for blocker in ["demo.s9", "s9"] {
+        let p = project();
+        let p = p.path();
+        let line = s2_line(p, blocker);
+        assert!(
+            line.ends_with("— blocked <!-- s2 blocked-by s9 -->"),
+            "{line}"
+        );
+        let moved = start_s2(p);
+        assert!(moved.contains("reason=blocked-by"), "{moved}");
+    }
 }

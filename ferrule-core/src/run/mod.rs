@@ -245,8 +245,9 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
                 .is_some_and(|r| git::is_ancestor(root, sha, r))
     };
     let mut next = None;
-    for (n, id, state) in r.stages(slug)? {
-        match r.last_value(&id, Name::Commit)? {
+    for card in r.stages(slug)? {
+        let (n, state) = (card.n, card.state);
+        match card.commit {
             Some(sha) => {
                 if git::commit(root, &sha).is_none() {
                     differ.push(format!("commit s{n} {sha} does not exist"));
@@ -338,13 +339,12 @@ pub fn stage_base(
     me: u32,
     main: &str,
 ) -> rusqlite::Result<Option<String>> {
-    let mut base = None;
-    for (_, id, _) in r.stages(slug)?.iter().rev().filter(|(n, _, _)| *n < me) {
-        base = r.last_value(id, Name::Commit)?;
-        if base.is_some() {
-            break;
-        }
-    }
+    let base = r
+        .stages(slug)?
+        .into_iter()
+        .rev()
+        .filter(|card| card.n < me)
+        .find_map(|card| card.commit);
     let base = base.or_else(|| git::merge_base(wt, "HEAD", main));
     let base = base.filter(|b| git::commit(wt, b).is_some());
     let Some(b) = base.as_deref() else {
@@ -374,7 +374,6 @@ fn decide(
         return Ok(None);
     }
     let sid = format!("s{me}");
-    let card = format!("{slug}.{sid}");
     let run = layout.run(slug);
     if run.needs_user() {
         return Ok(Some(Stop::NeedsUser));
@@ -388,7 +387,7 @@ fn decide(
     if threads > 0 {
         return Ok(Some(Stop::PrThreads(threads)));
     }
-    if r.field(&card, "stop")?.as_deref() == Some("yes") {
+    if r.stage(slug, me)?.is_some_and(|s| s.stop) {
         return Ok(Some(Stop::PlanMarked));
     }
     Ok(None)

@@ -2,6 +2,7 @@
 //! the answers of `run status`, `run diff`, `run log` and `run plan-diff`.
 
 use crate::artifacts::Artifact;
+use crate::card::stage::StageCard;
 use std::path::{Path, PathBuf};
 
 use crate::card::board::State;
@@ -78,16 +79,6 @@ pub struct Parent {
     pub gates: Vec<&'static str>,
 }
 
-/// One stage card's line of `run status`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StageLine {
-    pub n: u32,
-    pub state: State,
-    /// The card's last `commit=`.
-    pub commit: Option<String>,
-    pub title: Option<String>,
-}
-
 /// The run's worktree; `path` is relative to the project root when it
 /// lies below it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,7 +109,7 @@ pub struct Logged {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
     pub parent: Parent,
-    pub stages: Vec<StageLine>,
+    pub stages: Vec<StageCard>,
     pub worktree: Worktree,
     /// The parent's last gauntlet line, without `gauntlet=`; none when the run card
     /// logged a `rebase=` after it.
@@ -162,15 +153,7 @@ pub fn status(
         pr_state: r.last_value(slug, Name::Pr)?,
         gates,
     };
-    let mut stages = Vec::new();
-    for (n, id, st) in r.stages(slug)? {
-        stages.push(StageLine {
-            n,
-            state: st,
-            commit: r.last_value(&id, Name::Commit)?,
-            title: field(&id, "title")?,
-        });
-    }
+    let stages = r.stages(slug)?;
     let wt = r.worktree(layout, slug, slug)?;
     let path = wt
         .strip_prefix(&layout.root)
@@ -448,21 +431,16 @@ mod tests {
                 gates: vec!["gate1"],
             }
         );
+        let lines: Vec<_> = st
+            .stages
+            .iter()
+            .map(|s| (s.n, s.state, s.commit.as_deref(), s.title.as_deref()))
+            .collect();
         assert_eq!(
-            st.stages,
+            lines,
             [
-                StageLine {
-                    n: 1,
-                    state: State::Done,
-                    commit: Some("abc1234".into()),
-                    title: Some("one".into()),
-                },
-                StageLine {
-                    n: 2,
-                    state: State::Open,
-                    commit: None,
-                    title: Some("two".into()),
-                },
+                (1, State::Done, Some("abc1234"), Some("one")),
+                (2, State::Open, None, Some("two")),
             ]
         );
         let head = git::out(&wt, &["rev-parse", "--short", "HEAD"]);

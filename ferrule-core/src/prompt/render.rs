@@ -4,13 +4,14 @@
 //! and question stops are logged on the parent card.
 
 use crate::artifacts::{Artifact, RunDir};
-use crate::card::board::{Cause, Event, State, WriteError};
+use crate::card::board::{Cause, Event, WriteError};
 use crate::card::entry::{Entry, StopKind};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::artifacts;
 use crate::body::Metadata;
+use crate::card::stage::StageCard;
 use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
@@ -349,14 +350,14 @@ impl Run<'_> {
             .filter(|&n| n > 0))
     }
 
-    fn stages(&self) -> rusqlite::Result<Vec<(u32, String, State)>> {
+    fn stages(&self) -> rusqlite::Result<Vec<StageCard>> {
         self.read(|r| r.stages(self.slug))
     }
 
     /// Whether a stage card of the run has no `commit=` logged yet.
     fn stage_left(&self) -> rusqlite::Result<bool> {
-        for (_, id, _) in self.stages()? {
-            if self.read(|r| r.last_value(&id, Name::Commit))?.is_none() {
+        for card in self.stages()? {
+            if card.commit.is_none() {
                 return Ok(true);
             }
         }
@@ -1110,7 +1111,7 @@ fn next_stage(run: &Run, me: u32) -> Result<Option<u32>, Error> {
     Ok(run
         .stages()?
         .into_iter()
-        .map(|(n, _, _)| n)
+        .map(|card| card.n)
         .find(|&n| n > me))
 }
 
@@ -1163,6 +1164,7 @@ fn auto(run: &Run, stage: Option<u32>) -> Result<Vec<String>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::card::board::State;
     use crate::card::board::testing as board;
 
     /// A missing card is refused before a missing `--stage` or `--from`.

@@ -249,8 +249,8 @@ pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<S
     let parent = w.events(slug, &[])?;
     let stages = w.stages(slug)?;
     let mut stage_events = Vec::new();
-    for (_, id, _) in &stages {
-        stage_events.extend(w.events(id, &[])?);
+    for card in &stages {
+        stage_events.extend(w.events(&card.id, &[])?);
     }
     let start = parent
         .iter()
@@ -852,7 +852,7 @@ pub(crate) fn seal(
         if has_parent {
             cards.push(slug.to_owned());
         }
-        cards.extend(w.stages(slug)?.into_iter().map(|(_, id, _)| id));
+        cards.extend(w.stages(slug)?.into_iter().map(|card| card.id));
         if cards.is_empty() && !run_dir.is_dir() {
             return Ok(None);
         }

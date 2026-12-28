@@ -5,6 +5,7 @@ use super::{Error, ItemRef, Run, Sync, board};
 use crate::artifacts::Artifact;
 use crate::card::board::Cause;
 use crate::card::entry::Entry;
+use crate::card::stage::StageCard;
 
 impl Run<'_> {
     /// Fetches the PR's open threads into the run's pr-feedback.md and, with
@@ -32,14 +33,11 @@ impl Run<'_> {
         let mut owners: Vec<u32> = Vec::new();
         for t in &fetched.threads {
             let path = t.path.rsplit_once(':').map_or(t.path.as_str(), |(p, _)| p);
-            let mut owner = stages.last().map(|(n, _, _)| *n);
-            for (n, id, _) in &stages {
-                let files = self.db.read(|r| r.field(id, "files"))?.unwrap_or_default();
-                if board::file_list(&files).contains(&path) {
-                    owner = Some(*n);
-                    break;
-                }
-            }
+            let holds = |card: &&StageCard| {
+                let files = card.files.iter().flatten();
+                files.into_iter().any(|f| f == path)
+            };
+            let owner = stages.iter().find(holds).or(stages.last()).map(|c| c.n);
             if let Some(n) = owner
                 && !owners.contains(&n)
             {

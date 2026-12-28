@@ -548,8 +548,8 @@ fn base(
                 let first = r
                     .stages(run)?
                     .into_iter()
-                    .filter(|(_, _, st)| *st != crate::card::board::State::Done)
-                    .map(|(n, _, _)| n)
+                    .filter(|card| card.state != crate::card::board::State::Done)
+                    .map(|card| card.n)
                     .min();
                 match first {
                     Some(n) => Some(match crate::run::tier::review_point(r, wt, run, n, main)? {

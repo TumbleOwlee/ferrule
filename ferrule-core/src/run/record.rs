@@ -99,8 +99,8 @@ impl RunRecord<'_> {
             .reader
             .stages(self.slug)?
             .into_iter()
-            .find(|(_, _, st)| *st != State::Done)
-            .map(|(n, _, _)| n))
+            .find(|card| card.state != State::Done)
+            .map(|card| card.n))
     }
 
     /// The run's worktree; an empty `worktree` field is the project root.

@@ -279,14 +279,6 @@ fn card_id(slug: &str, stage: u32) -> String {
     format!("{slug}.s{stage}")
 }
 
-/// The tier a stage card's `tier:` field plans, `own` when absent.
-fn planned(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
-    Ok(r.field(&card_id(slug, stage), "tier")?
-        .as_deref()
-        .and_then(Tier::parse)
-        .unwrap_or(Tier::Own))
-}
-
 /// A stage's planned tier and the one that applies: a newest `tier=` event
 /// that promoted the stage makes it `own`.
 ///
@@ -294,7 +286,7 @@ fn planned(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Tier> {
 ///
 /// The state database failed.
 pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<StageTier> {
-    let planned = planned(r, slug, stage)?;
+    let planned = r.stage(slug, stage)?.map_or(Tier::Own, |s| s.tier);
     let promoted = r
         .last_event(&card_id(slug, stage), &[Name::Tier])?
         .and_then(|e| match e.typed() {
@@ -371,12 +363,8 @@ pub fn review_point(
     let cards = r.stages(slug)?;
     let mut open: Vec<u32> = Vec::new();
     let mut open_base: Option<String> = None;
-    for (i, (k, id, _)) in cards
-        .iter()
-        .enumerate()
-        .filter(|(_, (k, _, _))| *k <= stage)
-    {
-        let k = *k;
+    for (i, card) in cards.iter().enumerate().filter(|(_, c)| c.n <= stage) {
+        let k = card.n;
         let t = effective(r, slug, k)?;
         match t.effective {
             Tier::Skipped => {
@@ -404,15 +392,13 @@ pub fn review_point(
                 }
                 let lines = match (&open_base, k == stage) {
                     (Some(b), true) => crate::run::diff_size(wt, b).map_or(0, |(l, _)| l),
-                    (Some(b), false) => r
-                        .last_value(id, Name::Commit)?
-                        .map_or(0, |c| committed_lines(wt, b, &c)),
+                    (Some(b), false) => card
+                        .commit
+                        .as_ref()
+                        .map_or(0, |c| committed_lines(wt, b, c)),
                     (None, _) => 0,
                 };
-                let next = match cards.get(i + 1) {
-                    Some((n, _, _)) => planned(r, slug, *n)? != Tier::Batched,
-                    None => true,
-                };
+                let next = cards.get(i + 1).is_none_or(|c| c.tier != Tier::Batched);
                 if open.len() >= BATCH_STAGES || lines >= BATCH_LINES || next {
                     if k == stage {
                         return Ok(ReviewPoint::Batch(open));

@@ -36,9 +36,9 @@ pub fn start(db: &mut Board, slug: &str, now: &str) -> Result<Result<String, Liv
         if r.state(slug)?.is_none() {
             return Ok::<_, rusqlite::Error>(Err(LiveRefused::Card));
         }
-        for (n, id, _) in r.stages(slug)? {
-            if n != 0 && r.last_value(&id, Name::Commit)?.is_none() {
-                return Ok(Err(LiveRefused::OpenStage { stage: n }));
+        for card in r.stages(slug)? {
+            if card.n != 0 && card.commit.is_none() {
+                return Ok(Err(LiveRefused::OpenStage { stage: card.n }));
             }
         }
         Ok(match r.field(slug, "live-repo")? {
