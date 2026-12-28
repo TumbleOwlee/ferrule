@@ -57,6 +57,13 @@ pub enum Error {
     BadDependency(String),
     Remote(remote::Error),
     Sql(rusqlite::Error),
+    /// A run file could not be written.
+    File {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The push-level checks could not run.
+    Checks(Box<dyn std::error::Error + Send + std::marker::Sync>),
     /// A rejected log line and every other cause without a variant of its own.
     Board(WriteError),
 }
@@ -64,7 +71,8 @@ pub enum Error {
 impl Error {
     /// The `<verb>=refused` line of an error the command answers with a
     /// refusal, a host failure among them ([`remote::Error::refusal`]);
-    /// `None` for a body the command prints itself and the state database.
+    /// `None` for a body the command prints itself. `None` also for `Sql`,
+    /// `Board`, `File` and `Checks`, which are internal errors.
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Option<Refusal> {
         match self {
@@ -111,7 +119,7 @@ impl Error {
                     )
                     .hint("write the run artifact first; `ferrule prompt render` names it"),
             ),
-            Error::Sql(_) | Error::Board(_) => None,
+            Error::Sql(_) | Error::Board(_) | Error::File { .. } | Error::Checks(_) => None,
         }
     }
 }
@@ -132,6 +140,8 @@ impl std::fmt::Display for Error {
             Error::Remote(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
             Error::Board(e) => write!(f, "{e}"),
+            Error::File { path, source } => write!(f, "{}: {source}", path.display()),
+            Error::Checks(e) => write!(f, "the push-level checks could not run: {e}"),
         }
     }
 }
@@ -143,6 +153,8 @@ impl std::error::Error for Error {
             Error::Remote(e) => Some(e),
             Error::Sql(e) => Some(e),
             Error::Board(e) => Some(e),
+            Error::File { source, .. } => Some(source),
+            Error::Checks(e) => Some(e.as_ref()),
             Error::Missing(_)
             | Error::NoIssue
             | Error::NoBranch

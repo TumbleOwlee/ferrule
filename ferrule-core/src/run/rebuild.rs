@@ -4,6 +4,7 @@
 //! The stages come from the draft PR's `## Stages` lines ([`stage_list`]).
 
 use crate::artifacts::Artifact;
+use crate::artifacts::at;
 use crate::card::board::{self, Cause, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::card::typed::PrState;
@@ -455,7 +456,7 @@ fn artifacts(
     branch: &str,
 ) -> std::io::Result<()> {
     let dir = layout.run_dir(slug);
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| at(&dir, e))?;
     let run = layout.run(slug);
     let body = request::before_request(&issue.body);
     let goal = trim_blank_end(section(body, "Goal"));

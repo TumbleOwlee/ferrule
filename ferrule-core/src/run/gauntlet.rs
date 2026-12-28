@@ -6,6 +6,7 @@
 //! beyond `HEAD` is dirty: its pass is never cached.
 
 use crate::artifacts::Artifact;
+use crate::artifacts::at;
 use crate::card::entry::Entry;
 use std::fs::File;
 use std::io::Write;
@@ -211,8 +212,12 @@ pub(crate) fn kill_group(_: &std::process::Child) {}
 /// Runs one step with its output appended to `log`, killed after its
 /// timeout.
 pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<StepResult> {
-    let mut file = File::options().append(true).create(true).open(log)?;
-    writeln!(file, "### {}: {}", step.name, step.cmd.join(" "))?;
+    let mut file = File::options()
+        .append(true)
+        .create(true)
+        .open(log)
+        .map_err(|e| at(log, e))?;
+    writeln!(file, "### {}: {}", step.name, step.cmd.join(" ")).map_err(|e| at(log, e))?;
     let Some((program, args)) = step.cmd.split_first() else {
         return Ok(StepResult::Failed);
     };
@@ -231,7 +236,7 @@ pub(crate) fn run_step(wt: &Path, step: &Step, log: &Path) -> std::io::Result<St
         Ok(child) => child,
         Err(e) => {
             // The log is all the user is pointed at: it says why.
-            writeln!(note, "ferrule: could not start {program}: {e}")?;
+            writeln!(note, "ferrule: could not start {program}: {e}").map_err(|e| at(log, e))?;
             return Ok(StepResult::Failed);
         }
     };
@@ -745,9 +750,9 @@ fn run_in(
         }
     }
     if let Some(dir) = log.parent() {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
     }
-    File::create(log)?;
+    File::create(log).map_err(|e| at(log, e))?;
     let mut cov = None;
     for step in &level {
         let before = std::fs::metadata(log)?.len();

@@ -141,10 +141,8 @@ impl Run<'_> {
         }
         let pr = self.pr_number()?.ok_or(Error::NoPr)?;
         let checks = self.hosts.code.checks_watch(&ItemRef::Number(pr))?;
-        self.layout
-            .run(self.slug)
-            .write(Artifact::CiLog, &checks.raw)
-            .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
+        let path = self.layout.run(self.slug).path(Artifact::CiLog);
+        std::fs::write(&path, &checks.raw).map_err(|source| Error::File { path, source })?;
         Ok(checks)
     }
 }

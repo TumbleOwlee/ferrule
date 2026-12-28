@@ -7291,3 +7291,70 @@ fn it_rebase_checks_the_line_even_when_nothing_changes() {
     assert_eq!(wt_head(&p), head);
     assert_eq!(cards(&p), before);
 }
+
+/// The run's output, its exit code and what it wrote to stderr.
+fn failed(run: Run) -> (String, Option<i32>, String) {
+    let out = run.output();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// RU-R-092, RU-R-093 — `ci wait` that cannot write `ci.log` ends with exit
+/// 4, names the file and blames no host.
+#[test]
+fn it_ci_wait_names_an_unwritable_log() {
+    let (p, _) = pushed_run();
+    p.gh.serve(&["pr", "checks", "34", "--watch"], "build\tpass\t1s\tu\n");
+    std::fs::create_dir(p.run_dir().join("ci.log")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["ci", "wait", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("ci.log"), "{err}");
+    for text in [out, err] {
+        assert!(!text.contains("reason=host"), "{text}");
+        assert!(!text.contains("login and network"), "{text}");
+    }
+}
+
+/// RU-R-092, RU-R-093 — `pr feedback route` that cannot write the feedback
+/// file ends with exit 4, names it and logs no `feedback=`.
+#[test]
+fn it_feedback_route_names_an_unwritable_file() {
+    let (p, _) = pushed_run();
+    serve(&p.gh, &graphql("34"), &threads("src/client.rs"));
+    std::fs::create_dir(p.run_dir().join("pr-feedback.md")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["pr", "feedback", "route", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("pr-feedback.md"), "{err}");
+    assert!(!out.contains("reason=host"), "{out}");
+    assert!(!p.ok(&["board", "show", "demo"]).contains("feedback="));
+}
+
+/// RU-R-092, RU-R-094 — push-level checks that cannot run end `pr push` with
+/// exit 4, name the checks and push nothing.
+#[test]
+fn it_push_names_checks_that_cannot_run() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    let log = p.run_dir().join("gauntlet.log");
+    let _ = std::fs::remove_file(&log);
+    std::fs::create_dir(&log).unwrap();
+    let head = p.origin_head("feat/demo");
+    let (out, code, err) = failed(p.ferrule(&["pr", "push", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("push-level checks"), "{err}");
+    assert!(!out.contains("reason=host"), "{out}");
+    assert_eq!(p.origin_head("feat/demo"), head);
+}
+
+/// RU-R-093 — `stage replan start` that cannot write its snapshot names it.
+#[test]
+fn it_replan_names_an_unwritable_snapshot() {
+    let (p, _) = pushed_run();
+    std::fs::create_dir(p.run_dir().join("plan.prev.md.tmp")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["stage", "replan", "demo", "start"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("plan.prev.md.tmp"), "{err}");
+}

@@ -9,7 +9,6 @@ use std::path::Path;
 use crate::git;
 use crate::pr::publish::{Error, Run, Sync};
 use crate::refusal::Refusal;
-use crate::remote;
 use crate::run::diverged::{Remote, remote_head};
 use crate::run::gauntlet::{self, Outcome, Scope};
 
@@ -256,7 +255,7 @@ impl Run<'_> {
             false,
             self.now,
         )
-        .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
+        .map_err(Error::Checks)?;
         let Outcome::Pass {
             sha,
             cached,

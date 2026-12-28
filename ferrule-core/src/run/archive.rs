@@ -2,6 +2,7 @@
 //! worktree and moves its cards and artifacts into a compressed archive,
 //! and the export that writes an archive back out as files.
 
+use crate::artifacts::at;
 use crate::card::board::{self, Cause, Event, WriteError};
 use crate::card::entry::Entry;
 use std::ffi::OsStr;
@@ -931,9 +932,9 @@ pub fn export(
         }
         let path = dest.join(&rel);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent).map_err(|e| at(parent, e))?;
         }
-        std::fs::write(&path, decompress(&data)?)?;
+        std::fs::write(&path, decompress(&data)?).map_err(|e| at(&path, e))?;
     }
     Ok(Some((id, dest.to_path_buf())))
 }

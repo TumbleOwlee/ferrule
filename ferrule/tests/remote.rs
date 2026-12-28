@@ -617,3 +617,89 @@ fn it_feedback_reply_to_a_url_posts_on_that_repository() {
     );
     assert!(!log.contains("{owner}"), "{log}");
 }
+
+/// RU-R-092, RU-E-051, RU-E-052, RU-E-053 — a feedback file that cannot be
+/// marked still prints the `pr=` line, then ends with exit 4 naming the file.
+#[cfg(unix)]
+#[test]
+fn it_feedback_reply_prints_counts_before_a_file_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    let file = p.path().join("threads.md");
+    std::fs::write(
+        &file,
+        "# PR feedback — fetched now\n## thread T1\ncomment: 11\npath: src/a.rs:42\n[al @ t]\n> rename it\nreply: fixed\n  - renamed\n\n## thread T3\ncomment: 13\npath: src/c.rs:?\n[al @ t]\n> why?\nreply: declined\n  - the spec asks for it\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    // Root writes a read-only file all the same.
+    if std::fs::OpenOptions::new().append(true).open(&file).is_ok() {
+        return;
+    }
+    let out = ferrule(
+        &gh,
+        p.path(),
+        &[
+            "pr",
+            "feedback",
+            "reply",
+            "22",
+            file.to_str().unwrap(),
+            "s2",
+            "abc1234",
+        ],
+    )
+    .output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "pr=22 fixed=0 declined=0 open=2\n"
+    );
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.contains("threads.md"), "{err}");
+}
+
+/// RU-E-052, RU-E-053 — a reply that stops part way counts only the threads
+/// that are done, and every thread not fixed as open.
+#[test]
+fn it_feedback_reply_counts_what_was_done() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    let file = p.path().join("threads.md");
+    std::fs::write(
+        &file,
+        "# PR feedback — fetched now\n## thread T3\ncomment: 13\npath: src/c.rs:?\n[al @ t]\n> why?\nreply: declined\n  - the spec asks for it\n\n## thread T1\ncomment: 11\npath: src/a.rs:42\n[al @ t]\n> rename it\nreply: fixed\n  - renamed\n",
+    )
+    .unwrap();
+    gh.serve_exit(
+        &[
+            "api",
+            "graphql",
+            "-f",
+            "id=T1",
+            "-f",
+            "query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }",
+        ],
+        "",
+        1,
+    );
+    let out = ferrule(
+        &gh,
+        p.path(),
+        &[
+            "pr",
+            "feedback",
+            "reply",
+            "22",
+            file.to_str().unwrap(),
+            "s2",
+            "abc1234",
+        ],
+    )
+    .text();
+    assert!(
+        out.starts_with("pr=22 fixed=0 declined=1 open=2\n"),
+        "{out}"
+    );
+}

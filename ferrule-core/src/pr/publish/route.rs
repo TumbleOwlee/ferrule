@@ -1,7 +1,7 @@
 //! PR review feedback routed back to the stages that own the commented
 //! files.
 
-use super::{Error, ItemRef, Run, Sync, board, remote};
+use super::{Error, ItemRef, Run, Sync, board};
 use crate::artifacts::Artifact;
 use crate::card::board::Cause;
 use crate::card::entry::Entry;
@@ -23,8 +23,7 @@ impl Run<'_> {
         if let Ok(old) = std::fs::read_to_string(&file) {
             text = crate::pr::feedback::carry_over(&old, &text);
         }
-        std::fs::write(&file, text)
-            .map_err(|e| Error::Remote(remote::Error::Command(e.to_string())))?;
+        std::fs::write(&file, text).map_err(|source| Error::File { path: file, source })?;
         let count = fetched.threads.len();
         if count == 0 {
             return Ok((pr, 0, Vec::new(), None));

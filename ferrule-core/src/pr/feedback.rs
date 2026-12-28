@@ -294,6 +294,21 @@ pub enum AnswerError {
     NeedsStage,
     /// The host failed on a thread: how far it got, the thread, the error.
     Host(Answered, String, crate::remote::Error),
+    /// The feedback file could not be written: how far it got and the error.
+    /// The caller passed the path and names it.
+    File(Answered, std::io::Error),
+}
+
+/// Why one thread's step stopped.
+enum Stopped {
+    Host(crate::remote::Error),
+    File(std::io::Error),
+}
+
+impl From<crate::remote::Error> for Stopped {
+    fn from(e: crate::remote::Error) -> Self {
+        Stopped::Host(e)
+    }
 }
 
 /// Posts every filled reply of the threads file at `path` through `host`,
@@ -328,10 +343,8 @@ pub fn answer(
         ..Answered::default()
     };
     for r in &replies {
-        let mut step = || -> Result<(), crate::remote::Error> {
-            let save = |t: &str| {
-                std::fs::write(path, t).map_err(|e| crate::remote::Error::Command(e.to_string()))
-            };
+        let mut step = || -> Result<(), Stopped> {
+            let save = |t: &str| std::fs::write(path, t).map_err(Stopped::File);
             if r.posted.is_none() {
                 host.reply(pr, &r.comment, &reply_text(r, stage, sha))?;
                 text = mark(&text, &r.thread, Posted::Replied);
@@ -344,8 +357,11 @@ pub fn answer(
             }
             Ok(())
         };
-        if let Err(e) = step() {
-            return Ok(Err(AnswerError::Host(got, r.thread.clone(), e)));
+        if let Err(stopped) = step() {
+            return Ok(Err(match stopped {
+                Stopped::Host(e) => AnswerError::Host(got, r.thread.clone(), e),
+                Stopped::File(e) => AnswerError::File(got, e),
+            }));
         }
         match r.kind {
             Kind::Fixed => {

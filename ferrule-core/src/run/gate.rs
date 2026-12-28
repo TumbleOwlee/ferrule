@@ -12,6 +12,7 @@
 //! ```
 
 use crate::artifacts::Artifact;
+use crate::artifacts::at;
 use crate::card::board::{self, Cause, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::issue::filing::{self, SliceOrigin};
@@ -285,7 +286,7 @@ fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     if lines.is_empty() {
         return Ok(());
     }
-    std::fs::write(path, format!("{}\n", lines.join("\n")))
+    std::fs::write(path, format!("{}\n", lines.join("\n"))).map_err(|e| at(path, e))
 }
 
 /// What `run init` starts a run on.
@@ -400,7 +401,7 @@ pub fn init(
     };
     db.write(|w| Ok::<_, Error>(w.create_all(&[card], now)?))?;
     let dir = layout.run_dir(slug);
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| at(&dir, e))?;
     let run = layout.run(slug);
     if let Some(item) = &item {
         write_lines(
@@ -1127,7 +1128,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
     let run = layout.run(slug);
     let plan = run.path(Artifact::Plan);
     if plan.is_file() {
-        std::fs::copy(plan, &snapshot)?;
+        std::fs::copy(plan, &snapshot).map_err(|e| at(&snapshot, e))?;
     }
     let started = db.write(|w| {
         let Some(st) = w.state(slug)? else {
@@ -1147,7 +1148,8 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
     match started {
         Ok(from) => {
             if snapshot.is_file() {
-                std::fs::rename(&snapshot, run.path(Artifact::PlanPrev))?;
+                let prev = run.path(Artifact::PlanPrev);
+                std::fs::rename(&snapshot, &prev).map_err(|e| at(&prev, e))?;
             }
             Ok(from)
         }
