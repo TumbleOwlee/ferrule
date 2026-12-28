@@ -16,6 +16,7 @@ use crate::card::typed::{Change, Name, Typed};
 use crate::issue::request;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
+use crate::run::tier::Tier;
 use crate::spec::{
     self,
     diff::{Part, Render, SpecDiff},
@@ -244,7 +245,7 @@ impl Ctx<'_> {
     }
 
     fn field(&self, key: &str) -> Result<Option<String>, Error> {
-        Ok(self.run.field(key)?.filter(|v| !v.is_empty()))
+        Ok(self.run.text(key)?)
     }
 
     fn spec(&self) -> Option<SpecDiff> {
@@ -765,15 +766,12 @@ fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error>
         return Ok(rows);
     }
     let mut listed = Vec::new();
-    for (n, id, _) in cards {
-        let sid = format!("s{n}");
+    for card in cards {
+        let sid = format!("s{}", card.n);
         let row = rows.iter().find(|(s, w)| *s == sid && !w.is_empty());
         let what = match row {
             Some((_, what)) => what.clone(),
-            None => {
-                c.r.field(&id, "title")?
-                    .unwrap_or_else(|| "untitled".to_owned())
-            }
+            None => card.title.unwrap_or_else(|| "untitled".to_owned()),
         };
         listed.push((sid, what));
     }
@@ -784,46 +782,24 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
     let cards = c.r.stages(c.slug)?;
     let mut stages = Vec::new();
     for (sid, title) in listed_stages(c, summary)? {
-        let card = cards.iter().find(|(n, _, _)| format!("s{n}") == sid);
-        let (state, commit, blocked) = match card {
-            Some((_, id, st)) => (
-                Some(*st),
-                c.r.last_value(id, Name::Commit)?,
-                c.r.field(id, "blocked-by")?.unwrap_or_default(),
-            ),
-            None => (None, None, String::new()),
-        };
-        let blockers: Vec<&str> = blocked
-            .trim_matches(|ch| ch == '[' || ch == ']')
-            .split(',')
-            .map(str::trim)
-            .filter(|b| !b.is_empty())
-            .collect();
-        let (tier, stop) = match card {
-            Some((_, id, _)) => (
-                c.r.field(id, "tier")?
-                    .filter(|t| !t.is_empty() && t != "own"),
-                c.r.field(id, "stop")?.as_deref() == Some("yes"),
-            ),
-            None => (None, false),
-        };
-        let status = match state {
-            Some(State::Done) => Status::Done { commit },
-            Some(State::InReview) => Status::Open(Some(Word::InReview)),
-            Some(State::InProgress) => Status::Open(Some(Word::Implementing)),
-            Some(State::Open) => {
-                let mut open = false;
-                for b in &blockers {
-                    open |= c.r.state(b)? != Some(State::Done);
-                }
-                Status::Open(Some(if open { Word::Blocked } else { Word::Next }))
-            }
+        let card = cards.iter().find(|card| format!("s{}", card.n) == sid);
+        let status = match card {
+            Some(card) => match card.state {
+                State::Done => Status::Done {
+                    commit: card.commit.clone(),
+                },
+                State::InReview => Status::Open(Some(Word::InReview)),
+                State::InProgress => Status::Open(Some(Word::Implementing)),
+                State::Open if card.blocked => Status::Open(Some(Word::Blocked)),
+                State::Open => Status::Open(Some(Word::Next)),
+            },
             None => Status::Open(None),
         };
-        let blocked_by = blockers
-            .iter()
-            .map(|b| b.rsplit_once('.').map_or(*b, |(_, s)| s).to_owned())
-            .collect();
+        let blocked_by = card.map_or_else(Vec::new, |card| card.blocked_by.clone());
+        let tier = card
+            .filter(|card| card.tier != Tier::Own)
+            .map(|card| card.tier.as_str().to_owned());
+        let stop = card.is_some_and(|card| card.stop);
         let verification = artifacts::verifications(summary, &sid)
             .into_iter()
             .map(|(what, nested)| {
@@ -855,10 +831,10 @@ fn review_here(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
     let landed: Vec<&str> =
         c.r.stages(c.slug)?
             .iter()
-            .filter(|(_, _, st)| *st == State::Done)
-            .filter_map(|(n, _, _)| {
+            .filter(|card| card.state == State::Done)
+            .filter_map(|card| {
                 plan.iter()
-                    .find(|(sid, _)| *sid == format!("s{n}"))
+                    .find(|(sid, _)| *sid == format!("s{}", card.n))
                     .map(|(_, w)| w.as_str())
             })
             .collect();

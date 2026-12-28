@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use ferrule_core::card::board;
 use ferrule_core::project;
 use ferrule_core::refusal::Refusal;
-use ferrule_core::remote::{self, CodeHost, IssueTracker, Item, ItemRef};
+use ferrule_core::remote::{self, Hosts, ItemRef};
 use ferrule_core::run::live::{self, LiveRefused};
 use ferrule_core::run::merge::{self as core_merge, Merged};
 use ferrule_core::run::preflight::{self, Preflight};
@@ -73,7 +73,7 @@ pub(super) fn reconcile(slug: &str, local: bool, out: &mut impl Write) -> io::Re
         Ok(r) => r,
         Err(Error::Card) => return refuse(out, &Refusal::card("reconcile")),
         Err(Error::Sql(e)) => return Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
+        Err(e @ Error::Board(_)) => return Err(internal(e)),
     };
     if !local && let Some(s) = store.as_mut() {
         let branch = s
@@ -123,7 +123,7 @@ pub(super) fn rebase(slug: &str, onto: Option<&str>, out: &mut impl Write) -> io
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("rebase")),
         Err(Error::Sql(e)) => Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => Err(internal(e)),
+        Err(e @ Error::Board(_)) => Err(internal(e)),
     }
 }
 
@@ -145,7 +145,7 @@ pub(super) fn merge(slug: &str, base: Option<&str>, out: &mut impl Write) -> io:
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("merge")),
         Err(Error::Sql(e)) => Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => Err(internal(e)),
+        Err(e @ Error::Board(_)) => Err(internal(e)),
     }
 }
 
@@ -183,56 +183,13 @@ pub(super) fn live_check(slug: &str, action: LiveAction, out: &mut impl Write) -
     }
 }
 
-/// The remote host behind `run rebuild`.
-struct Remote {
-    host: Box<dyn CodeHost>,
-    tracker: Box<dyn IssueTracker>,
-    pr: ItemRef,
-    issue: ItemRef,
-}
-
-/// A missing item is `None`; any other failure is the host's error. `gh`
-/// reports a missing item only in its message.
-fn found<T>(r: Result<T, remote::Error>) -> Result<Option<T>, String> {
-    match r {
-        Ok(v) => Ok(Some(v)),
-        Err(remote::Error::NotFound(_)) => Ok(None),
-        Err(remote::Error::Command(m))
-            if m.contains("Could not resolve to") || m.to_lowercase().contains("not found") =>
-        {
-            Ok(None)
-        }
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-impl rebuild::Source for Remote {
-    fn pr(&self) -> Result<Option<Item>, String> {
-        found(self.host.view(&self.pr))
-    }
-
-    fn branch(&self) -> Result<Option<String>, String> {
-        found(self.host.branch(&self.pr))
-    }
-
-    fn issue(&self) -> Result<Option<Item>, String> {
-        found(self.tracker.view(&self.issue))
-    }
-}
-
 pub(super) fn rebuild(issue: &ItemRef, pr: &ItemRef, out: &mut impl Write) -> io::Result<u8> {
     let layout = layout();
     let config = crate::commands::config()?;
     let main = config.main_branch.clone();
-    let source = Remote {
-        host: remote::code_host(&config, &layout.root),
-        tracker: remote::issue_tracker(&config, &layout.root),
-        pr: pr.clone(),
-        issue: issue.clone(),
-    };
+    let hosts = Hosts::from_config(&config, &layout.root);
     let mut s = create_store()?;
-    let (issue, pr) = (issue.to_string(), pr.to_string());
-    match rebuild::rebuild(&mut s, &layout, &main, &issue, &pr, &source, &board::now()) {
+    match rebuild::rebuild(&mut s, &layout, &main, &hosts, issue, pr, &board::now()) {
         Ok((slug, n, next)) => {
             writeln!(
                 out,

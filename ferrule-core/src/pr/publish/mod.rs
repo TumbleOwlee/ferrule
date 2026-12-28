@@ -8,14 +8,17 @@
 //! comment target and follow-up done is logged (`posted=`), so a rerun
 //! after a partial failure does only what is missing.
 
+#![allow(
+    clippy::redundant_closure_for_method_calls,
+    reason = "a `RunRecord` method path does not compile as a read closure"
+)]
+
 use crate::artifacts::Artifact;
-use crate::card::entry::Entry;
-use crate::card::vocab::Reject;
-use crate::run::record::RunKind;
+use crate::card::board::{self, CardId, Cause, WriteError};
+use crate::run::handle::RunHandle;
 use std::path::PathBuf;
 
 use crate::body::{self, Form};
-use crate::card::board::{self, CardId};
 use crate::card::typed::{Name, PrState, Typed};
 use crate::config::Config;
 use crate::hook::attribution;
@@ -58,14 +61,22 @@ pub enum Error {
     BadDependency(String),
     Remote(remote::Error),
     Sql(rusqlite::Error),
-    /// The board rejected a log line ferrule wrote.
-    Rejected(Reject),
+    /// A run file could not be written.
+    File {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The push-level checks could not run.
+    Checks(Box<dyn std::error::Error + Send + std::marker::Sync>),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
 }
 
 impl Error {
     /// The `<verb>=refused` line of an error the command answers with a
     /// refusal, a host failure among them ([`remote::Error::refusal`]);
-    /// `None` for a body the command prints itself and the state database.
+    /// `None` for a body the command prints itself. `None` also for `Sql`,
+    /// `Board`, `File` and `Checks`, which are internal errors.
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Option<Refusal> {
         match self {
@@ -112,7 +123,7 @@ impl Error {
                     )
                     .hint("write the run artifact first; `ferrule prompt render` names it"),
             ),
-            Error::Sql(_) | Error::Rejected(_) => None,
+            Error::Sql(_) | Error::Board(_) | Error::File { .. } | Error::Checks(_) => None,
         }
     }
 }
@@ -132,7 +143,9 @@ impl std::fmt::Display for Error {
             Error::BadDependency(d) => write!(f, "`Depends on` names `{d}`, not a slice number"),
             Error::Remote(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
-            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Error::Board(e) => write!(f, "{e}"),
+            Error::File { path, source } => write!(f, "{}: {source}", path.display()),
+            Error::Checks(e) => write!(f, "the push-level checks could not run: {e}"),
         }
     }
 }
@@ -143,7 +156,9 @@ impl std::error::Error for Error {
             Error::Body(e) => Some(e),
             Error::Remote(e) => Some(e),
             Error::Sql(e) => Some(e),
-            Error::Rejected(r) => Some(r),
+            Error::Board(e) => Some(e),
+            Error::File { source, .. } => Some(source),
+            Error::Checks(e) => Some(e.as_ref()),
             Error::Missing(_)
             | Error::NoIssue
             | Error::NoBranch
@@ -163,12 +178,19 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl From<board::LogError> for Error {
-    fn from(e: board::LogError) -> Self {
-        match e {
-            board::LogError::Card => Error::Card,
-            board::LogError::Reject(r) => Error::Rejected(r),
-            board::LogError::Sql(e) => Error::Sql(e),
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -261,12 +283,13 @@ pub fn numbers(list: Option<&str>) -> Vec<u64> {
 type Posted = (Option<ItemRef>, Option<String>, Option<u32>);
 
 /// The run's parent card, its artifacts and its hosts.
+#[allow(
+    clippy::struct_field_names,
+    reason = "every struct that holds a `RunHandle` names the field `run`"
+)]
 pub struct Run<'a> {
-    pub(crate) db: &'a mut Board,
-    pub layout: &'a Layout,
+    pub(crate) run: RunHandle<'a>,
     pub config: &'a Config,
-    pub slug: &'a str,
-    pub now: &'a str,
     /// The configured code host and issue tracker.
     pub hosts: &'a Hosts,
 }
@@ -282,79 +305,27 @@ impl<'a> Run<'a> {
         hosts: &'a Hosts,
     ) -> Self {
         Run {
-            db,
-            layout,
+            run: RunHandle::new(db, layout, slug, now),
             config,
-            slug,
-            now,
             hosts,
         }
     }
 }
 
 impl Run<'_> {
-    /// The run's worktree.
-    pub(crate) fn worktree(&self) -> rusqlite::Result<PathBuf> {
-        self.db.read(|r| r.run(self.layout, self.slug).worktree())
-    }
-
-    /// The stored field, an empty value as none.
-    pub(crate) fn field(&self, key: &str) -> rusqlite::Result<Option<String>> {
-        self.db.read(|r| {
-            Ok(r.run(self.layout, self.slug)
-                .field(key)?
-                .filter(|v| !v.is_empty()))
-        })
-    }
-
-    pub(crate) fn kind(&self) -> rusqlite::Result<RunKind> {
-        self.db.read(|r| r.run(self.layout, self.slug).kind())
-    }
-
-    pub(crate) fn branch(&self) -> rusqlite::Result<Option<String>> {
-        self.db.read(|r| r.run(self.layout, self.slug).branch())
-    }
-
-    pub(crate) fn pr_number(&self) -> rusqlite::Result<Option<u64>> {
-        self.db.read(|r| r.run(self.layout, self.slug).pr())
-    }
-
-    /// The run's issue, `None` when it has none.
-    pub(crate) fn linked_issue(&self) -> rusqlite::Result<Option<ItemRef>> {
-        self.db.read(|r| r.run(self.layout, self.slug).issue())
-    }
-
-    pub(crate) fn has_card(&self) -> rusqlite::Result<bool> {
-        self.db.read(|r| Ok(r.state(self.slug)?.is_some()))
-    }
-
-    /// The run card's lines that are one of `names`, oldest first.
-    pub(crate) fn events(&self, names: &[Name]) -> rusqlite::Result<Vec<board::Event>> {
-        self.db.read(|r| r.events(self.slug, names))
-    }
-
-    pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
-        let fields = [(key.to_owned(), value.to_owned())];
-        self.db.write(|w| {
-            w.set_all(self.slug, &fields).map_err(|e| match e {
-                board::CardError::Sql(e) => Error::Sql(e),
-                _ => Error::Card,
-            })
-        })
-    }
-
-    pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
-        self.db.write(|w| Ok(w.record(self.slug, entry, self.now)?))
-    }
-
     fn artifact(&self, a: Artifact) -> Result<String, Error> {
-        self.layout.run(self.slug).need(a).map_err(Error::Missing)
+        self.run
+            .layout
+            .run(self.run.slug)
+            .need(a)
+            .map_err(Error::Missing)
     }
 
     /// The `posted=<what>` events logged: `(issue, sum, k)` each.
     fn posted(&self, what: &str) -> rusqlite::Result<Vec<Posted>> {
         Ok(self
-            .events(&[Name::Posted])?
+            .run
+            .read(|r| r.events(&[Name::Posted]))?
             .iter()
             .filter_map(|e| match e.typed() {
                 Typed::Posted {
@@ -373,7 +344,7 @@ impl Run<'_> {
     }
 
     fn issue(&self) -> Result<ItemRef, Error> {
-        self.linked_issue()?.ok_or(Error::NoIssue)
+        self.run.read(|r| r.issue())?.ok_or(Error::NoIssue)
     }
 }
 
@@ -381,7 +352,8 @@ impl Run<'_> {
     /// `pr=ready` is logged on the run's parent card.
     fn published(&self) -> Result<bool, Error> {
         Ok(self
-            .events(&[Name::Pr])?
+            .run
+            .read(|r| r.events(&[Name::Pr]))?
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Ready)))
     }
@@ -393,14 +365,14 @@ impl Run<'_> {
     /// skipped, not reported.
     pub fn reconcile_remote(&self) -> Result<Vec<String>, Error> {
         let mut differ = Vec::new();
-        if let Some(issue) = &self.linked_issue()? {
+        if let Some(issue) = &self.run.read(|r| r.issue())? {
             let n = issue.cite();
             match self.hosts.tracker.view(issue) {
                 Ok(item) => {
                     if !item.open {
                         differ.push(format!("issue {n} is not open"));
                     }
-                    let kept = self.events(&[Name::SpecKeep])?.len();
+                    let kept = self.run.read(|r| r.events(&[Name::SpecKeep]))?.len();
                     if item.comments.len() < kept {
                         differ.push(format!(
                             "issue {n} has {} comments for {kept} kept spec changes",
@@ -412,7 +384,7 @@ impl Run<'_> {
                 Err(e) => differ.push(format!("issue {n} unreadable: {e}")),
             }
         }
-        if let Some(n) = self.pr_number()? {
+        if let Some(n) = self.run.read(|r| r.pr())? {
             let ready = self.published()?;
             match self.hosts.code.status(&ItemRef::Number(n)) {
                 Ok(PrStatus {
@@ -425,11 +397,11 @@ impl Run<'_> {
                     } else if ready && draft {
                         differ.push(format!("pr #{n} is a draft but pr=ready is logged"));
                     } else if !ready
-                        && let Ok(rendered) = self.db.read(|r| {
+                        && let Ok(rendered) = self.run.read(|r| {
                             body::pr(
-                                r,
-                                self.layout,
-                                self.slug,
+                                r.reader(),
+                                self.run.layout,
+                                self.run.slug,
                                 Form::Draft,
                                 &self.config.main_branch,
                             )
@@ -483,6 +455,7 @@ pub fn run_of(card: &str) -> &str {
 mod tests {
     use super::*;
     use crate::card::board::testing as board;
+    use crate::card::entry::Entry;
     use crate::pr::feedback::Thread;
     use crate::remote::fake::{FakeHost, FakeTracker};
 
@@ -804,13 +777,14 @@ mod tests {
         let mut run = run_on(&mut db, &layout, &config, &fakes);
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(!host.0.borrow().body.contains("review clean"));
-        run.log(&Entry::Review {
-            result: crate::card::typed::Review::Clean,
-            scope: None,
-            round: None,
-            minors: 0,
-        })
-        .unwrap();
+        run.run
+            .log(&Entry::Review {
+                result: crate::card::typed::Review::Clean,
+                scope: None,
+                round: None,
+                minors: 0,
+            })
+            .unwrap();
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Pushed));
         assert!(host.0.borrow().body.contains("review clean"));
         assert_eq!(run.sync_body().unwrap(), Some(Sync::Unchanged));
@@ -2285,11 +2259,20 @@ mod tests {
         let config = Config::default();
         let fakes = hosts(&host, &FakeTracker::default());
         let rejected = |e: Error| {
-            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(
+                matches!(
+                    e,
+                    Error::Board(WriteError {
+                        cause: Cause::Rejected(_),
+                        ..
+                    })
+                ),
+                "{e}"
+            );
             assert!(e.to_string().contains("reason=length"), "{e}");
         };
         let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);
-        rejected(run.log(&Entry::Pr(PrState::Draft)).unwrap_err());
+        rejected(run.run.log(&Entry::Pr(PrState::Draft)).unwrap_err().into());
         rejected(run.route_feedback().unwrap_err());
         db.write(|w| w.create("r.s1", board::State::InReview, &[], "t"))
             .unwrap();

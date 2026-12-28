@@ -824,6 +824,17 @@ pub(crate) mod fake;
 mod tests {
     use super::*;
 
+    /// RU-E-050 — a program that cannot start, as `curl` can be, is the
+    /// host's failure.
+    #[test]
+    fn ut_an_absent_program_is_a_host_failure() {
+        let got = run("ferrule-no-such-program", &[], None, Path::new(""));
+        assert!(
+            matches!(&got, Err(Error::Command(m)) if m.starts_with("ferrule-no-such-program: ")),
+            "{got:?}"
+        );
+    }
+
     #[test]
     fn ut_failed_checks_once_each() {
         let out =

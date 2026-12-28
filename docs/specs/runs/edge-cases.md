@@ -117,3 +117,17 @@
 **RU-E-039** — A stage or batch review's open line whose count equals the previous open line of the same scope, with no review-cycle event between, counts as one pass with it.
 
 **RU-E-040** — Metrics over runs with no `design-check` event report zero totals for both checks.
+
+## Host failures
+
+**RU-E-048** — `ferrule run rebuild` answers `reason=no-pr` for a missing GitHub PR, not `reason=not-found`.
+
+**RU-E-049** — `ferrule run rebuild` answers `reason=no-issue` for a missing GitHub issue, not `reason=not-found`.
+
+**RU-E-050** — A command that answers `reason=host` when GitHub, Jira or Bitbucket fails also answers it when `gh` or `curl`, the program that reaches the host, cannot start.
+
+**RU-E-051** — When `ferrule pr feedback reply` cannot mark a posted reply in the feedback file, it prints the `pr=` line before it ends with exit 4.
+
+**RU-E-052** — The `pr=` line of a `ferrule pr feedback reply` that stops part way counts as `fixed` and `declined` only the threads whose reply is done.
+
+**RU-E-053** — The `pr=` line of a `ferrule pr feedback reply` that stops part way counts as `open` every thread of the file that is not counted as `fixed`.

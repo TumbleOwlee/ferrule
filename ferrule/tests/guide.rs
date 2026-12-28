@@ -5,7 +5,7 @@ mod golden;
 
 use std::path::Path;
 
-use golden::{Run, seed_card, seed_log};
+use golden::{Run, seed_card, seed_log, seed_set};
 
 fn ferrule(root: &Path, cwd: &Path, args: &[&str]) -> String {
     Run::new(args)
@@ -2008,4 +2008,59 @@ fn it_planner_guide_wants_a_row_per_stage() {
             ],
         );
     }
+}
+
+/// The worktree path the gate4 guide of run `demo` hands on.
+fn handed_worktree(root: &Path, path: &str) -> (String, bool) {
+    let gate4 = ok(root, &["guide", "show", "gate4", "--slug", "demo"]);
+    let has = gate4.contains(&format!("the worktree path `{path}`"));
+    (gate4, has)
+}
+
+/// GA-R-208 — a guide shows the worktree the run's `worktree` field names.
+#[test]
+fn it_guide_shows_the_worktree_of_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    seed_card(root, "demo", "inprogress", &["worktree=/elsewhere/demo"]);
+
+    let (gate4, has) = handed_worktree(root, "/elsewhere/demo");
+    assert!(has, "{gate4}");
+    assert!(!gate4.contains(".ferrule/worktrees/demo"), "{gate4}");
+
+    seed_set(root, "demo", &["worktree=work/two"]);
+    let two = root.join("work/two").display().to_string();
+    let (gate4, has) = handed_worktree(root, &two);
+    assert!(has, "{gate4}");
+}
+
+/// GA-E-057 — an empty `worktree` field shows the project root.
+#[test]
+fn it_guide_shows_the_root_for_an_empty_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    seed_card(root, "demo", "inprogress", &["worktree="]);
+
+    let (gate4, has) = handed_worktree(root, &root.display().to_string());
+    assert!(has, "{gate4}");
+}
+
+/// GA-E-058 — a run without a `worktree` field, a card or a board shows the
+/// default worktree.
+#[test]
+fn it_guide_shows_the_default_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join(".ferrule/worktrees/demo").display().to_string();
+
+    let (gate4, has) = handed_worktree(root, &path);
+    assert!(has, "no board: {gate4}");
+
+    seed_card(root, "other", "inprogress", &[]);
+    let (gate4, has) = handed_worktree(root, &path);
+    assert!(has, "no card: {gate4}");
+
+    seed_card(root, "demo", "inprogress", &[]);
+    let (gate4, has) = handed_worktree(root, &path);
+    assert!(has, "no field: {gate4}");
 }

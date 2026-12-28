@@ -514,6 +514,6 @@ fn render(args: &PromptRenderArgs, out: &mut impl Write) -> io::Result<u8> {
         Err(prompt::render::Error::Card) => refuse(out, &Refusal::card("render")),
         Err(prompt::render::Error::Show) => Ok(refused),
         Err(prompt::render::Error::Sql(e)) => Err(internal(e)),
-        Err(e @ prompt::render::Error::Rejected(_)) => Err(internal(e)),
+        Err(e @ prompt::render::Error::Board(_)) => Err(internal(e)),
     }
 }

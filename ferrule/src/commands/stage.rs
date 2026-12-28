@@ -533,7 +533,7 @@ fn stage_stop(slug: &str, stage: u32, threads: u32, out: &mut impl Write) -> io:
         Ok(None) => writeln!(out, "auto")?,
         Err(Error::Card) => return refuse(out, &Refusal::card("stage-stop")),
         Err(Error::Sql(e)) => return Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
+        Err(e @ Error::Board(_)) => return Err(internal(e)),
     }
     Ok(exit::OK)
 }
@@ -556,7 +556,7 @@ fn stage_tier(slug: &str, stage: u32, after_blocker: bool, out: &mut impl Write)
         Ok(line) => writeln!(out, "{line}")?,
         Err(Error::Card) => return refuse(out, &Refusal::card("stage-tier")),
         Err(Error::Sql(e)) => return Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
+        Err(e @ Error::Board(_)) => return Err(internal(e)),
     }
     Ok(exit::OK)
 }

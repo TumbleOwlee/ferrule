@@ -10,6 +10,10 @@
 
 **GA-E-004** — An installed agent file takes no run placeholder and no done tag from shared text.
 
+**GA-E-057** — A guide that names the run's worktree shows the project root when the run's `worktree` field is empty.
+
+**GA-E-058** — A guide that names the run's worktree shows `.ferrule/worktrees/<slug>` below the project root when the run has no `worktree` field, a run without a card included.
+
 ## Plan gate
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.
@@ -21,6 +25,8 @@
 **GA-E-051** — Re-plan approve refuses, with `reason=no-stages` and a hint naming the `## Shared` stage table, a plan.md whose stage table is missing or has no row while the run keeps a stage, changing nothing.
 
 **GA-E-052** — Once a run has a stage card, the PR body lists and counts no plan-summary stage without a card, so a stage a pending re-plan adds shows only after re-plan approve.
+
+**GA-E-054** — The PR body shows a stage as blocked while its `blocked-by` names a stage that has no card, as `ferrule board move` refuses to start it.
 
 ## Stage tiers
 
@@ -121,3 +127,7 @@
 **GA-E-043** — A finding ID in the architect's answer that the passed-back run did not report counts neither as fixed nor as marked.
 
 **GA-E-044** — A finding ID the architect names both fixed and `Needs user` counts as marked only.
+
+**GA-E-055** — When `ferrule gate ready` cannot update a design check's result file or the run's `check-loop.md`, it logs no `design-check` event, so a rerun logs each event once.
+
+**GA-E-056** — When `ferrule gate change` cannot update a design check's result file, it does not log that check's `design-check` event, so a rerun logs the event once.

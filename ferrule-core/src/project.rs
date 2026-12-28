@@ -98,9 +98,29 @@ impl Layout {
         self.root.join(DIR).join("worktrees").join(slug)
     }
 
-    /// A path as a card states it: absolute, or under the main checkout.
+    /// A path as a card states it: absolute, or under the main checkout. An empty one is the main checkout.
     #[must_use]
     pub fn resolve(&self, path: &str) -> PathBuf {
+        if path.is_empty() {
+            return self.root.clone();
+        }
         self.root.join(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GA-E-057 — an empty path is the root itself, without a trailing slash.
+    #[test]
+    fn ut_resolve_of_an_empty_path_is_the_root() {
+        let layout = Layout {
+            root: PathBuf::from("/project"),
+        };
+
+        assert_eq!(layout.resolve("").as_os_str(), "/project");
+        assert_eq!(layout.resolve("work/two").as_os_str(), "/project/work/two");
+        assert_eq!(layout.resolve("/elsewhere").as_os_str(), "/elsewhere");
     }
 }

@@ -157,12 +157,12 @@ fn live(
             continue;
         }
         let mut stages = Vec::new();
-        for (n, id, st) in r.stages(slug)? {
+        for card in r.stages(slug)? {
             stages.push(CardEntry {
-                fields: fields_map(r.fields(&id)?),
-                id,
-                stage: Some(format!("s{n}")),
-                state: st.as_str().to_owned(),
+                fields: fields_map(r.fields(&card.id)?),
+                id: card.id,
+                stage: Some(format!("s{}", card.n)),
+                state: card.state.as_str().to_owned(),
             });
         }
         let mut events = r.run_events(slug, &[])?;

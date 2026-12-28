@@ -65,3 +65,9 @@
 **BO-R-027** — Run entries of runs on the board appear in slug order.
 
 **BO-R-028** — Archive entries appear oldest archive first.
+
+## Card fields
+
+**BO-R-030** — A stage card does not take the `worktree` field.
+
+**BO-R-031** — When a card's kind does not take a field, `ferrule board new` and `ferrule board set` answer `reason=key` for it, also when only a ferrule command sets that field on the other kind of card.

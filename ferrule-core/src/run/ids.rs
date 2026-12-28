@@ -121,7 +121,7 @@ fn run_texts(db: &Board, layout: &Layout, slug: &str) -> std::io::Result<Option<
             return Ok(None);
         }
         Ok::<_, rusqlite::Error>(Some((
-            r.worktree(layout, slug, slug)?,
+            r.run(layout, slug).worktree()?,
             r.run_events(slug, &[Name::SpecDelta])?,
         )))
     });

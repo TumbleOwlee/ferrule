@@ -121,7 +121,8 @@ impl RunDir {
     /// # Errors
     /// Any write failure.
     pub fn write(&self, a: Artifact, text: &str) -> std::io::Result<()> {
-        std::fs::write(self.path(a), text)
+        let path = self.path(a);
+        std::fs::write(&path, text).map_err(|e| at(&path, e))
     }
 
     /// spec-diff.md parsed.
@@ -506,6 +507,15 @@ pub fn questions(text: &str) -> usize {
 #[must_use]
 pub fn line_count(text: &str) -> usize {
     text.lines().count()
+}
+
+/// `e` with the path it happened on in front.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` hands the error over"
+)]
+pub(crate) fn at(path: &Path, e: std::io::Error) -> std::io::Error {
+    std::io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
 /// The `(rev <n>)` on an artifact's first line.
@@ -912,5 +922,16 @@ mod milestone_tests {
         std::fs::create_dir(dir.path().join("runs")).unwrap();
         let areas = vec!["runs/".to_owned()];
         assert_eq!(area_labels(dir.path(), &areas), ["area:runs"]);
+    }
+
+    /// RU-R-093 — the error of a failed write names the file.
+    #[test]
+    fn ut_a_failed_write_names_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = RunDir::new(dir.path().to_owned());
+        let path = run.path(Artifact::CiLog);
+        std::fs::create_dir(&path).unwrap();
+        let e = run.write(Artifact::CiLog, "x").unwrap_err();
+        assert!(e.to_string().contains(&path.display().to_string()), "{e}");
     }
 }

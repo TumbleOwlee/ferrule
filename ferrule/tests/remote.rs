@@ -617,3 +617,138 @@ fn it_feedback_reply_to_a_url_posts_on_that_repository() {
     );
     assert!(!log.contains("{owner}"), "{log}");
 }
+
+/// RU-R-092, RU-E-051, RU-E-052, RU-E-053 — a feedback file that cannot be
+/// marked still prints the `pr=` line, then ends with exit 4 naming the file.
+#[cfg(unix)]
+#[test]
+fn it_feedback_reply_prints_counts_before_a_file_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    let file = p.path().join("threads.md");
+    std::fs::write(
+        &file,
+        "# PR feedback — fetched now\n## thread T1\ncomment: 11\npath: src/a.rs:42\n[al @ t]\n> rename it\nreply: fixed\n  - renamed\n\n## thread T3\ncomment: 13\npath: src/c.rs:?\n[al @ t]\n> why?\nreply: declined\n  - the spec asks for it\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    // Root writes a read-only file all the same.
+    if std::fs::OpenOptions::new().append(true).open(&file).is_ok() {
+        return;
+    }
+    let out = ferrule(
+        &gh,
+        p.path(),
+        &[
+            "pr",
+            "feedback",
+            "reply",
+            "22",
+            file.to_str().unwrap(),
+            "s2",
+            "abc1234",
+        ],
+    )
+    .output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "pr=22 fixed=0 declined=0 open=2\n"
+    );
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.contains("threads.md"), "{err}");
+}
+
+/// RU-E-052, RU-E-053 — a reply that stops part way counts only the threads
+/// that are done, and every thread not fixed as open.
+#[test]
+fn it_feedback_reply_counts_what_was_done() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    let file = p.path().join("threads.md");
+    std::fs::write(
+        &file,
+        "# PR feedback — fetched now\n## thread T3\ncomment: 13\npath: src/c.rs:?\n[al @ t]\n> why?\nreply: declined\n  - the spec asks for it\n\n## thread T1\ncomment: 11\npath: src/a.rs:42\n[al @ t]\n> rename it\nreply: fixed\n  - renamed\n",
+    )
+    .unwrap();
+    gh.serve_exit(
+        &[
+            "api",
+            "graphql",
+            "-f",
+            "id=T1",
+            "-f",
+            "query=mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }",
+        ],
+        "",
+        1,
+    );
+    let out = ferrule(
+        &gh,
+        p.path(),
+        &[
+            "pr",
+            "feedback",
+            "reply",
+            "22",
+            file.to_str().unwrap(),
+            "s2",
+            "abc1234",
+        ],
+    )
+    .text();
+    assert!(
+        out.starts_with("pr=22 fixed=0 declined=1 open=2\n"),
+        "{out}"
+    );
+}
+
+/// RU-R-091 — `gh` says in its message that a PR or issue does not exist.
+#[test]
+fn it_view_of_a_missing_item_says_not_found() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    gh.serve_err(
+        &["pr", "view", "99", "--json", GH_FIELDS],
+        "GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)\n",
+        1,
+    );
+    gh.serve_err(
+        &["issue", "view", "99", "--json", GH_FIELDS],
+        "GraphQL: Could not resolve to an issue or pull request with the number of 99. (repository.issue)\n",
+        1,
+    );
+    for group in ["pr", "issue"] {
+        let out = ferrule(&gh, p.path(), &[group, "view", "99"]).text();
+        assert!(
+            out.starts_with(&format!(
+                "{group}=refused reason=not-found detail=\"GraphQL: Could not resolve"
+            )),
+            "{out}"
+        );
+        assert!(out.ends_with("\nexit=1"), "{out}");
+    }
+}
+
+/// RU-E-050 — `gh` cannot start when `PATH` does not hold it.
+#[test]
+fn it_view_without_gh_says_host() {
+    let p = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|f| f.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(git, bin.path().join("git")).unwrap();
+    let out = Run::new(["pr", "view", "22"])
+        .env("CLAUDE_PROJECT_DIR", p.path())
+        .env("PATH", bin.path())
+        .cwd(p.path())
+        .text();
+    assert!(
+        out.starts_with("pr=refused reason=host detail=\"gh:"),
+        "{out}"
+    );
+    assert!(out.ends_with("\nexit=1"), "{out}");
+}

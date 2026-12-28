@@ -1,9 +1,11 @@
-//! The design checks' result files read for the architecture and epic stops.
+//! The design checks of the architecture and epic stops: their result files
+//! and the loop of check runs before the stop. Every file error names its
+//! path.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use crate::artifacts::{Artifact, RunDir};
+use crate::artifacts::{self, Artifact, RunDir};
 use crate::project::Layout;
 
 /// One of the two design checks.
@@ -53,11 +55,11 @@ impl Check {
 
 /// A check's result file read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
-    pub check: Check,
-    pub path: PathBuf,
+struct Outcome {
+    check: Check,
+    path: PathBuf,
     /// `Some(vec![])`: a current result without findings.
-    pub findings: Option<Vec<String>>,
+    findings: Option<Vec<String>>,
 }
 
 /// The current `(rev n)` of a run document, `-` when absent or unstamped.
@@ -69,8 +71,7 @@ fn current_rev(run: &RunDir, a: Artifact) -> String {
 /// absent, has no `Findings:` list, or its `Checked:` line names other
 /// revisions than the current documents (`spec-diff.md` absent reads as
 /// `rev -`).
-#[must_use]
-pub fn outcome(layout: &Layout, slug: &str, check: Check) -> Outcome {
+fn outcome(layout: &Layout, slug: &str, check: Check) -> Outcome {
     let run = layout.run(slug);
     let path = run.path(Artifact::Check(check));
     let want = format!(
@@ -116,8 +117,7 @@ fn findings(text: &str, want: &str) -> Option<Vec<String>> {
 /// as `- C<n> <text>` or `- Z<n> <text>`, then the loop's marked findings as
 /// `- C<n> (needs user) <text>` numbered on after them; paths relative to
 /// `root`.
-#[must_use]
-pub fn lines(outcomes: &[Outcome], lp: &Loop, root: &Path) -> Vec<String> {
+fn lines(outcomes: &[Outcome], lp: &State, root: &Path) -> Vec<String> {
     let mut out = vec!["Design checks:".to_owned()];
     let cap = if lp.cap_reached(outcomes) {
         " · cap reached"
@@ -152,14 +152,6 @@ pub fn lines(outcomes: &[Outcome], lp: &Loop, root: &Path) -> Vec<String> {
         }
     }
     out
-}
-
-/// The answer a stop's design-check lines are logged for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer<'a> {
-    Approve,
-    Change(&'a str),
-    Abandon,
 }
 
 /// One `design-check` event to log.
@@ -202,55 +194,12 @@ fn finding_id(word: &str, check: Check) -> Option<usize> {
     digits.parse::<usize>().ok()
 }
 
-/// One line per check with a current result; `findings` counts the result's
-/// findings and the loop's marked ones of that check, `changed` from `named`
-/// over that count for `Answer::Change`, 0 otherwise. `Answer::Abandon` while
-/// a pass-back awaits counts the passed-back run's `Loop.results` instead.
-/// Read only: the caller logs in its own transaction.
-#[must_use]
-pub fn pending(layout: &Layout, slug: &str, answer: Answer<'_>) -> Vec<Logged> {
-    let lp = Loop::load(layout, slug);
-    let passed_back = matches!(answer, Answer::Abandon) && lp.passed_back == Some(lp.run);
-    Check::ALL
-        .into_iter()
-        .filter_map(|check| {
-            if is_marked(layout, slug, check) {
-                return None;
-            }
-            if passed_back {
-                let n = lp.results[slot(check)]?;
-                return Some(Logged {
-                    check,
-                    findings: n,
-                    changed: 0,
-                    fixed: 0,
-                    round: None,
-                });
-            }
-            let found = outcome(layout, slug, check).findings?;
-            let shown = found.len() + lp.marked(check).count();
-            let changed = match answer {
-                Answer::Change(a) => named(a, check, shown),
-                _ => 0,
-            };
-            Some(Logged {
-                check,
-                findings: shown,
-                changed,
-                fixed: 0,
-                round: None,
-            })
-        })
-        .collect()
-}
-
 /// The last line of a result file whose event a `change` answer logged.
-pub const MARK: &str = "Logged: change";
+const MARK: &str = "Logged: change";
 
 /// Whether the check's result file carries the `MARK` line. An absent or
 /// unreadable file is not marked.
-#[must_use]
-pub fn is_marked(layout: &Layout, slug: &str, check: Check) -> bool {
+fn is_marked(layout: &Layout, slug: &str, check: Check) -> bool {
     layout
         .run(slug)
         .text(Artifact::Check(check))
@@ -259,67 +208,73 @@ pub fn is_marked(layout: &Layout, slug: &str, check: Check) -> bool {
 
 /// Appends the `MARK` line to the check's result file, after a newline when
 /// the file lacks one at its end. An absent file is no error.
-///
-/// # Errors
-/// Any read or write failure other than a missing file.
-pub fn mark(layout: &Layout, slug: &str, check: Check) -> std::io::Result<()> {
+fn mark(layout: &Layout, slug: &str, check: Check) -> std::io::Result<()> {
     use std::io::Write;
     let path = layout.run(slug).path(Artifact::Check(check));
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
+        Err(e) => return Err(artifacts::at(&path, e)),
     };
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
-    if !text.is_empty() && !text.ends_with('\n') {
-        file.write_all(b"\n")?;
-    }
-    writeln!(file, "{MARK}")
+    let newline = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .and_then(|mut file| writeln!(file, "{newline}{MARK}"))
+        .map_err(|e| artifacts::at(&path, e))
 }
 
 /// Removes both result files and returns how many existed; an absent file is
 /// no error.
-///
-/// # Errors
-/// Any removal failure other than a missing file.
-pub fn clear(layout: &Layout, slug: &str) -> std::io::Result<usize> {
+fn clear(layout: &Layout, slug: &str) -> std::io::Result<usize> {
     let mut removed = 0;
     for check in Check::ALL {
-        match std::fs::remove_file(layout.run(slug).path(Artifact::Check(check))) {
-            Ok(()) => removed += 1,
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            Err(_) => {}
+        if remove(&layout.run(slug).path(Artifact::Check(check)))? {
+            removed += 1;
         }
     }
     Ok(removed)
 }
 
+/// Removes `path` and says whether it existed.
+fn remove(path: &Path) -> std::io::Result<bool> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(artifacts::at(path, e)),
+    }
+}
+
 /// The most check runs between a `ready` and the architecture stop.
-pub const CAP: u32 = 3;
+const CAP: u32 = 3;
 
 /// A finding of one check, kept in the loop file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Marked {
-    pub check: Check,
-    pub text: String,
+struct Marked {
+    check: Check,
+    text: String,
 }
 
-/// The state of the automatic check runs before an architecture stop.
+/// What the loop file holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Loop {
+struct State {
     /// Check runs started in this loop, 1-based.
-    pub run: u32,
+    run: u32,
     /// The run whose findings were passed back and await the architect's `ready`.
-    pub passed_back: Option<u32>,
+    passed_back: Option<u32>,
     /// Per check in `Check::ALL` order, the passed-back run's finding count;
     /// `None` for a check without a result.
-    pub results: [Option<usize>; 2],
+    results: [Option<usize>; 2],
     /// The passed-back findings, per check in `Findings:` order.
-    pub passed: Vec<Marked>,
+    passed: Vec<Marked>,
     /// Findings the architect fixed, per check, in `Check::ALL` order.
-    pub fixed: [u64; 2],
+    fixed: [u64; 2],
     /// Findings marked for the user.
-    pub needs_user: Vec<Marked>,
+    needs_user: Vec<Marked>,
 }
 
 fn slot(check: Check) -> usize {
@@ -375,11 +330,10 @@ fn check_of(letter: &str) -> Option<Check> {
     })
 }
 
-impl Loop {
+impl State {
     /// The loop of a first check run.
-    #[must_use]
-    pub fn fresh() -> Loop {
-        Loop {
+    fn fresh() -> State {
+        State {
             run: 1,
             passed_back: None,
             results: [None, None],
@@ -389,11 +343,10 @@ impl Loop {
         }
     }
 
-    /// The run's loop file; absent or unreadable gives `Loop::fresh()`, and a
+    /// The run's loop file; absent or unreadable gives `State::fresh()`, and a
     /// line that is missing or unreadable keeps its fresh value.
-    #[must_use]
-    pub fn load(layout: &Layout, slug: &str) -> Loop {
-        let mut lp = Loop::fresh();
+    fn load(layout: &Layout, slug: &str) -> State {
+        let mut lp = State::fresh();
         let Some(text) = layout.run(slug).text(Artifact::CheckLoop) else {
             return lp;
         };
@@ -435,11 +388,8 @@ impl Loop {
         lp
     }
 
-    /// Writes the whole loop file.
-    ///
-    /// # Errors
-    /// Any write failure.
-    pub fn save(&self, layout: &Layout, slug: &str) -> std::io::Result<()> {
+    /// Replaces the loop file in one step: a failure leaves the old one.
+    fn save(&self, layout: &Layout, slug: &str) -> std::io::Result<()> {
         let mut out = vec![
             format!("Run: {}", self.run),
             format!("Passed back: {}", count_word(self.passed_back)),
@@ -465,22 +415,20 @@ impl Loop {
         }
         out.push(String::new());
         let out = out.join("\n");
-        layout.run(slug).write(Artifact::CheckLoop, &out)
-    }
-
-    /// Removes the loop file; an absent file is no error.
-    ///
-    /// # Errors
-    /// Any removal failure other than a missing file.
-    pub fn remove(layout: &Layout, slug: &str) -> std::io::Result<()> {
-        match std::fs::remove_file(layout.run(slug).path(Artifact::CheckLoop)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+        let path = layout.run(slug).path(Artifact::CheckLoop);
+        let tmp = path.with_extension("md.tmp");
+        let written = std::fs::write(&tmp, out)
+            .map_err(|e| artifacts::at(&tmp, e))
+            .and_then(|()| std::fs::rename(&tmp, &path).map_err(|e| artifacts::at(&path, e)));
+        if written.is_err() {
+            // The write's error is the one to report.
+            let _ = std::fs::remove_file(&tmp);
         }
+        written
     }
 
     /// The texts of `check`'s findings marked for the user, in stored order.
-    pub fn marked(&self, check: Check) -> impl Iterator<Item = &str> {
+    fn marked(&self, check: Check) -> impl Iterator<Item = &str> {
         self.needs_user
             .iter()
             .filter(move |m| m.check == check)
@@ -488,7 +436,7 @@ impl Loop {
     }
 
     /// The passed-back findings of `check`, in ID order.
-    pub fn passed(&self, check: Check) -> impl Iterator<Item = &str> {
+    fn passed(&self, check: Check) -> impl Iterator<Item = &str> {
         self.passed
             .iter()
             .filter(move |m| m.check == check)
@@ -497,7 +445,7 @@ impl Loop {
 
     /// Copies the outcomes into `results` and `passed` and sets `passed_back`
     /// to the current run.
-    pub fn pass_back(&mut self, outcomes: &[Outcome]) {
+    fn pass_back(&mut self, outcomes: &[Outcome]) {
         self.results = [None, None];
         self.passed.clear();
         for check in Check::ALL {
@@ -516,12 +464,267 @@ impl Loop {
     }
 
     /// Whether the run is the last allowed and an outcome holds a finding.
-    #[must_use]
-    pub fn cap_reached(&self, outcomes: &[Outcome]) -> bool {
+    fn cap_reached(&self, outcomes: &[Outcome]) -> bool {
         self.run >= CAP
             && outcomes
                 .iter()
                 .any(|o| o.findings.as_ref().is_some_and(|f| !f.is_empty()))
+    }
+}
+
+/// What follows a check run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AfterChecks {
+    /// The findings of check run `check_run` go back to the architect, with
+    /// the result files that hold them.
+    PassBack {
+        check_run: u32,
+        results: Vec<PathBuf>,
+    },
+    /// The architecture or epic stop is next.
+    Stop,
+}
+
+/// What a step does to the run's files.
+#[derive(Debug)]
+enum Update {
+    /// Removes both result files, then writes the loop file.
+    Replace(State),
+    /// Removes both result files, then the loop file.
+    Remove,
+    /// Marks the check's result file as logged.
+    Mark(Check),
+}
+
+/// The events to log and the file change that goes with them. A caller logs
+/// the events and calls [`Step::apply`] in one transaction, so a file failure
+/// logs nothing.
+#[derive(Debug)]
+pub struct Step<'a> {
+    layout: &'a Layout,
+    slug: &'a str,
+    events: Vec<Logged>,
+    update: Update,
+}
+
+impl Step<'_> {
+    #[must_use]
+    pub fn events(&self) -> &[Logged] {
+        &self.events
+    }
+
+    /// Updates the files and answers how many result files it removed.
+    ///
+    /// # Errors
+    /// Any read, write or removal failure other than a missing file.
+    pub fn apply(&self) -> std::io::Result<usize> {
+        match &self.update {
+            Update::Replace(state) => {
+                let removed = clear(self.layout, self.slug)?;
+                state.save(self.layout, self.slug)?;
+                Ok(removed)
+            }
+            Update::Remove => {
+                let removed = clear(self.layout, self.slug)?;
+                remove(&self.layout.run(self.slug).path(Artifact::CheckLoop))?;
+                Ok(removed)
+            }
+            Update::Mark(check) => mark(self.layout, self.slug, *check).map(|()| 0),
+        }
+    }
+}
+
+/// The design-check loop of one run: the check runs before an architecture or
+/// epic stop.
+#[derive(Debug)]
+pub struct Loop<'a> {
+    layout: &'a Layout,
+    slug: &'a str,
+    state: State,
+}
+
+impl<'a> Loop<'a> {
+    #[must_use]
+    pub fn load(layout: &'a Layout, slug: &'a str) -> Self {
+        Loop {
+            layout,
+            slug,
+            state: State::load(layout, slug),
+        }
+    }
+
+    fn outcomes(&self) -> [Outcome; 2] {
+        Check::ALL.map(|c| outcome(self.layout, self.slug, c))
+    }
+
+    /// Whether a pass-back awaits the architect's `ready`.
+    fn pass_back_pending(&self) -> bool {
+        self.state.passed_back == Some(self.state.run)
+    }
+
+    fn step(&self, events: Vec<Logged>, update: Update) -> Step<'a> {
+        Step {
+            layout: self.layout,
+            slug: self.slug,
+            events,
+            update,
+        }
+    }
+
+    /// A check run ended. Stores a new pass-back, repeats a pending one.
+    ///
+    /// # Errors
+    /// The loop file could not be written.
+    pub fn checks_done(mut self) -> std::io::Result<AfterChecks> {
+        let results = if self.pass_back_pending() {
+            let run = self.layout.run(self.slug);
+            Check::ALL
+                .into_iter()
+                .filter(|&c| self.state.results[slot(c)].is_some())
+                .map(|c| run.path(Artifact::Check(c)))
+                .collect()
+        } else {
+            let outcomes = self.outcomes();
+            let found = outcomes
+                .iter()
+                .any(|o| o.findings.as_ref().is_some_and(|f| !f.is_empty()));
+            if self.state.run >= CAP || !found {
+                return Ok(AfterChecks::Stop);
+            }
+            self.state.pass_back(&outcomes);
+            self.state.save(self.layout, self.slug)?;
+            outcomes
+                .into_iter()
+                .filter(|o| o.findings.is_some())
+                .map(|o| o.path)
+                .collect()
+        };
+        Ok(AfterChecks::PassBack {
+            check_run: self.state.run,
+            results,
+        })
+    }
+
+    /// The architect is ready: the check run that starts now, and its step.
+    /// With a pending pass-back the loop goes on with the next check run.
+    /// Without one, at the first `ready` or after the user's answer, it starts
+    /// again at check run 1.
+    #[must_use]
+    pub fn ready(self, verdict: &Verdict) -> (u32, Step<'a>) {
+        let mut events = Vec::new();
+        let state = if self.pass_back_pending() {
+            let mut state = self.state.clone();
+            for check in Check::ALL {
+                if let Some(n) = state.results[slot(check)] {
+                    let fixed = verdict.fixed_count(check, n);
+                    state.fixed[slot(check)] += fixed;
+                    events.push(Logged {
+                        check,
+                        findings: n,
+                        changed: 0,
+                        fixed,
+                        round: Some(state.run),
+                    });
+                }
+            }
+            let mut seen = BTreeSet::new();
+            for &(check, id) in &verdict.needs_user {
+                if !seen.insert((check.letter(), id)) {
+                    continue;
+                }
+                let text = state
+                    .passed(check)
+                    .nth(id.wrapping_sub(1))
+                    .map(str::to_owned);
+                if let Some(text) = text {
+                    state.needs_user.push(Marked { check, text });
+                }
+            }
+            state.run += 1;
+            state.passed_back = None;
+            state.results = [None, None];
+            state.passed.clear();
+            state
+        } else {
+            State::fresh()
+        };
+        (state.run, self.step(events, Update::Replace(state)))
+    }
+
+    /// One event per check with a result that no `change` answer logged.
+    /// `changed` gets the check and the number of findings shown.
+    fn stop_events(&self, changed: impl Fn(Check, usize) -> u64) -> Vec<Logged> {
+        Check::ALL
+            .into_iter()
+            .filter(|&check| !is_marked(self.layout, self.slug, check))
+            .filter_map(|check| {
+                let found = outcome(self.layout, self.slug, check).findings?;
+                let shown = found.len() + self.state.marked(check).count();
+                Some(Logged {
+                    check,
+                    findings: shown,
+                    changed: changed(check, shown),
+                    fixed: 0,
+                    round: None,
+                })
+            })
+            .collect()
+    }
+
+    /// The user approved the stop.
+    #[must_use]
+    pub fn approved(&self) -> Step<'a> {
+        self.step(self.stop_events(|_, _| 0), Update::Remove)
+    }
+
+    /// The user asked for a change: one step per check to log. Each event counts
+    /// the findings that `answer` names by ID, such as `C2`, as its `changed`
+    /// value.
+    #[must_use]
+    pub fn changed(&self, answer: &str) -> Vec<Step<'a>> {
+        self.stop_events(|check, shown| named(answer, check, shown))
+            .into_iter()
+            .map(|event| {
+                let check = event.check;
+                self.step(vec![event], Update::Mark(check))
+            })
+            .collect()
+    }
+
+    /// The events of a run abandoned at the stop. `archive::seal` logs them.
+    #[must_use]
+    pub fn abandoned(&self) -> Vec<Logged> {
+        if !self.pass_back_pending() {
+            return self.stop_events(|_, _| 0);
+        }
+        Check::ALL
+            .into_iter()
+            .filter(|&check| !is_marked(self.layout, self.slug, check))
+            .filter_map(|check| {
+                Some(Logged {
+                    check,
+                    findings: self.state.results[slot(check)]?,
+                    changed: 0,
+                    fixed: 0,
+                    round: None,
+                })
+            })
+            .collect()
+    }
+
+    /// The checks whose result an earlier `change` answer logged.
+    #[must_use]
+    pub fn already_logged(&self) -> Vec<Check> {
+        Check::ALL
+            .into_iter()
+            .filter(|&c| is_marked(self.layout, self.slug, c))
+            .collect()
+    }
+
+    /// The stop's `Design checks:` block.
+    #[must_use]
+    pub fn stop_lines(&self) -> Vec<String> {
+        lines(&self.outcomes(), &self.state, &self.layout.root)
     }
 }
 
@@ -668,82 +871,68 @@ mod tests {
         );
     }
 
+    const A: &str = ".ferrule/runs/demo/check-comprehension.md";
+    const B: &str = ".ferrule/runs/demo/check-zoom-out.md";
+
+    /// The stop's block over the two result files and the loop file.
+    fn block(
+        loop_file: &str,
+        comprehension: Option<&[&str]>,
+        zoom_out: Option<&[&str]>,
+    ) -> Vec<String> {
+        let (_d, l) = run(true);
+        for (check, findings) in [
+            (Check::Comprehension, comprehension),
+            (Check::ZoomOut, zoom_out),
+        ] {
+            if let Some(f) = findings {
+                let items = f.iter().fold(String::new(), |s, f| s + "- " + f + "\n");
+                write(&l, check.file(), CURRENT, &format!("Findings:\n{items}"));
+            }
+        }
+        std::fs::write(l.run("demo").path(Artifact::CheckLoop), loop_file).unwrap();
+        Loop::load(&l, "demo").stop_lines()
+    }
+
     /// GA-R-152, GA-R-153, GA-R-157, GA-R-159 — the block counts per check,
     /// numbers findings per check and names relative paths.
     #[test]
     fn ut_lines_number_findings_per_check() {
-        let root = Path::new("/r");
-        let o = |check: Check, f: Option<&[&str]>| Outcome {
-            check,
-            path: root.join(".ferrule/runs/demo").join(check.file()),
-            findings: f.map(|f| f.iter().map(|s| (*s).to_owned()).collect()),
-        };
-        let two = lines(
-            &[
-                o(Check::Comprehension, Some(&["a", "b"])),
-                o(Check::ZoomOut, Some(&[])),
-            ],
-            &Loop::fresh(),
-            root,
-        );
         assert_eq!(
-            two,
+            block("", Some(&["a", "b"]), Some(&[])),
             [
-                "Design checks:",
-                "- comprehension: 2 findings · .ferrule/runs/demo/check-comprehension.md · runs 1, fixed 0",
-                "- zoom-out: none found · .ferrule/runs/demo/check-zoom-out.md · runs 1, fixed 0",
-                "- C1 a",
-                "- C2 b",
+                "Design checks:".to_owned(),
+                format!("- comprehension: 2 findings · {A} · runs 1, fixed 0"),
+                format!("- zoom-out: none found · {B} · runs 1, fixed 0"),
+                "- C1 a".to_owned(),
+                "- C2 b".to_owned(),
             ]
         );
-        let one = lines(
-            &[
-                o(Check::Comprehension, None),
-                o(Check::ZoomOut, Some(&["z"])),
-            ],
-            &Loop::fresh(),
-            root,
-        );
         assert_eq!(
-            one,
+            block("", None, Some(&["z"])),
             [
-                "Design checks:",
-                "- comprehension: did not run · runs 1, fixed 0",
-                "- zoom-out: 1 finding · .ferrule/runs/demo/check-zoom-out.md · runs 1, fixed 0",
-                "- Z1 z",
+                "Design checks:".to_owned(),
+                "- comprehension: did not run · runs 1, fixed 0".to_owned(),
+                format!("- zoom-out: 1 finding · {B} · runs 1, fixed 0"),
+                "- Z1 z".to_owned(),
             ]
         );
-    }
-
-    fn lines_outcome(check: Check, f: Option<&[&str]>) -> Outcome {
-        let root = Path::new("/r");
-        Outcome {
-            check,
-            path: root.join(".ferrule/runs/demo").join(check.file()),
-            findings: f.map(|f| f.iter().map(|s| (*s).to_owned()).collect()),
-        }
     }
 
     /// GA-R-182 — each check line ends with the runs and the fixed count.
     #[test]
     fn ut_lines_end_each_check_with_runs_and_fixed() {
-        let mut lp = Loop::fresh();
-        lp.run = 2;
-        lp.fixed = [1, 0];
-        let got = lines(
-            &[
-                lines_outcome(Check::Comprehension, Some(&[])),
-                lines_outcome(Check::ZoomOut, Some(&[])),
-            ],
-            &lp,
-            Path::new("/r"),
+        let got = block(
+            "Run: 2\nFixed: comprehension 1, zoom-out 0\n",
+            Some(&[]),
+            Some(&[]),
         );
         assert_eq!(
             got,
             [
-                "Design checks:",
-                "- comprehension: none found · .ferrule/runs/demo/check-comprehension.md · runs 2, fixed 1",
-                "- zoom-out: none found · .ferrule/runs/demo/check-zoom-out.md · runs 2, fixed 0",
+                "Design checks:".to_owned(),
+                format!("- comprehension: none found · {A} · runs 2, fixed 1"),
+                format!("- zoom-out: none found · {B} · runs 2, fixed 0"),
             ]
         );
     }
@@ -751,16 +940,7 @@ mod tests {
     /// GA-R-182 — a loop at its cap with a finding says so on each check line.
     #[test]
     fn ut_lines_mark_the_cap() {
-        let mut lp = Loop::fresh();
-        lp.run = CAP;
-        let got = lines(
-            &[
-                lines_outcome(Check::Comprehension, Some(&["a"])),
-                lines_outcome(Check::ZoomOut, None),
-            ],
-            &lp,
-            Path::new("/r"),
-        );
+        let got = block(&format!("Run: {CAP}\n"), Some(&["a"]), None);
         assert!(
             got[1].ends_with(&format!(" · runs {CAP}, fixed 0 · cap reached")),
             "{got:?}"
@@ -774,49 +954,16 @@ mod tests {
     /// GA-R-157 — a check without a result in the last run says `did not run`.
     #[test]
     fn ut_lines_say_did_not_run_only_for_the_last_run() {
-        let lp = Loop::fresh();
-        let got = lines(
-            &[
-                lines_outcome(Check::Comprehension, None),
-                lines_outcome(Check::ZoomOut, Some(&[])),
-            ],
-            &lp,
-            Path::new("/r"),
-        );
+        let got = block("", None, Some(&[]));
         assert_eq!(got[1], "- comprehension: did not run · runs 1, fixed 0");
-        let got = lines(
-            &[
-                lines_outcome(Check::Comprehension, Some(&[])),
-                lines_outcome(Check::ZoomOut, Some(&[])),
-            ],
-            &lp,
-            Path::new("/r"),
-        );
+        let got = block("", Some(&[]), Some(&[]));
         assert!(!got.iter().any(|l| l.contains("did not run")), "{got:?}");
     }
 
     /// GA-R-152 — marked findings number on after the last run's, all C before Z.
     #[test]
     fn ut_lines_number_marked_findings_after_the_last_runs() {
-        let mut lp = Loop::fresh();
-        lp.needs_user = vec![
-            Marked {
-                check: Check::ZoomOut,
-                text: "zm".to_owned(),
-            },
-            Marked {
-                check: Check::Comprehension,
-                text: "cm".to_owned(),
-            },
-        ];
-        let got = lines(
-            &[
-                lines_outcome(Check::Comprehension, Some(&["a", "b"])),
-                lines_outcome(Check::ZoomOut, None),
-            ],
-            &lp,
-            Path::new("/r"),
-        );
+        let got = block("Needs user:\n- Z zm\n- C cm\n", Some(&["a", "b"]), None);
         assert_eq!(
             got[3..],
             [
@@ -826,6 +973,11 @@ mod tests {
                 "- Z1 (needs user) zm"
             ]
         );
+    }
+
+    /// The events of every step, in order.
+    fn events(steps: &[Step<'_>]) -> Vec<Logged> {
+        steps.iter().flat_map(|s| s.events().to_vec()).collect()
     }
 
     /// GA-R-166 — marked findings count in `findings` and can be named.
@@ -838,15 +990,14 @@ mod tests {
             CURRENT,
             "Findings:\n- a\n- b\n",
         );
-        let mut lp = Loop::fresh();
-        lp.needs_user = vec![Marked {
-            check: Check::Comprehension,
-            text: "m".to_owned(),
-        }];
-        lp.save(&l, "demo").unwrap();
-        let got = pending(&l, "demo", Answer::Approve);
-        assert_eq!(got[0].findings, 3);
-        let got = pending(&l, "demo", Answer::Change("fix C3"));
+        std::fs::write(
+            l.run("demo").path(Artifact::CheckLoop),
+            "Needs user:\n- C m\n",
+        )
+        .unwrap();
+        let lp = Loop::load(&l, "demo");
+        assert_eq!(lp.approved().events()[0].findings, 3);
+        let got = events(&lp.changed("fix C3"));
         assert_eq!((got[0].findings, got[0].changed), (3, 1));
     }
 
@@ -889,9 +1040,9 @@ mod tests {
     fn ut_pending_skips_a_check_without_result() {
         let (_d, l) = run(true);
         write(&l, "check-comprehension.md", CURRENT, "Findings:\n- a\n");
-        let got = pending(&l, "demo", Answer::Approve);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].check, Check::Comprehension);
+        let step = Loop::load(&l, "demo").approved();
+        assert_eq!(step.events().len(), 1);
+        assert_eq!(step.events()[0].check, Check::Comprehension);
     }
 
     #[test]
@@ -904,7 +1055,7 @@ mod tests {
             "Findings:\n- a\n- b\n",
         );
         write(&l, "check-zoom-out.md", CURRENT, "Findings:\n- z\n");
-        let got = pending(&l, "demo", Answer::Change("fix C1, C2 and Z1"));
+        let got = events(&Loop::load(&l, "demo").changed("fix C1, C2 and Z1"));
         assert_eq!(
             got,
             [
@@ -930,9 +1081,9 @@ mod tests {
     fn ut_pending_approve_logs_zero() {
         let (_d, l) = run(true);
         write(&l, "check-zoom-out.md", CURRENT, "Findings:\n- z\n");
-        let got = pending(&l, "demo", Answer::Approve);
-        assert_eq!(got[0].changed, 0);
-        assert_eq!(pending(&l, "demo", Answer::Abandon)[0].changed, 0);
+        let lp = Loop::load(&l, "demo");
+        assert_eq!(lp.approved().events()[0].changed, 0);
+        assert_eq!(lp.abandoned()[0].changed, 0);
     }
 
     #[test]
@@ -994,9 +1145,9 @@ mod tests {
         mark(&l, "demo", Check::Comprehension).unwrap();
         let o = outcome(&l, "demo", Check::Comprehension);
         assert_eq!(o.findings, Some(vec!["a".to_owned()]));
-        let got = pending(&l, "demo", Answer::Approve);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].check, Check::ZoomOut);
+        let step = Loop::load(&l, "demo").approved();
+        assert_eq!(step.events().len(), 1);
+        assert_eq!(step.events()[0].check, Check::ZoomOut);
     }
 
     #[test]
@@ -1008,43 +1159,24 @@ mod tests {
         assert_eq!(clear(&l, "demo").unwrap(), 0);
     }
 
-    fn outcome_of(check: Check, findings: Option<&[&str]>) -> Outcome {
-        Outcome {
+    fn full_loop() -> State {
+        let mark = |check: Check, text: &str| Marked {
             check,
-            path: PathBuf::from("x"),
-            findings: findings.map(|f| f.iter().map(|t| (*t).to_owned()).collect()),
-        }
-    }
-
-    fn full_loop() -> Loop {
-        Loop {
+            text: text.to_owned(),
+        };
+        State {
             run: 2,
             passed_back: Some(2),
             results: [Some(2), None],
             passed: vec![
-                Marked {
-                    check: Check::Comprehension,
-                    text: "a b".to_owned(),
-                },
-                Marked {
-                    check: Check::Comprehension,
-                    text: "c".to_owned(),
-                },
-                Marked {
-                    check: Check::ZoomOut,
-                    text: "z".to_owned(),
-                },
+                mark(Check::Comprehension, "a b"),
+                mark(Check::Comprehension, "c"),
+                mark(Check::ZoomOut, "z"),
             ],
             fixed: [1, 4],
             needs_user: vec![
-                Marked {
-                    check: Check::Comprehension,
-                    text: "m one".to_owned(),
-                },
-                Marked {
-                    check: Check::ZoomOut,
-                    text: "m two".to_owned(),
-                },
+                mark(Check::Comprehension, "m one"),
+                mark(Check::ZoomOut, "m two"),
             ],
         }
     }
@@ -1053,16 +1185,16 @@ mod tests {
     #[test]
     fn ut_loop_absent_file_is_fresh() {
         let (_d, l) = run(true);
-        assert_eq!(Loop::load(&l, "demo"), Loop::fresh());
+        assert_eq!(Loop::load(&l, "demo").state, State::fresh());
     }
 
     /// A saved loop reads back whole, both lists with two items.
     #[test]
     fn ut_loop_round_trips_through_its_file() {
         let (_d, l) = run(true);
-        let lp = full_loop();
-        lp.save(&l, "demo").unwrap();
-        assert_eq!(Loop::load(&l, "demo"), lp);
+        let state = full_loop();
+        state.save(&l, "demo").unwrap();
+        assert_eq!(Loop::load(&l, "demo").state, state);
     }
 
     /// An unreadable line keeps the fresh value of its field.
@@ -1071,7 +1203,7 @@ mod tests {
         let (_d, l) = run(true);
         let text = "Run: x\nPassed back: 2\nResults: comprehension q, zoom-out 3\nFixed: comprehension 5\n";
         std::fs::write(l.run("demo").path(Artifact::CheckLoop), text).unwrap();
-        let lp = Loop::load(&l, "demo");
+        let lp = Loop::load(&l, "demo").state;
         assert_eq!(lp.run, 1);
         assert_eq!(lp.passed_back, Some(2));
         assert_eq!(lp.results, [None, Some(3)]);
@@ -1082,20 +1214,31 @@ mod tests {
     #[test]
     fn ut_loop_remove_of_an_absent_file_is_ok() {
         let (_d, l) = run(true);
-        Loop::remove(&l, "demo").unwrap();
+        Loop::load(&l, "demo").approved().apply().unwrap();
         full_loop().save(&l, "demo").unwrap();
-        Loop::remove(&l, "demo").unwrap();
+        Loop::load(&l, "demo").approved().apply().unwrap();
         assert!(!l.run("demo").path(Artifact::CheckLoop).exists());
     }
 
-    /// Passing back copies counts and findings by check, not by position.
+    /// Passing back copies counts and findings by check.
     #[test]
     fn ut_pass_back_copies_results_and_findings() {
-        let mut lp = Loop::fresh();
-        lp.pass_back(&[
-            outcome_of(Check::ZoomOut, None),
-            outcome_of(Check::Comprehension, Some(&["a", "b"])),
-        ]);
+        let (_d, l) = run(true);
+        write(
+            &l,
+            "check-comprehension.md",
+            CURRENT,
+            "Findings:\n- a\n- b\n",
+        );
+        let got = Loop::load(&l, "demo").checks_done().unwrap();
+        assert_eq!(
+            got,
+            AfterChecks::PassBack {
+                check_run: 1,
+                results: vec![l.run("demo").path(Artifact::Check(Check::Comprehension))],
+            }
+        );
+        let lp = Loop::load(&l, "demo").state;
         assert_eq!(lp.results, [Some(2), None]);
         assert_eq!(lp.passed_back, Some(1));
         assert_eq!(
@@ -1104,22 +1247,151 @@ mod tests {
         );
         assert_eq!(lp.passed(Check::ZoomOut).count(), 0);
         assert_eq!(lp.marked(Check::ZoomOut).count(), 0);
+
+        let (_d, l) = run(true);
+        write(&l, "check-zoom-out.md", CURRENT, "Findings:\n- z\n");
+        Loop::load(&l, "demo").checks_done().unwrap();
+        let lp = Loop::load(&l, "demo").state;
+        assert_eq!(lp.results, [None, Some(1)]);
+        assert_eq!(lp.passed(Check::Comprehension).count(), 0);
+        assert_eq!(lp.passed(Check::ZoomOut).collect::<Vec<_>>(), ["z"]);
+
+        // The order of the outcomes does not matter either.
+        let mut lp = State::fresh();
+        let outcome = |check, findings| Outcome {
+            check,
+            path: PathBuf::new(),
+            findings,
+        };
+        lp.pass_back(&[
+            outcome(Check::ZoomOut, None),
+            outcome(Check::Comprehension, Some(vec!["a".to_owned()])),
+        ]);
+        assert_eq!(lp.results, [Some(1), None]);
+        assert_eq!(lp.passed(Check::Comprehension).collect::<Vec<_>>(), ["a"]);
     }
 
     /// The cap is reached on the third run with a finding only.
     #[test]
     fn ut_cap_reached_needs_the_third_run_and_a_finding() {
-        let with = [outcome_of(Check::Comprehension, Some(&["a"]))];
-        let none = [
-            outcome_of(Check::Comprehension, Some(&[])),
-            outcome_of(Check::ZoomOut, None),
-        ];
-        let mut lp = Loop::fresh();
-        lp.run = 2;
-        assert!(!lp.cap_reached(&with));
-        lp.run = CAP;
-        assert!(lp.cap_reached(&with));
-        assert!(!lp.cap_reached(&none));
+        let done = |number: u32, findings: &str| {
+            let (_d, l) = run(true);
+            write(&l, "check-comprehension.md", CURRENT, findings);
+            let file = l.run("demo").path(Artifact::CheckLoop);
+            std::fs::write(file, format!("Run: {number}\n")).unwrap();
+            let lines = Loop::load(&l, "demo").stop_lines();
+            let after = Loop::load(&l, "demo").checks_done().unwrap();
+            (
+                lines[1].ends_with("cap reached"),
+                after == AfterChecks::Stop,
+            )
+        };
+        assert_eq!(done(2, "Findings:\n- a\n"), (false, false));
+        assert_eq!(done(CAP, "Findings:\n- a\n"), (true, true));
+        assert_eq!(done(CAP, "Findings:\n"), (false, true));
+    }
+
+    /// A pending pass-back is relayed again from the loop file, which stays.
+    #[test]
+    fn ut_loop_checks_done_repeats_a_pending_pass_back() {
+        let (_d, l) = run(true);
+        full_loop().save(&l, "demo").unwrap();
+        let got = Loop::load(&l, "demo").checks_done().unwrap();
+        assert_eq!(
+            got,
+            AfterChecks::PassBack {
+                check_run: 2,
+                results: vec![l.run("demo").path(Artifact::Check(Check::Comprehension))],
+            }
+        );
+        assert_eq!(Loop::load(&l, "demo").state, full_loop());
+    }
+
+    /// GA-R-183 — `ready` after a pass-back logs a round event per result,
+    /// keeps the marked findings once each and starts the next run.
+    #[test]
+    fn ut_loop_ready_goes_on_after_a_pass_back() {
+        let (_d, l) = run(true);
+        full_loop().save(&l, "demo").unwrap();
+        write(&l, "check-zoom-out.md", CURRENT, "Findings:\n");
+        let verdict = Verdict::parse(Some("C1"), Some("C2,c2")).unwrap();
+        let (number, step) = Loop::load(&l, "demo").ready(&verdict);
+        assert_eq!(number, 3);
+        assert_eq!(
+            step.events(),
+            [Logged {
+                check: Check::Comprehension,
+                findings: 2,
+                changed: 0,
+                fixed: 1,
+                round: Some(2),
+            }]
+        );
+        assert_eq!(Loop::load(&l, "demo").state, full_loop());
+        assert_eq!(step.apply().unwrap(), 1);
+        let lp = Loop::load(&l, "demo").state;
+        assert_eq!((lp.run, lp.passed_back, lp.fixed), (3, None, [2, 4]));
+        assert_eq!(
+            lp.marked(Check::Comprehension).collect::<Vec<_>>(),
+            ["m one", "c"]
+        );
+    }
+
+    /// `ready` without a pending pass-back logs nothing and starts again at
+    /// check run 1.
+    #[test]
+    fn ut_loop_ready_starts_again_without_a_pass_back() {
+        let (_d, l) = run(true);
+        let mut state = full_loop();
+        state.passed_back = None;
+        state.save(&l, "demo").unwrap();
+        let (number, step) = Loop::load(&l, "demo").ready(&Verdict::default());
+        assert_eq!(number, 1);
+        assert!(step.events().is_empty());
+        step.apply().unwrap();
+        assert_eq!(Loop::load(&l, "demo").state, State::fresh());
+    }
+
+    /// GA-E-039 — a step of a `change` answer marks its own check only, and a
+    /// marked check is logged no more.
+    #[test]
+    fn ut_loop_changed_marks_one_check_per_step() {
+        let (_d, l) = run(true);
+        write(&l, "check-comprehension.md", CURRENT, "Findings:\n- a\n");
+        write(&l, "check-zoom-out.md", CURRENT, "Findings:\n- z\n");
+        let lp = Loop::load(&l, "demo");
+        assert!(lp.already_logged().is_empty());
+        assert_eq!(lp.changed("C1")[0].apply().unwrap(), 0);
+        assert_eq!(lp.already_logged(), [Check::Comprehension]);
+        let rest = events(&lp.changed("C1"));
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].check, Check::ZoomOut);
+    }
+
+    /// GA-E-042 — a run abandoned during a pass-back counts the passed-back
+    /// run, with no round event.
+    #[test]
+    fn ut_loop_abandoned_counts_the_passed_back_run() {
+        let (_d, l) = run(true);
+        full_loop().save(&l, "demo").unwrap();
+        let got = Loop::load(&l, "demo").abandoned();
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].check, got[0].findings), (Check::Comprehension, 2));
+        assert_eq!((got[0].changed, got[0].round), (0, None));
+    }
+
+    /// A loop file that cannot be replaced stays, and the error names the
+    /// temporary file.
+    #[test]
+    fn ut_loop_file_is_replaced_or_kept() {
+        let (_d, l) = run(true);
+        full_loop().save(&l, "demo").unwrap();
+        let tmp = l.run_dir("demo").join("check-loop.md.tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        let (_, step) = Loop::load(&l, "demo").ready(&Verdict::default());
+        let error = step.apply().unwrap_err().to_string();
+        assert!(error.contains("check-loop.md.tmp"), "{error}");
+        assert_eq!(Loop::load(&l, "demo").state, full_loop());
     }
 
     /// Verdict lists take IDs in either case and `-`.

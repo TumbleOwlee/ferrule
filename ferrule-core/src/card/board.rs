@@ -9,6 +9,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::card::entry::Entry;
+use crate::card::stage::{self, StageCard};
 use crate::card::typed::{Change, Name, Typed, Verdict};
 use crate::card::vocab::{self, Context, Reject};
 use crate::store::{Board, Reader, Writer};
@@ -182,6 +183,9 @@ pub fn parse_card_id(s: &str) -> Result<String, String> {
 /// Parent fields an older board may carry: import skips them.
 const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "with-arch", "with-plan"];
 
+/// Stage fields an older board may carry: import skips them.
+const RETIRED_STAGE_FIELDS: &[&str] = &["worktree"];
+
 /// Frontmatter keys a parent card may carry; `id` is the card's own.
 pub const PARENT_FIELDS: &[&str] = &[
     "kind",
@@ -207,15 +211,7 @@ pub const PARENT_FIELDS: &[&str] = &[
     "live-repo",
 ];
 /// Frontmatter keys a stage card may carry; `id` and `parent` are derived.
-pub const STAGE_FIELDS: &[&str] = &[
-    "title",
-    "blocked-by",
-    "files",
-    "branch",
-    "worktree",
-    "stop",
-    "tier",
-];
+pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "stop", "tier"];
 
 /// Frontmatter keys only ferrule commands give a value, each with the
 /// command that does: a hand-set one would approve a gate or point
@@ -265,7 +261,9 @@ pub fn fields_hint(stage: bool) -> String {
     }
 }
 
-fn allowed(card: &CardId, key: &str) -> bool {
+/// Whether a card of this kind takes the field `key`.
+#[must_use]
+pub fn allowed(card: &CardId, key: &str) -> bool {
     if card.stage.is_some() {
         STAGE_FIELDS.contains(&key)
     } else {
@@ -368,7 +366,7 @@ pub fn stamp_minutes(s: &str) -> Option<i64> {
     Some(days * 1440 + num(11, 13)? * 60 + num(14, 16)?)
 }
 
-fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
+pub(super) fn state(conn: &Connection, id: &str) -> rusqlite::Result<Option<State>> {
     let s: Option<String> = conn
         .query_row("SELECT state FROM cards WHERE id = ?1", [id], |r| r.get(0))
         .optional()?;
@@ -384,19 +382,8 @@ pub fn is_date(v: Option<&str>) -> bool {
     })
 }
 
-/// The paths of a stage card's `files` field value, `[a, b]`; `[]` gives none.
-#[must_use]
-pub fn file_list(value: &str) -> Vec<&str> {
-    value
-        .trim_matches(|c| c == '[' || c == ']')
-        .split(',')
-        .map(str::trim)
-        .filter(|f| !f.is_empty())
-        .collect()
-}
-
 /// One frontmatter field of a card.
-fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn field(conn: &Connection, id: &str, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT value FROM card_fields WHERE card = ?1 AND key = ?2",
         [id, key],
@@ -535,7 +522,11 @@ fn last_event(conn: &Connection, id: &str, names: &[Name]) -> rusqlite::Result<O
 }
 
 /// The value of a card's newest `name` line.
-fn last_value(conn: &Connection, id: &str, name: Name) -> rusqlite::Result<Option<String>> {
+pub(super) fn last_value(
+    conn: &Connection,
+    id: &str,
+    name: Name,
+) -> rusqlite::Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT value FROM events WHERE card = ?1 AND name = ?2 ORDER BY id DESC LIMIT 1",
@@ -739,7 +730,7 @@ fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
 }
 
 /// A run's stage cards as `(n, id, state)`, in stage order.
-fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+pub(super) fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
     let mut st =
         conn.prepare("SELECT id, stage, state FROM cards WHERE run = ?1 AND stage IS NOT NULL")?;
     let rows = st.query_map([run], |r| {
@@ -760,43 +751,138 @@ fn stages(conn: &Connection, run: &str) -> rusqlite::Result<Vec<(u32, String, St
     Ok(out)
 }
 
+/// A board write that failed: the card and why.
 #[derive(Debug)]
-pub enum CardError {
+pub struct WriteError {
+    /// Empty when the database failed outside a card's write.
+    pub card: String,
+    pub cause: Cause,
+}
+
+/// Why a board write failed.
+#[derive(Debug)]
+pub enum Cause {
     /// No card with that id.
-    Card,
-    /// A frontmatter key the card's kind does not carry.
-    Field(String),
+    NoCard,
     /// The card exists already.
     Exists,
     /// An id whose run part is no [`valid_slug`].
-    Id,
+    BadId,
+    /// A frontmatter key the card's kind does not carry.
+    Field(String),
+    /// A log line the vocabulary refuses.
+    Rejected(Reject),
+    /// A move the board's rules forbid.
+    Refused {
+        from: State,
+        reason: Refusal,
+        /// The stage commit an `Unverified` refusal names.
+        commit: Option<String>,
+    },
     Sql(rusqlite::Error),
 }
 
-impl fmt::Display for CardError {
+impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CardError::Card => f.write_str("no such card"),
-            CardError::Id => write!(f, "not a card id: {SLUG_HINT}"),
-            CardError::Field(k) => write!(f, "the card's kind does not carry {k}"),
-            CardError::Exists => f.write_str("the card exists already"),
-            CardError::Sql(e) => write!(f, "state database: {e}"),
+            Cause::NoCard => f.write_str("no such card"),
+            Cause::Exists => f.write_str("the card exists already"),
+            Cause::BadId => write!(f, "not a card id: {SLUG_HINT}"),
+            Cause::Field(k) => write!(f, "the card's kind does not carry {k}"),
+            Cause::Rejected(r) => write!(f, "{r}"),
+            Cause::Refused { from, reason, .. } => {
+                write!(f, "move from {from} refused: {}", reason.as_str())
+            }
+            Cause::Sql(e) => write!(f, "state database: {e}"),
         }
     }
 }
 
-impl std::error::Error for CardError {
+impl std::error::Error for Cause {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            CardError::Sql(e) => Some(e),
-            CardError::Card | CardError::Field(_) | CardError::Exists | CardError::Id => None,
+            Cause::Rejected(r) => Some(r),
+            Cause::Sql(e) => Some(e),
+            Cause::NoCard
+            | Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Refused { .. } => None,
         }
     }
 }
 
-impl From<rusqlite::Error> for CardError {
+impl From<rusqlite::Error> for Cause {
     fn from(e: rusqlite::Error) -> Self {
-        CardError::Sql(e)
+        Cause::Sql(e)
+    }
+}
+
+impl WriteError {
+    /// The refusal line of moving the card to `to`. `None` for every cause
+    /// but a missing card and a forbidden move.
+    #[must_use]
+    pub fn move_refusal(&self, to: State) -> Option<crate::refusal::Refusal> {
+        match &self.cause {
+            Cause::NoCard => Some(crate::refusal::Refusal::card("card-move")),
+            Cause::Refused {
+                from,
+                reason,
+                commit,
+            } => {
+                let line = crate::refusal::Refusal::new("card-move", reason.as_str())
+                    .field("from", from)
+                    .field("to", to);
+                let line = match commit {
+                    Some(sha) => line.field("commit", sha),
+                    None => line,
+                };
+                Some(
+                    line.hint(reason.hint(*from, CardId::parse(&self.card).stage.is_some()))
+                        .exit(crate::refusal::Exit::Usage),
+                )
+            }
+            Cause::Exists | Cause::BadId | Cause::Field(_) | Cause::Rejected(_) | Cause::Sql(_) => {
+                None
+            }
+        }
+    }
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.cause {
+            Cause::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Cause::Sql(_) => write!(f, "{}", self.cause),
+            Cause::NoCard
+            | Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Refused { .. } => write!(f, "card {}: {}", self.card, self.cause),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause.source()
+    }
+}
+
+impl From<rusqlite::Error> for WriteError {
+    fn from(e: rusqlite::Error) -> Self {
+        WriteError {
+            card: String::new(),
+            cause: Cause::Sql(e),
+        }
+    }
+}
+
+/// `cause` as the failure of a write to card `id`.
+fn on(id: &str) -> impl FnOnce(Cause) -> WriteError + '_ {
+    move |cause| WriteError {
+        card: id.to_owned(),
+        cause,
     }
 }
 
@@ -810,56 +896,22 @@ pub struct NewCard {
     pub log: Vec<Entry>,
 }
 
-#[derive(Debug)]
-pub enum BatchError {
-    Card(String, CardError),
-    Log(String, LogError),
-    Move(String, MoveError),
-}
-
-impl fmt::Display for BatchError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BatchError::Card(id, e) if id.is_empty() => write!(f, "{e}"),
-            BatchError::Card(id, e) => write!(f, "card {id}: {e}"),
-            BatchError::Log(id, e) => write!(f, "card {id}: {e}"),
-            BatchError::Move(id, e) => write!(f, "card {id}: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for BatchError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            BatchError::Card(_, e) => Some(e),
-            BatchError::Log(_, e) => Some(e),
-            BatchError::Move(_, e) => Some(e),
-        }
-    }
-}
-
-impl From<rusqlite::Error> for BatchError {
-    fn from(e: rusqlite::Error) -> Self {
-        BatchError::Card(String::new(), CardError::Sql(e))
-    }
-}
-
 fn insert(
     conn: &Connection,
     id: &str,
     state: State,
     fields: &[(String, String)],
     now: &str,
-) -> Result<(), CardError> {
+) -> Result<(), Cause> {
     let card = CardId::parse(id);
     if !card.valid() {
-        return Err(CardError::Id);
+        return Err(Cause::BadId);
     }
     if let Some((k, _)) = fields.iter().find(|(k, _)| !allowed(&card, k)) {
-        return Err(CardError::Field(k.clone()));
+        return Err(Cause::Field(k.clone()));
     }
     if self::state(conn, id)?.is_some() {
-        return Err(CardError::Exists);
+        return Err(Cause::Exists);
     }
     conn.execute(
         "INSERT INTO cards (id, run, stage, state, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -874,13 +926,13 @@ fn insert(
     Ok(())
 }
 
-fn set_in(tx: &Connection, id: &str, fields: &[(String, String)]) -> Result<(), CardError> {
+fn set_in(tx: &Connection, id: &str, fields: &[(String, String)]) -> Result<(), Cause> {
     let card = CardId::parse(id);
     if let Some((k, _)) = fields.iter().find(|(k, _)| !allowed(&card, k)) {
-        return Err(CardError::Field(k.clone()));
+        return Err(Cause::Field(k.clone()));
     }
     if state(tx, id)?.is_none() {
-        return Err(CardError::Card);
+        return Err(Cause::NoCard);
     }
     for (key, value) in fields {
         if value.is_empty() {
@@ -900,39 +952,6 @@ fn set_in(tx: &Connection, id: &str, fields: &[(String, String)]) -> Result<(), 
     Ok(())
 }
 
-#[derive(Debug)]
-pub enum LogError {
-    Card,
-    Reject(Reject),
-    Sql(rusqlite::Error),
-}
-
-impl fmt::Display for LogError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            LogError::Card => f.write_str("no such card"),
-            LogError::Reject(r) => write!(f, "{r}"),
-            LogError::Sql(e) => write!(f, "state database: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for LogError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            LogError::Reject(r) => Some(r),
-            LogError::Sql(e) => Some(e),
-            LogError::Card => None,
-        }
-    }
-}
-
-impl From<rusqlite::Error> for LogError {
-    fn from(e: rusqlite::Error) -> Self {
-        LogError::Sql(e)
-    }
-}
-
 /// The line [`append`] would store, checked against the card and the
 /// vocabulary.
 fn checked(
@@ -943,9 +962,9 @@ fn checked(
     now: &str,
     read_budget: usize,
     agent: bool,
-) -> Result<vocab::Line, LogError> {
+) -> Result<vocab::Line, Cause> {
     let Some(st) = state(conn, id)? else {
-        return Err(LogError::Card);
+        return Err(Cause::NoCard);
     };
     let card = CardId::parse(id);
     let reads: usize = conn.query_row(
@@ -960,12 +979,12 @@ fn checked(
         read_budget,
         agent,
     };
-    let line = vocab::check(event, args, ctx).map_err(LogError::Reject)?;
+    let line = vocab::check(event, args, ctx).map_err(Cause::Rejected)?;
     let spec = vocab::lookup(line.name);
     if spec.is_none_or(|s| s.bounded)
         && now.chars().count() + 1 + line.body.chars().count() > vocab::MAX_LINE
     {
-        return Err(LogError::Reject(Reject {
+        return Err(Cause::Rejected(Reject {
             event: line.name.trim_end_matches('=').to_owned(),
             reason: vocab::Reason::Length,
             spec,
@@ -982,7 +1001,7 @@ fn append(
     now: &str,
     read_budget: usize,
     agent: bool,
-) -> Result<(), LogError> {
+) -> Result<(), Cause> {
     let line = checked(conn, id, event, args, now, read_budget, agent)?;
     insert_event(conn, id, now, line.name, &line.parts, &line.body)?;
     Ok(())
@@ -1113,78 +1132,6 @@ impl Refusal {
     }
 }
 
-#[derive(Debug)]
-pub enum MoveError {
-    Card,
-    /// The `moved=` line was refused (it is over the line length).
-    Log(Reject),
-    Refused {
-        from: State,
-        reason: Refusal,
-        /// The stage commit an `Unverified` refusal names.
-        commit: Option<String>,
-    },
-    Sql(rusqlite::Error),
-}
-
-impl MoveError {
-    /// The refusal line of moving card `id` to `to`; `None` for a rejected
-    /// `moved=` line and a state database error.
-    #[must_use]
-    pub fn refusal(&self, id: &str, to: State) -> Option<crate::refusal::Refusal> {
-        match self {
-            MoveError::Card => Some(crate::refusal::Refusal::card("card-move")),
-            MoveError::Refused {
-                from,
-                reason,
-                commit,
-            } => {
-                let line = crate::refusal::Refusal::new("card-move", reason.as_str())
-                    .field("from", from)
-                    .field("to", to);
-                let line = match commit {
-                    Some(sha) => line.field("commit", sha),
-                    None => line,
-                };
-                Some(
-                    line.hint(reason.hint(*from, CardId::parse(id).stage.is_some()))
-                        .exit(crate::refusal::Exit::Usage),
-                )
-            }
-            MoveError::Log(_) | MoveError::Sql(_) => None,
-        }
-    }
-}
-
-impl fmt::Display for MoveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            MoveError::Card => f.write_str("no such card"),
-            MoveError::Log(r) => write!(f, "{r}"),
-            MoveError::Refused { from, reason, .. } => {
-                write!(f, "move from {from} refused: {}", reason.as_str())
-            }
-            MoveError::Sql(e) => write!(f, "state database: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for MoveError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            MoveError::Log(r) => Some(r),
-            MoveError::Sql(e) => Some(e),
-            MoveError::Card | MoveError::Refused { .. } => None,
-        }
-    }
-}
-
-impl From<rusqlite::Error> for MoveError {
-    fn from(e: rusqlite::Error) -> Self {
-        MoveError::Sql(e)
-    }
-}
-
 fn refusal(
     conn: &Connection,
     card: &CardId,
@@ -1198,15 +1145,8 @@ fn refusal(
         return Ok(match (from, to) {
             (Open, InProgress) => {
                 let deps = field(conn, card.id, "blocked-by")?.unwrap_or_default();
-                let mut blocked = false;
-                for dep in list(&deps) {
-                    let dep = if dep.contains('.') {
-                        dep.to_owned()
-                    } else {
-                        format!("{}.{dep}", card.run)
-                    };
-                    blocked |= state(conn, &dep)? != Some(Done);
-                }
+                let blockers = stage::blockers(card.run, &deps);
+                let blocked = stage::blocked(conn, card.run, &blockers)?;
                 plain(blocked.then_some(Refusal::BlockedBy))
             }
             (InProgress, InReview) | (InReview | Done, InProgress) => None,
@@ -1312,7 +1252,7 @@ impl From<rusqlite::Error> for ImportError {
 /// The board reads, over a snapshot.
 impl Reader<'_> {
     /// Whether the board would take `entry`'s line on `id`; writes nothing.
-    pub fn check(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+    pub fn check(&self, id: &str, entry: &Entry, now: &str) -> Result<(), WriteError> {
         let (event, args) = entry.words();
         checked(
             self.conn(),
@@ -1322,7 +1262,8 @@ impl Reader<'_> {
             now,
             vocab::READ_BUDGET,
             false,
-        )?;
+        )
+        .map_err(on(id))?;
         Ok(())
     }
 
@@ -1346,8 +1287,12 @@ impl Reader<'_> {
         run_events(self.conn(), run, names)
     }
 
-    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
-        stages(self.conn(), run)
+    pub fn stage(&self, run: &str, n: u32) -> rusqlite::Result<Option<StageCard>> {
+        stage::one(self.conn(), run, n)
+    }
+
+    pub fn stages(&self, run: &str) -> rusqlite::Result<Vec<StageCard>> {
+        stage::all(self.conn(), run)
     }
 
     pub fn last_event(&self, id: &str, names: &[Name]) -> rusqlite::Result<Option<Event>> {
@@ -1405,19 +1350,6 @@ impl Reader<'_> {
     pub fn all(&self) -> rusqlite::Result<Vec<(String, State)>> {
         all(self.conn())
     }
-
-    /// Card `card`'s worktree: its `worktree` field, or run `slug`'s default
-    /// place under `.ferrule/worktrees/`.
-    pub fn worktree(
-        &self,
-        layout: &crate::project::Layout,
-        slug: &str,
-        card: &str,
-    ) -> rusqlite::Result<std::path::PathBuf> {
-        Ok(self
-            .field(card, "worktree")?
-            .map_or_else(|| layout.worktree(slug), |w| layout.resolve(&w)))
-    }
 }
 
 /// The board writes, inside the writer's transaction.
@@ -1428,36 +1360,35 @@ impl Writer<'_> {
         state: State,
         fields: &[(String, String)],
         now: &str,
-    ) -> Result<(), CardError> {
-        insert(self.conn(), id, state, fields, now)
+    ) -> Result<(), WriteError> {
+        insert(self.conn(), id, state, fields, now).map_err(on(id))
     }
 
     /// Creates every card and logs its lines.
-    pub fn create_all(&self, cards: &[NewCard], now: &str) -> Result<(), BatchError> {
+    pub fn create_all(&self, cards: &[NewCard], now: &str) -> Result<(), WriteError> {
         for c in cards {
-            insert(self.conn(), &c.id, c.state, &c.fields, now)
-                .map_err(|e| BatchError::Card(c.id.clone(), e))?;
+            insert(self.conn(), &c.id, c.state, &c.fields, now).map_err(on(&c.id))?;
             for entry in &c.log {
-                self.record(&c.id, entry, now)
-                    .map_err(|e| BatchError::Log(c.id.clone(), e))?;
+                self.record(&c.id, entry, now)?;
             }
         }
         Ok(())
     }
 
     /// Deletes card `id`; an absent card is no error.
-    pub fn remove(&self, id: &str) -> Result<(), crate::store::Error> {
+    pub fn remove(&self, id: &str) -> Result<(), WriteError> {
         self.conn()
-            .execute("DELETE FROM cards WHERE id = ?1", [id])?;
+            .execute("DELETE FROM cards WHERE id = ?1", [id])
+            .map_err(|e| on(id)(e.into()))?;
         Ok(())
     }
 
-    pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), CardError> {
-        set_in(self.conn(), id, fields)
+    pub fn set_all(&self, id: &str, fields: &[(String, String)]) -> Result<(), WriteError> {
+        set_in(self.conn(), id, fields).map_err(on(id))
     }
 
     /// Appends `entry`'s line.
-    pub fn record(&self, id: &str, entry: &Entry, now: &str) -> Result<(), LogError> {
+    pub fn record(&self, id: &str, entry: &Entry, now: &str) -> Result<(), WriteError> {
         let (event, args) = entry.words();
         self.log_with_budget(id, &event, &args, now, vocab::READ_BUDGET, false)
     }
@@ -1473,8 +1404,8 @@ impl Writer<'_> {
         now: &str,
         read_budget: usize,
         agent: bool,
-    ) -> Result<(), LogError> {
-        append(self.conn(), id, event, args, now, read_budget, agent)
+    ) -> Result<(), WriteError> {
+        append(self.conn(), id, event, args, now, read_budget, agent).map_err(on(id))
     }
 
     /// Moves a card, refusing what the board's rules forbid, and logs
@@ -1487,32 +1418,29 @@ impl Writer<'_> {
         to: State,
         now: &str,
         contains: &dyn Fn(&str, &str) -> bool,
-    ) -> Result<(), MoveError> {
+    ) -> Result<(), WriteError> {
         let conn = self.conn();
-        let Some(from) = state(conn, id)? else {
-            return Err(MoveError::Card);
+        let fail = |e: rusqlite::Error| on(id)(e.into());
+        let Some(from) = state(conn, id).map_err(fail)? else {
+            return Err(on(id)(Cause::NoCard));
         };
         if from == to {
             return Ok(());
         }
-        if let Some((reason, commit)) = refusal(conn, &CardId::parse(id), from, to, contains)? {
-            return Err(MoveError::Refused {
+        let refused = refusal(conn, &CardId::parse(id), from, to, contains).map_err(fail)?;
+        if let Some((reason, commit)) = refused {
+            return Err(on(id)(Cause::Refused {
                 from,
                 reason,
                 commit,
-            });
+            }));
         }
         conn.execute(
             "UPDATE cards SET state = ?1 WHERE id = ?2",
             [to.as_str(), id],
-        )?;
-        match self.record(id, &Entry::Moved(to), now) {
-            Ok(()) => {}
-            Err(LogError::Sql(e)) => return Err(MoveError::Sql(e)),
-            Err(LogError::Card) => return Err(MoveError::Card),
-            Err(LogError::Reject(r)) => return Err(MoveError::Log(r)),
-        }
-        Ok(())
+        )
+        .map_err(fail)?;
+        self.record(id, &Entry::Moved(to), now)
     }
 }
 
@@ -1568,21 +1496,24 @@ impl Board {
                         }
                         "id" | "parent" | "state" => {}
                         k if cid.stage.is_none() && RETIRED_FIELDS.contains(&k) => {}
+                        k if cid.stage.is_some() && RETIRED_STAGE_FIELDS.contains(&k) => {}
                         _ => fields.push((k, v)),
                     }
                 }
                 match insert(w.conn(), id, *st, &fields, now) {
                     Ok(()) => {}
-                    Err(CardError::Exists) => return Err(ImportError::Exists(id.to_owned())),
-                    Err(CardError::Field(k)) => {
+                    Err(Cause::Exists) => return Err(ImportError::Exists(id.to_owned())),
+                    Err(Cause::Field(k)) => {
                         return Err(bad(format!("unknown frontmatter key {k}")));
                     }
-                    Err(CardError::Id) => {
+                    Err(Cause::BadId) => {
                         return Err(bad(format!("{id} is not a card id: {SLUG_HINT}")));
                     }
-                    Err(CardError::Sql(e)) => return Err(ImportError::Sql(e)),
-                    // Insert looks no card up by id.
-                    Err(e @ CardError::Card) => return Err(bad(e.to_string())),
+                    Err(Cause::Sql(e)) => return Err(ImportError::Sql(e)),
+                    // Insert looks no card up, logs no line and moves nothing.
+                    Err(e @ (Cause::NoCard | Cause::Rejected(_) | Cause::Refused { .. })) => {
+                        return Err(bad(e.to_string()));
+                    }
                 }
                 for (at, body) in card.events {
                     if !valid_stamp(&at) {
@@ -1683,7 +1614,7 @@ pub(crate) mod testing {
         db.read(|r| r.run_log_lines(run, event))
     }
 
-    pub(crate) fn stages(db: &Board, run: &str) -> rusqlite::Result<Vec<(u32, String, State)>> {
+    pub(crate) fn stages(db: &Board, run: &str) -> rusqlite::Result<Vec<StageCard>> {
         db.read(|r| r.stages(run))
     }
 
@@ -1693,7 +1624,7 @@ pub(crate) mod testing {
         state: State,
         fields: &[(String, String)],
         now: &str,
-    ) -> Result<(), CardError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.create(id, state, fields, now))
     }
 
@@ -1701,7 +1632,7 @@ pub(crate) mod testing {
         db: &mut Board,
         cards: &[NewCard],
         now: &str,
-    ) -> Result<(), BatchError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.create_all(cards, now))
     }
 
@@ -1709,7 +1640,7 @@ pub(crate) mod testing {
         db: &mut Board,
         id: &str,
         fields: &[(String, String)],
-    ) -> Result<(), CardError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.set_all(id, fields))
     }
 
@@ -1718,7 +1649,7 @@ pub(crate) mod testing {
         id: &str,
         entry: &Entry,
         now: &str,
-    ) -> Result<(), LogError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.record(id, entry, now))
     }
 
@@ -1728,7 +1659,7 @@ pub(crate) mod testing {
         to: State,
         now: &str,
         contains: &dyn Fn(&str, &str) -> bool,
-    ) -> Result<(), MoveError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.move_card(id, to, now, contains))
     }
 
@@ -1740,11 +1671,11 @@ pub(crate) mod testing {
         now: &str,
         read_budget: usize,
         agent: bool,
-    ) -> Result<(), LogError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| w.log_with_budget(id, event, args, now, read_budget, agent))
     }
 
-    pub(crate) fn set(db: &mut Board, id: &str, key: &str, value: &str) -> Result<(), CardError> {
+    pub(crate) fn set(db: &mut Board, id: &str, key: &str, value: &str) -> Result<(), WriteError> {
         set_all(db, id, &[(key.to_owned(), value.to_owned())])
     }
 
@@ -1754,7 +1685,7 @@ pub(crate) mod testing {
         event: &str,
         args: &[String],
         now: &str,
-    ) -> Result<(), LogError> {
+    ) -> Result<(), WriteError> {
         log_with_budget(db, id, event, args, now, vocab::READ_BUDGET, false)
     }
 
@@ -1775,21 +1706,12 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::{
         create, event_args, events, field, fields, insert_body, last_event, last_logged,
-        last_pushed, last_value, log, log_lines, move_card, pass_shas, rebased_since_push,
+        last_pushed, last_value, log, log_lines, move_card, pass_shas, rebased_since_push, record,
         reworded_ids, run_events, run_log_lines, stages, state, verified_shas,
     };
     use super::*;
 
     use crate::store::{Board, Build, Site};
-
-    /// The `files` value parses to its paths.
-    #[test]
-    fn file_list_splits_the_bracketed_paths() {
-        assert_eq!(file_list("[a, b]"), ["a", "b"]);
-        assert_eq!(file_list("[a]"), ["a"]);
-        assert!(file_list("[]").is_empty());
-        assert!(file_list("").is_empty());
-    }
 
     fn raw(s: &mut Board, card: &str, at: &str, body: &str) {
         insert_body(s, card, at, body);
@@ -1845,8 +1767,36 @@ mod tests {
         let mut s = store();
         assert!(matches!(
             create(&mut s, "../x", State::Open, &[], "t"),
-            Err(CardError::Id)
+            Err(WriteError {
+                cause: Cause::BadId,
+                ..
+            })
         ));
+    }
+
+    /// BO-E-016 — a `worktree` value a stage card holds cannot be cleared.
+    #[test]
+    fn ut_a_stored_stage_worktree_stays() {
+        let mut s = store();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
+        s.raw()
+            .execute(
+                "INSERT INTO card_fields (card, pos, key, value) VALUES ('r.s1', 9, 'worktree', 'w')",
+                [],
+            )
+            .unwrap();
+        let clear = [("worktree".to_owned(), String::new())];
+        assert!(matches!(
+            s.write(|w| w.set_all("r.s1", &clear)),
+            Err(WriteError {
+                cause: Cause::Field(k),
+                ..
+            }) if k == "worktree"
+        ));
+        assert_eq!(
+            fields(&s, "r.s1").unwrap(),
+            [("worktree".to_owned(), "w".to_owned())]
+        );
     }
 
     #[test]
@@ -1956,8 +1906,11 @@ mod tests {
         let err = move_card(&mut s, "r.s1", State::Done, "t3", &|_, _| false).unwrap_err();
         assert!(matches!(
             err,
-            MoveError::Refused {
-                reason: Refusal::Transition,
+            WriteError {
+                cause: Cause::Refused {
+                    reason: Refusal::Transition,
+                    ..
+                },
                 ..
             }
         ));
@@ -1973,12 +1926,10 @@ mod tests {
         to: State,
         create: &[NewCard],
         now: &str,
-    ) -> Result<(), BatchError> {
+    ) -> Result<(), WriteError> {
         db.write(|w| {
-            w.set_all(id, fields)
-                .map_err(|e| BatchError::Card(id.to_owned(), e))?;
-            w.move_card(id, to, now, &|_, _| false)
-                .map_err(|e| BatchError::Move(id.to_owned(), e))?;
+            w.set_all(id, fields)?;
+            w.move_card(id, to, now, &|_, _| false)?;
             w.create_all(create, now)
         })
     }
@@ -2006,13 +1957,13 @@ mod tests {
         .unwrap_err();
         assert!(matches!(
             err,
-            BatchError::Move(
-                _,
-                MoveError::Refused {
+            WriteError {
+                card,
+                cause: Cause::Refused {
                     reason: Refusal::Transition,
                     ..
-                }
-            )
+                },
+            } if card == "r"
         ));
         assert_eq!(fields(&s, "r").unwrap(), [f("issue", "12")]);
         assert!(stages(&s, "r").unwrap().is_empty());
@@ -2049,12 +2000,15 @@ mod tests {
         let err = db
             .write(|w| w.create_all(&[card("r.s0"), card("r.s1")], "t"))
             .unwrap_err();
-        assert!(matches!(err, BatchError::Card(id, CardError::Exists) if id == "r.s1"));
+        assert!(matches!(
+            err,
+            WriteError { card, cause: Cause::Exists } if card == "r.s1"
+        ));
         assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), None);
         db.write(|w| {
             w.create_all(&[card("r.s0")], "t")?;
             w.remove("r.s1")?;
-            Ok::<_, BatchError>(())
+            Ok::<_, WriteError>(())
         })
         .unwrap();
         assert_eq!(db.read(|r| r.state("r.s0")).unwrap(), Some(State::Open));
@@ -2089,7 +2043,11 @@ mod tests {
 
         let text = |n: usize| vec!["--".to_owned(), "x".repeat(n)];
         log(&mut s, "r.s1", "stopped", &text(135), now).unwrap();
-        let Err(LogError::Reject(r)) = log(&mut s, "r.s1", "stopped", &text(136), now) else {
+        let Err(WriteError {
+            cause: Cause::Rejected(r),
+            ..
+        }) = log(&mut s, "r.s1", "stopped", &text(136), now)
+        else {
             panic!("a 161-character line is refused");
         };
         assert_eq!(r.reason, vocab::Reason::Length);
@@ -2164,8 +2122,11 @@ mod tests {
         );
         assert!(matches!(
             move_card(&mut s, "r.s1", State::Done, "t", &|_, _| false),
-            Err(MoveError::Refused {
-                reason: Refusal::Unverified,
+            Err(WriteError {
+                cause: Cause::Refused {
+                    reason: Refusal::Unverified,
+                    ..
+                },
                 ..
             })
         ));
@@ -2202,9 +2163,12 @@ mod tests {
         let err = move_card(&mut s, "r.s1", State::Done, "t", &|_, _| false).unwrap_err();
         assert!(matches!(
             err,
-            MoveError::Refused {
-                reason: Refusal::Unverified,
-                commit: Some(ref c),
+            WriteError {
+                cause: Cause::Refused {
+                    reason: Refusal::Unverified,
+                    commit: Some(ref c),
+                    ..
+                },
                 ..
             } if c == "abc1234"
         ));
@@ -2227,8 +2191,11 @@ mod tests {
         let err = move_card(&mut s, "r.s1", State::Done, "t", &|_, _| true).unwrap_err();
         assert!(matches!(
             err,
-            MoveError::Refused {
-                reason: Refusal::Unverified,
+            WriteError {
+                cause: Cause::Refused {
+                    reason: Refusal::Unverified,
+                    ..
+                },
                 ..
             }
         ));
@@ -2472,6 +2439,28 @@ mod tests {
         let late = "2026-10-05T09:00".repeat(12);
         let e = move_card(&mut s, "r.s1", State::InProgress, &late, &|_, _| false).unwrap_err();
         assert!(e.to_string().contains("reason=length"), "{e}");
-        assert_eq!(e.refusal("r.s1", State::InProgress), None);
+        assert_eq!(e.move_refusal(State::InProgress), None);
+    }
+
+    /// BO-R-029 — a rejected line says that the log refused it. A missing
+    /// card names the card, and a database failure names none.
+    #[test]
+    fn ut_write_error_texts() {
+        let mut s = Board::memory().unwrap();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        let late = "2026-10-05T09:00".repeat(12);
+        let e = record(&mut s, "r", &Entry::Abandoned, &late).unwrap_err();
+        assert!(
+            e.to_string().starts_with("the log refused its own line: "),
+            "{e}"
+        );
+        let e = record(&mut s, "demo", &Entry::Abandoned, "t").unwrap_err();
+        assert_eq!(e.to_string(), "card demo: no such card");
+        let e = WriteError::from(rusqlite::Error::QueryReturnedNoRows);
+        assert_eq!(
+            e.to_string(),
+            format!("state database: {}", rusqlite::Error::QueryReturnedNoRows)
+        );
+        assert!(e.card.is_empty());
     }
 }

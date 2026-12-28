@@ -220,6 +220,8 @@
 
 **GA-R-205** — The planner guide states that the plan summary has one row per stage, never a range.
 
+**GA-R-208** — A guide that names the run's worktree shows the absolute path of the worktree that the run's `worktree` field names.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.
@@ -258,6 +260,8 @@
 
 **GA-R-204** — The PR body names a stage that has no plan-summary row of its own by the title of its card.
 
+**GA-R-206** — The PR body shows a stage as blocked only while a stage named in its `blocked-by` is not done, whether the blocker is written as `s<n>` or `<slug>.s<n>`.
+
 ## Stage tiers
 
 **GA-R-069** — The planner proposes one tier per stage: own review, batched or skipped.
@@ -293,6 +297,8 @@
 **GA-R-199** — A board rebuilt from the draft PR gives each stage its full title, a title containing ` — ` included.
 
 **GA-R-200** — A board rebuilt from the draft PR gives a done stage whose title contains ` — ` the commit its stage line names.
+
+**GA-R-207** — `ferrule stage tier` reads the stage's changes in the run's worktree, which is the project root when the run's `worktree` field is empty.
 
 ## Checks
 

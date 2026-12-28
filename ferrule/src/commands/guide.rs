@@ -194,24 +194,25 @@ fn context(layout: &Layout, args: &ShowArgs) -> io::Result<Context> {
     let slug = args.slug.clone().or_else(|| slug_of_cwd(layout));
     if let Some(slug) = slug {
         ctx.vars.push(("run_dir", abs(&layout.run_dir(&slug))));
-        ctx.vars.push(("worktree", abs(&layout.worktree(&slug))));
         let card = match &args.stage {
             Some(stage) => format!("{slug}.{stage}"),
             None => slug.to_string(),
         };
         ctx.vars.push(("card", card));
-        let held = match store()? {
+        let (worktree, held) = match store()? {
             Some(s) => s
-                .read(|r| match r.state(&slug)? {
-                    Some(_) => Ok::<_, ferrule_core::store::Error>(Some((
-                        r.fields(&slug)?,
-                        r.events(&slug, &[])?,
-                    ))),
-                    None => Ok(None),
+                .read(|r| {
+                    let worktree = r.run(layout, &slug).worktree()?;
+                    let held = match r.state(&slug)? {
+                        Some(_) => Some((r.fields(&slug)?, r.events(&slug, &[])?)),
+                        None => None,
+                    };
+                    Ok::<_, ferrule_core::store::Error>((worktree, held))
                 })
                 .map_err(internal)?,
-            None => None,
+            None => (layout.worktree(&slug), None),
         };
+        ctx.vars.push(("worktree", abs(&worktree)));
         if let Some((fields, events)) = held {
             for (k, v) in fields {
                 match k.as_str() {

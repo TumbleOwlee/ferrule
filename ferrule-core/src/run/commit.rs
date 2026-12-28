@@ -303,13 +303,16 @@ fn check_tests(
 /// The paths of the NUL-separated `touched` outside the card's `files` list;
 /// none when the card has no `files` field.
 fn outside_of(db: &Board, card: &str, touched: &str) -> rusqlite::Result<Vec<String>> {
-    let Some(files) = db.read(|r| r.field(card, "files"))? else {
+    let id = board::CardId::parse(card);
+    let Some(n) = id.stage.and_then(|s| s.parse().ok()) else {
         return Ok(Vec::new());
     };
-    let allowed = board::file_list(&files);
+    let Some(allowed) = db.read(|r| r.stage(id.run, n))?.and_then(|s| s.files) else {
+        return Ok(Vec::new());
+    };
     Ok(touched
         .split('\0')
-        .filter(|p| !p.is_empty() && !allowed.contains(p))
+        .filter(|p| !p.is_empty() && !allowed.iter().any(|f| f == p))
         .map(str::to_owned)
         .collect())
 }
@@ -333,7 +336,7 @@ fn log_commit(
     // Two writes: a refused note keeps the commit logged.
     for batch in [first, rest] {
         db.write(|w| batch.iter().try_for_each(|e| w.record(id, e, now)))
-            .map_err(|e: board::LogError| e.to_string())?;
+            .map_err(|e: board::WriteError| e.cause.to_string())?;
     }
     Ok(id.to_owned())
 }

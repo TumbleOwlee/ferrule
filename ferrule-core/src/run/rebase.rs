@@ -5,7 +5,7 @@
 use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
-use crate::card::board::{LogError, State};
+use crate::card::board::{State, WriteError};
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::git;
@@ -213,7 +213,7 @@ pub(crate) fn prepare(
     let (state, wt, branch, stages) = db.read(|r| {
         Ok::<_, rusqlite::Error>((
             r.state(slug)?,
-            r.worktree(layout, slug, slug)?,
+            r.run(layout, slug).worktree()?,
             r.field(slug, "branch")?,
             r.stages(slug)?,
         ))
@@ -246,8 +246,10 @@ pub(crate) fn prepare(
     if dirty {
         return Ok(Err(Pre::Dirty));
     }
-    if let Some((_, id, _)) = stages.iter().find(|(_, _, s)| *s == State::InProgress) {
-        return Ok(Err(Pre::State { card: id.clone() }));
+    if let Some(card) = stages.iter().find(|card| card.state == State::InProgress) {
+        return Ok(Err(Pre::State {
+            card: card.id.clone(),
+        }));
     }
     let base = if let Some(b) = base {
         b.to_owned()
@@ -356,7 +358,7 @@ pub fn rebase(
         };
         w.record(slug, &entry, now)
     })
-    .map_err(|e: LogError| Error::from(e))?;
+    .map_err(|e: WriteError| Error::from(e))?;
     Ok(Ok(Rebased::Done {
         head,
         mapped: pairs.len(),

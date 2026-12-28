@@ -7291,3 +7291,264 @@ fn it_rebase_checks_the_line_even_when_nothing_changes() {
     assert_eq!(wt_head(&p), head);
     assert_eq!(cards(&p), before);
 }
+
+/// The run's output, its exit code and what it wrote to stderr.
+fn failed(run: Run) -> (String, Option<i32>, String) {
+    let out = run.output();
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// RU-R-092, RU-R-093 — `ci wait` that cannot write `ci.log` ends with exit
+/// 4, names the file and blames no host.
+#[test]
+fn it_ci_wait_names_an_unwritable_log() {
+    let (p, _) = pushed_run();
+    p.gh.serve(&["pr", "checks", "34", "--watch"], "build\tpass\t1s\tu\n");
+    std::fs::create_dir(p.run_dir().join("ci.log")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["ci", "wait", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("ci.log"), "{err}");
+    for text in [out, err] {
+        assert!(!text.contains("reason=host"), "{text}");
+        assert!(!text.contains("login and network"), "{text}");
+    }
+}
+
+/// RU-R-092, RU-R-093 — `pr feedback route` that cannot write the feedback
+/// file ends with exit 4, names it and logs no `feedback=`.
+#[test]
+fn it_feedback_route_names_an_unwritable_file() {
+    let (p, _) = pushed_run();
+    serve(&p.gh, &graphql("34"), &threads("src/client.rs"));
+    std::fs::create_dir(p.run_dir().join("pr-feedback.md")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["pr", "feedback", "route", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("pr-feedback.md"), "{err}");
+    assert!(!out.contains("reason=host"), "{out}");
+    assert!(!p.ok(&["board", "show", "demo"]).contains("feedback="));
+}
+
+/// RU-R-092, RU-R-094 — push-level checks that cannot run end `pr push` with
+/// exit 4, name the checks and push nothing.
+#[test]
+fn it_push_names_checks_that_cannot_run() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    let log = p.run_dir().join("gauntlet.log");
+    let _ = std::fs::remove_file(&log);
+    std::fs::create_dir(&log).unwrap();
+    let head = p.origin_head("feat/demo");
+    let (out, code, err) = failed(p.ferrule(&["pr", "push", "demo"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("push-level checks"), "{err}");
+    assert!(!out.contains("reason=host"), "{out}");
+    assert_eq!(p.origin_head("feat/demo"), head);
+}
+
+/// RU-R-093 — `stage replan start` that cannot write its snapshot names it.
+#[test]
+fn it_replan_names_an_unwritable_snapshot() {
+    let (p, _) = pushed_run();
+    std::fs::create_dir(p.run_dir().join("plan.prev.md.tmp")).unwrap();
+    let (out, code, err) = failed(p.ferrule(&["stage", "replan", "demo", "start"]));
+    assert_eq!(code, Some(4), "{out}{err}");
+    assert!(err.contains("plan.prev.md.tmp"), "{err}");
+}
+
+/// A run without a worktree of its own: `feat/demo` checked out in the root,
+/// one stage in review with its commit in the card. Answers the commit.
+fn rooted_run(p: &Project, stage_fields: &[&str]) -> String {
+    git(&p.root, &["checkout", "-q", "-b", "feat/demo"]);
+    seed_card(
+        &p.root,
+        "demo",
+        "inprogress",
+        &["worktree=", "branch=feat/demo"],
+    );
+    seed_card(&p.root, "demo.s1", "inreview", stage_fields);
+    std::fs::create_dir_all(p.root.join("src")).unwrap();
+    std::fs::write(p.root.join("src/client.rs"), "s1\n").unwrap();
+    git(&p.root, &["add", "."]);
+    git(&p.root, &["commit", "-qm", "s1"]);
+    let sha = git(&p.root, &["rev-parse", "--short", "HEAD"]);
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo.s1",
+        &[&format!("commit={sha}")],
+    );
+    sha
+}
+
+/// GW-R-163 — the commit is found in the project root when the run has no
+/// worktree.
+#[test]
+fn it_verify_works_without_a_worktree() {
+    let p = Project::new();
+    let sha = rooted_run(&p, &[]);
+    let got = p.ferrule(&["stage", "verify", "demo", "s1", &sha]).text();
+    assert_eq!(got, "sha=ok\nexit=0");
+}
+
+/// GA-R-207 — the stage's spec change is read from the project root when the
+/// run has no worktree.
+#[test]
+fn it_tier_works_without_a_worktree() {
+    let p = Project::new();
+    rooted_run(&p, &["tier=batched"]);
+    std::fs::write(
+        p.root.join("docs/specs/modbus/requirements.md"),
+        "**MB-R-001** — The client connects again.\n",
+    )
+    .unwrap();
+    let got = p.ferrule(&["stage", "tier", "demo", "s1"]).text();
+    assert!(got.starts_with("tier=own "), "{got}");
+    assert!(got.contains("promoted=spec-change"), "{got}");
+    assert!(got.ends_with("exit=0"), "{got}");
+}
+
+/// Runs `ferrule` expecting a file error: exit 4 with `file` named on stderr.
+fn fails_on_file(p: &Project, args: &[&str], file: &Path) {
+    let out = p.ferrule(args).output();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(4), "{err}");
+    assert!(err.contains(file.to_str().unwrap()), "{err}");
+}
+
+/// GA-E-055, RU-R-093 — a result file that cannot be removed leaves no event, so the
+/// rerun logs each once.
+#[test]
+fn it_gate_ready_logs_once_after_a_result_file_failure() {
+    let p = loop_project();
+    both_checks(&p);
+    next_checks(&p);
+    let file = p.run_dir().join("check-zoom-out.md");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    fails_on_file(&p, &["gate", "ready", "demo", "arch"], &file);
+    assert_eq!(design_lines(&p), 0);
+    std::fs::remove_dir(&file).unwrap();
+    p.ok(&["gate", "ready", "demo", "arch"]);
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-055, RU-R-093 — a loop file that cannot be replaced stays as it is and no event
+/// is logged.
+#[test]
+fn it_gate_ready_keeps_the_loop_file_when_it_cannot_be_replaced() {
+    let p = loop_project();
+    both_checks(&p);
+    next_checks(&p);
+    let file = p.run_dir().join("check-loop.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let tmp = p.run_dir().join("check-loop.md.tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    fails_on_file(&p, &["gate", "ready", "demo", "arch"], &file);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    assert_eq!(design_lines(&p), 0);
+    std::fs::remove_dir(&tmp).unwrap();
+    let got = p.ok(&["gate", "ready", "demo", "arch"]);
+    assert!(got.contains("run=2"), "{got}");
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-056, RU-R-093 — a result file that cannot be marked leaves its event out, so
+/// the rerun logs it once.
+#[cfg(unix)]
+#[test]
+fn it_gate_change_logs_once_after_a_file_failure() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = change_project();
+    let file = p.run_dir().join("check-zoom-out.md");
+    let mode = |m| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o444);
+    if std::fs::OpenOptions::new().append(true).open(&file).is_ok() {
+        return;
+    }
+    let args = ["gate", "change", "demo", "arch", "--", "change", "C2"];
+    fails_on_file(&p, &args, &file);
+    assert_eq!(design_lines(&p), 1);
+    assert!(
+        p.ok(&["board", "show", "demo"])
+            .contains("design-check scope=comprehension")
+    );
+    mode(0o644);
+    p.ok(&args);
+    assert_eq!(design_lines(&p), 2);
+}
+
+/// GA-E-038, RU-R-093 — the approval stays when a result file cannot be removed, and
+/// the repeated approval removes the files without a further event.
+#[test]
+fn it_approve_keeps_the_approval_when_a_check_file_stays() {
+    let p = change_project();
+    let file = p.run_dir().join("check-zoom-out.md");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let args = ["gate", "approve", "demo", "arch"];
+    fails_on_file(&p, &args, &file);
+    let shown = p.ok(&["board", "show", "demo"]);
+    assert!(shown.contains("arch: 2026-10-05"), "{shown}");
+    let logged = design_lines(&p);
+    std::fs::remove_dir(&file).unwrap();
+    check_file(&p, "check-zoom-out.md", &["z"]);
+    p.ok(&args);
+    assert_eq!(design_lines(&p), logged);
+    assert!(!file.exists());
+    assert!(!p.run_dir().join("check-comprehension.md").exists());
+}
+
+/// The `pushed=` lines on the run's cards.
+fn pushed_lines(p: &Project) -> usize {
+    ["demo", "demo.s0", "demo.s1"]
+        .iter()
+        .map(|c| p.ok(&["board", "show", c]).matches("pushed=").count())
+        .sum()
+}
+
+const OFF_BRANCH: &str = "push=refused reason=off-branch want=feat/demo hint=check out feat/demo in \
+     the run's worktree, then push again\nexit=1";
+
+/// GW-R-164 — the head is the stage's verified commit, but the branch holds
+/// a newer one.
+#[test]
+fn it_push_refuses_a_detached_worktree() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    std::fs::write(p.worktree().join("src/more.rs"), "more\n").unwrap();
+    git(&p.worktree(), &["add", "."]);
+    git(&p.worktree(), &["commit", "-qm", "more"]);
+    git(&p.worktree(), &["checkout", "-q", "--detach", "HEAD~1"]);
+    let origin = p.origin_head("feat/demo");
+    let pushed = pushed_lines(&p);
+    assert!(pushed > 0);
+    assert_eq!(push_text(&p), OFF_BRANCH);
+    assert_eq!(p.origin_head("feat/demo"), origin);
+    assert_eq!(pushed_lines(&p), pushed);
+}
+
+/// GW-R-164 — the refusal comes before the one for a dirty worktree.
+#[test]
+fn it_push_refuses_another_branch() {
+    let (p, _) = pushed_run();
+    git(&p.worktree(), &["checkout", "-q", "-b", "other"]);
+    std::fs::write(p.worktree().join("loose.txt"), "loose\n").unwrap();
+    let origin = p.origin_head("feat/demo");
+    let pushed = pushed_lines(&p);
+    assert_eq!(push_text(&p), OFF_BRANCH);
+    assert_eq!(p.origin_head("feat/demo"), origin);
+    assert_eq!(pushed_lines(&p), pushed);
+}
+
+/// A worktree that is gone has no branch to compare.
+#[test]
+fn it_push_without_a_worktree_says_dirty() {
+    let (p, _) = pushed_run();
+    std::fs::remove_dir_all(p.worktree()).unwrap();
+    let got = push_text(&p);
+    assert!(got.starts_with("push=refused reason=dirty hint="), "{got}");
+}

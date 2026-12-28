@@ -672,14 +672,20 @@ mod tests {
 
     #[test]
     fn ut_write_rolls_back_on_error() {
-        use crate::card::board::{CardError, State};
+        use crate::card::board::{Cause, State, WriteError};
 
         let mut board = Board::memory().unwrap();
         let r = board.write(|w| {
             w.create("r", State::Open, &[], "t")?;
             w.create("r", State::Open, &[], "t")
         });
-        assert!(matches!(r, Err(CardError::Exists)));
+        assert!(matches!(
+            r,
+            Err(WriteError {
+                cause: Cause::Exists,
+                ..
+            })
+        ));
         assert_eq!(board.read(|r| r.state("r")).unwrap(), None);
     }
 

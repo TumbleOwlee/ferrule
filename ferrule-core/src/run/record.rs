@@ -1,11 +1,14 @@
 //! A run's parent card read by what its fields mean. Typed reads treat an
-//! empty field as absent; [`RunRecord::field`] reads the stored value.
+//! empty field as absent. [`RunRecord::field`] reads the stored value.
+//! [`RunRecord::text`] reads an empty value as none.
 //! Nothing is cached, so a read after a write sees the write.
 
 use std::path::PathBuf;
 
 use crate::artifacts::RunDir;
-use crate::card::board::{self, State};
+use crate::card::board::{self, Event, State};
+use crate::card::stage::StageCard;
+use crate::card::typed::Name;
 use crate::issue::filing::EpicId;
 use crate::pr::publish::numbers;
 use crate::project::Layout;
@@ -52,8 +55,13 @@ impl RunRecord<'_> {
         })
     }
 
+    /// Whether the run has a card.
+    pub fn exists(&self) -> Result<bool, store::Error> {
+        Ok(self.reader.state(self.slug)?.is_some())
+    }
+
     pub fn branch(&self) -> Result<Option<String>, store::Error> {
-        Ok(self.field("branch")?.filter(|v| !v.is_empty()))
+        self.text("branch")
     }
 
     /// The first reference of the `issue` field.
@@ -96,21 +104,45 @@ impl RunRecord<'_> {
     /// The lowest stage still open, in progress or in review.
     pub fn open_stage(&self) -> Result<Option<u32>, store::Error> {
         Ok(self
-            .reader
-            .stages(self.slug)?
+            .stages()?
             .into_iter()
-            .find(|(_, _, st)| *st != State::Done)
-            .map(|(n, _, _)| n))
+            .find(|card| card.state != State::Done)
+            .map(|card| card.n))
     }
 
-    /// The run's worktree; an empty `worktree` field is the project root.
+    /// The run's worktree: its `worktree` field, or its default place under
+    /// `.ferrule/worktrees/`. An empty field is the project root.
     pub fn worktree(&self) -> Result<PathBuf, store::Error> {
-        self.reader.worktree(self.layout, self.slug, self.slug)
+        Ok(self.field("worktree")?.map_or_else(
+            || self.layout.worktree(self.slug),
+            |w| self.layout.resolve(&w),
+        ))
     }
 
     /// The stored field, an empty value included.
     pub fn field(&self, key: &str) -> Result<Option<String>, store::Error> {
         self.reader.field(self.slug, key)
+    }
+
+    /// The field's value, an empty one as none.
+    pub fn text(&self, key: &str) -> Result<Option<String>, store::Error> {
+        Ok(self.field(key)?.filter(|v| !v.is_empty()))
+    }
+
+    /// The events of these names on the run's card.
+    pub fn events(&self, names: &[Name]) -> Result<Vec<Event>, store::Error> {
+        self.reader.events(self.slug, names)
+    }
+
+    /// The run's stage cards in stage order.
+    pub fn stages(&self) -> Result<Vec<StageCard>, store::Error> {
+        self.reader.stages(self.slug)
+    }
+
+    /// For the reads only one command makes.
+    #[must_use]
+    pub fn reader(&self) -> &Reader<'_> {
+        self.reader
     }
 
     /// The run's directory.
@@ -229,6 +261,42 @@ mod tests {
                 .unwrap();
             assert_eq!(ask(&db, &layout, |r| r.kind().unwrap()), kind);
         }
+    }
+
+    /// Pins that `text` reads an empty value as none and `field` gives it
+    /// back.
+    #[test]
+    fn ut_record_text_drops_an_empty_value() {
+        let (db, layout) = board_with(&[("kind", ""), ("branch", "feat/r")]);
+        ask(&db, &layout, |r| {
+            assert_eq!(r.text("kind").unwrap(), None);
+            assert_eq!(r.field("kind").unwrap().as_deref(), Some(""));
+            assert_eq!(r.text("branch").unwrap().as_deref(), Some("feat/r"));
+            assert_eq!(r.text("none").unwrap(), None);
+        });
+    }
+
+    /// Pins that a run exists with its card only.
+    #[test]
+    fn ut_record_exists_with_a_card() {
+        let (db, layout) = board_with(&[]);
+        assert!(ask(&db, &layout, |r| r.exists().unwrap()));
+        let none = db.read(|r| r.run(&layout, "other").exists()).unwrap();
+        assert!(!none);
+    }
+
+    /// Pins that `events` reads the run's card and no stage card.
+    #[test]
+    fn ut_record_reads_the_events_of_the_run_card_only() {
+        let (mut db, layout) = board_with(&[]);
+        board::create(&mut db, "r.s1", State::Done, &[], "t").unwrap();
+        for (card, id) in [("r", "AB-R-001"), ("r.s1", "AB-R-002")] {
+            let args = [id, "added", "origin=impl", "--", "why"].map(str::to_owned);
+            board::log(&mut db, card, "spec-delta", &args, "t").unwrap();
+        }
+        let got = ask(&db, &layout, |r| r.events(&[Name::SpecDelta]).unwrap());
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].card, "r");
     }
 
     /// Pins that a slice run's milestone names its epic before its `epic`

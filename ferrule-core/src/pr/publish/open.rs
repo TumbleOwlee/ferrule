@@ -10,18 +10,18 @@ impl Run<'_> {
     /// PR of the branch, one a crash left unrecorded, is adopted and its
     /// body synced, never opened twice.
     pub fn open_pr(&mut self) -> Result<(u64, bool), Error> {
-        if !self.has_card()? {
+        if !self.run.read(|r| r.exists())? {
             return Err(Error::Card);
         }
-        if let Some(n) = self.pr_number()? {
+        if let Some(n) = self.run.read(|r| r.pr())? {
             return Ok((n, false));
         }
-        let branch = self.branch()?.ok_or(Error::NoBranch)?;
-        let rendered = self.db.read(|r| {
+        let branch = self.run.read(|r| r.branch())?.ok_or(Error::NoBranch)?;
+        let rendered = self.run.read(|r| {
             body::pr(
-                r,
-                self.layout,
-                self.slug,
+                r.reader(),
+                self.run.layout,
+                self.run.slug,
                 Form::Draft,
                 &self.config.main_branch,
             )
@@ -36,13 +36,14 @@ impl Run<'_> {
                     .create_draft(&branch, &self.config.main_branch, &title, &body)?
             }
         };
-        self.set("pr", &n.to_string())?;
+        self.run.set("pr", &n.to_string())?;
         if !self
-            .events(&[Name::Pr])?
+            .run
+            .read(|r| r.events(&[Name::Pr]))?
             .iter()
             .any(|e| e.typed() == Typed::Pr(PrState::Draft))
         {
-            self.log(&Entry::Pr(PrState::Draft))?;
+            self.run.log(&Entry::Pr(PrState::Draft))?;
         }
         if adopted.is_some() {
             self.sync_body()?;
@@ -54,7 +55,7 @@ impl Run<'_> {
     /// form before, and pushes it when it differs from the PR's; `None`
     /// while the run has no PR.
     pub fn sync_body(&mut self) -> Result<Option<Sync>, Error> {
-        let Some(n) = self.pr_number()? else {
+        let Some(n) = self.run.read(|r| r.pr())? else {
             return Ok(None);
         };
         let form = if self.published()? {
@@ -62,10 +63,15 @@ impl Run<'_> {
         } else {
             Form::Draft
         };
-        let rendered = match self
-            .db
-            .read(|r| body::pr(r, self.layout, self.slug, form, &self.config.main_branch))
-        {
+        let rendered = match self.run.read(|r| {
+            body::pr(
+                r.reader(),
+                self.run.layout,
+                self.run.slug,
+                form,
+                &self.config.main_branch,
+            )
+        }) {
             Ok(r) => r,
             Err(body::Error::StageRef(t)) => return Ok(Some(Sync::Refused(t))),
             Err(e) => return Err(e.into()),

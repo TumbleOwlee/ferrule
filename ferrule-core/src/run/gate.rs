@@ -12,11 +12,12 @@
 //! ```
 
 use crate::artifacts::Artifact;
+use crate::artifacts::at;
+use crate::card::board::{self, Cause, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
 
-use crate::card::board::{self, NewCard, State};
 use crate::card::typed::{Change, Grant, Name, Typed};
 use crate::config::Config;
 use crate::git;
@@ -199,7 +200,8 @@ pub enum Error {
     Refused(GateRefusal),
     Remote(remote::Error),
     Publish(publish::Error),
-    Board(board::BatchError),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
     Io(std::io::Error),
     Sql(rusqlite::Error),
 }
@@ -226,6 +228,23 @@ impl std::error::Error for Error {
             Error::Board(e) => Some(e),
             Error::Io(e) => Some(e),
             Error::Sql(e) => Some(e),
+        }
+    }
+}
+
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Refused(GateRefusal::Card),
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -267,7 +286,7 @@ fn write_lines(path: &Path, lines: &[String]) -> std::io::Result<()> {
     if lines.is_empty() {
         return Ok(());
     }
-    std::fs::write(path, format!("{}\n", lines.join("\n")))
+    std::fs::write(path, format!("{}\n", lines.join("\n"))).map_err(|e| at(path, e))
 }
 
 /// What `run init` starts a run on.
@@ -380,10 +399,9 @@ pub fn init(
         fields,
         log,
     };
-    db.write(|w| w.create_all(&[card], now))
-        .map_err(Error::Board)?;
+    db.write(|w| Ok::<_, Error>(w.create_all(&[card], now)?))?;
     let dir = layout.run_dir(slug);
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|e| at(&dir, e))?;
     let run = layout.run(slug);
     if let Some(item) = &item {
         write_lines(
@@ -772,16 +790,9 @@ fn approve_gate2(
     let branch = recorded
         .or_else(|| gate2.branch.clone())
         .unwrap_or_else(|| format!("feat/{slug}"));
-    let mut run = publish::Run {
-        db,
-        layout,
-        config,
-        slug,
-        now,
-        hosts,
-    };
+    let mut run = publish::Run::new(db, layout, config, slug, now, hosts);
     out.issue = Some(run.file_run(reuse)?.0);
-    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     super::ensure_worktree(layout, &wt, &branch, &config.main_branch)
         .map_err(|e| Error::Refused(GateRefusal::Worktree(e)))?;
     out.worktree = Some(
@@ -803,27 +814,30 @@ fn approve_gate2(
     let existing = db.read(|r| r.stages(slug))?;
     let fresh: Vec<PlanStage> = stages
         .into_iter()
-        .filter(|s| !existing.iter().any(|(n, _, _)| *n == s.n))
+        .filter(|s| !existing.iter().any(|card| card.n == s.n))
         .collect();
     let cards = stage_cards(slug, &fresh, &stops, &tiers, &branch);
-    let moved = db.write(|w| {
-        w.set_all(slug, &fields)
-            .map_err(|e| board::BatchError::Card(slug.to_owned(), e))?;
+    db.write(|w| {
+        w.set_all(slug, &fields)?;
         w.move_card(slug, State::InProgress, now, &|_, _| false)
-            .map_err(|e| board::BatchError::Move(slug.to_owned(), e))?;
-        w.create_all(&cards, now)
-    });
-    match moved {
-        Ok(()) => {}
-        Err(board::BatchError::Move(_, board::MoveError::Sql(e))) => return Err(Error::Sql(e)),
-        Err(e @ board::BatchError::Move(_, board::MoveError::Log(_))) => {
-            return Err(Error::Board(e));
-        }
-        Err(board::BatchError::Move(..)) => return Err(Error::Refused(GateRefusal::Move)),
-        Err(e) => return Err(Error::Board(e)),
-    }
+            .map_err(refused_move)?;
+        Ok::<_, Error>(w.create_all(&cards, now)?)
+    })?;
     out.stages = Some(db.read(|r| r.stages(slug))?.len());
     Ok(())
+}
+
+/// A move the board forbids is a refused gate. Every other cause converts.
+fn refused_move(e: WriteError) -> Error {
+    match e.cause {
+        Cause::Refused { .. } => Error::Refused(GateRefusal::Move),
+        Cause::NoCard
+        | Cause::Exists
+        | Cause::BadId
+        | Cause::Field(_)
+        | Cause::Rejected(_)
+        | Cause::Sql(_) => e.into(),
+    }
 }
 
 /// Records `approval`: its date, what was shown, and
@@ -903,43 +917,28 @@ pub fn approve(
         fields.push(("plan-stop".to_owned(), "yes".to_owned()));
     }
     let stop = matches!(gate, Gate::Arch | Gate::Epic);
-    let checks = if stop && !out.recorded {
-        check::pending(layout, slug, check::Answer::Approve)
-    } else {
-        Vec::new()
-    };
+    let answer_step = stop.then(|| check::Loop::load(layout, slug).approved());
     // The fields and what was shown in one transaction, the log lines
     // last: a refused line leaves the gate unapproved.
     db.write(|w| {
         if !fields.is_empty() {
-            w.set_all(slug, &fields).map_err(|e| match e {
-                board::CardError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Card(slug.to_owned(), e)),
-            })?;
+            w.set_all(slug, &fields)?;
         }
         for e in &seen {
-            w.record(slug, e, now).map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+            w.record(slug, e, now)?;
         }
-        for l in &checks {
-            w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                .map_err(|e| match e {
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                })?;
+        for l in answer_step
+            .iter()
+            .filter(|_| !out.recorded)
+            .flat_map(check::Step::events)
+        {
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
-        w.record(slug, &Entry::Approved(gate), now)
-            .map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+        w.record(slug, &Entry::Approved(gate), now)?;
         Ok::<_, Error>(())
     })?;
-    if stop {
-        check::clear(layout, slug)?;
-        check::Loop::remove(layout, slug)?;
+    if let Some(answer_step) = &answer_step {
+        answer_step.apply()?;
     }
     out.record = bodies(&seen);
     Ok(out)
@@ -982,9 +981,9 @@ fn stop_open(r: &Reader<'_>, slug: &str, gate: Gate) -> Result<(), Error> {
 }
 
 /// Records a `change` answer at the arch or epic stop: refused `Card`,
-/// `Order`, `State`, `Answered`; else the design-check lines in one
-/// `db.write`. No result file is removed: each result logged is marked so a
-/// later answer logs it no more.
+/// `Order`, `State`, `Answered`. Else each check's design-check line is logged
+/// in its own transaction, together with the mark on its result file. No
+/// result file is removed. A marked result is logged no more.
 ///
 /// # Errors
 /// A refusal, or a board or file failure.
@@ -997,23 +996,18 @@ pub fn change(
     now: &str,
 ) -> Result<Changed, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
-    let marked: Vec<check::Check> = check::Check::ALL
-        .into_iter()
-        .filter(|&c| check::is_marked(layout, slug, c))
-        .collect();
-    let logged = check::pending(layout, slug, check::Answer::Change(answer));
-    db.write(|w| {
-        for l in &logged {
-            w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                .map_err(|e| match e {
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                })?;
-        }
-        Ok::<_, Error>(())
-    })?;
-    for l in &logged {
-        check::mark(layout, slug, l.check)?;
+    let lp = check::Loop::load(layout, slug);
+    let marked = lp.already_logged();
+    let mut logged = Vec::new();
+    for step in lp.changed(answer) {
+        db.write(|w| {
+            for l in step.events() {
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
+            }
+            step.apply()?;
+            Ok::<_, Error>(())
+        })?;
+        logged.extend_from_slice(step.events());
     }
     let results = check::Check::ALL
         .into_iter()
@@ -1055,68 +1049,27 @@ pub fn ready(
     now: &str,
 ) -> Result<Ready, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
-    let mut lp = check::Loop::load(layout, slug);
-    if lp.passed_back == Some(lp.run) {
-        let mut logged = Vec::new();
-        for (i, check) in check::Check::ALL.into_iter().enumerate() {
-            if let Some(n) = lp.results[i] {
-                let fixed = verdict.fixed_count(check, n);
-                lp.fixed[i] += fixed;
-                logged.push(check::Logged {
-                    check,
-                    findings: n,
-                    changed: 0,
-                    fixed,
-                    round: Some(lp.run),
-                });
-            }
+    let (run, step) = check::Loop::load(layout, slug).ready(verdict);
+    // The files change last, so their failure logs nothing.
+    let removed = db.write(|w| {
+        for l in step.events() {
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
-        let mut seen = std::collections::BTreeSet::new();
-        for &(check, id) in &verdict.needs_user {
-            if !seen.insert((check.letter(), id)) {
-                continue;
-            }
-            let text = lp.passed(check).nth(id.wrapping_sub(1)).map(str::to_owned);
-            if let Some(text) = text {
-                lp.needs_user.push(check::Marked { check, text });
-            }
-        }
-        db.write(|w| {
-            for l in &logged {
-                w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                    .map_err(|e| match e {
-                        board::LogError::Sql(e) => Error::Sql(e),
-                        e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                    })?;
-            }
-            Ok::<_, Error>(())
-        })?;
-        lp.run += 1;
-        lp.passed_back = None;
-        lp.results = [None, None];
-        lp.passed.clear();
-    } else {
-        lp = check::Loop::fresh();
-    }
-    let removed = check::clear(layout, slug)?;
-    lp.save(layout, slug)?;
-    Ok(Ready {
-        gate,
-        removed,
-        run: lp.run,
-    })
+        Ok::<_, Error>(step.apply()?)
+    })?;
+    Ok(Ready { gate, removed, run })
 }
 
 /// The stage a re-plan starts from: the lowest without a commit, or, when
 /// every stage has one (asked at gate 4), the next free number.
 fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
     let stages = r.stages(slug)?;
-    for (n, id, _) in &stages {
-        if r.last_value(id, Name::Commit)?.is_none() {
-            return Ok(*n);
+    for card in &stages {
+        if card.commit.is_none() {
+            return Ok(card.n);
         }
     }
-    Ok(stages.iter().map(|(n, _, _)| n + 1).max().unwrap_or(1))
+    Ok(stages.iter().map(|card| card.n + 1).max().unwrap_or(1))
 }
 
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
@@ -1129,7 +1082,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
     let run = layout.run(slug);
     let plan = run.path(Artifact::Plan);
     if plan.is_file() {
-        std::fs::copy(plan, &snapshot)?;
+        std::fs::copy(plan, &snapshot).map_err(|e| at(&snapshot, e))?;
     }
     let started = db.write(|w| {
         let Some(st) = w.state(slug)? else {
@@ -1138,31 +1091,19 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
         let from = replan_from(w, slug)?;
         // The run rejoins at gate 4, which is approved anew.
         let gates = [("gate4".to_owned(), String::new())];
-        w.set_all(slug, &gates).map_err(|e| match e {
-            board::CardError::Sql(e) => Error::Sql(e),
-            _ => Error::Refused(GateRefusal::Card),
-        })?;
+        w.set_all(slug, &gates)?;
         if st != State::InProgress {
             w.move_card(slug, State::InProgress, now, &|_, _| false)
-                .map_err(|e| match e {
-                    board::MoveError::Sql(e) => Error::Sql(e),
-                    e @ board::MoveError::Log(_) => {
-                        Error::Board(board::BatchError::Move(slug.to_owned(), e))
-                    }
-                    _ => Error::Refused(GateRefusal::Move),
-                })?;
+                .map_err(refused_move)?;
         }
-        w.record(slug, &Entry::Replan { from }, now)
-            .map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+        w.record(slug, &Entry::Replan { from }, now)?;
         Ok(from)
     });
     match started {
         Ok(from) => {
             if snapshot.is_file() {
-                std::fs::rename(&snapshot, run.path(Artifact::PlanPrev))?;
+                let prev = run.path(Artifact::PlanPrev);
+                std::fs::rename(&snapshot, &prev).map_err(|e| at(&prev, e))?;
             }
             Ok(from)
         }
@@ -1211,19 +1152,20 @@ pub fn replan_approve(
     let mut relog = Vec::new();
     let on_board = db.read(|r| r.stages(slug))?;
     let total = on_board.len();
-    for (n, id, _) in on_board {
+    for card in on_board {
+        let n = card.n;
         if n < from {
             continue;
         }
         // A stage committed after the first uncommitted one is work on the
         // branch: its card stays, and the new plan may not reuse its number.
-        if db.read(|r| r.last_value(&id, Name::Commit))?.is_some() {
+        if card.commit.is_some() {
             if fresh.iter().any(|s| s.n == n) {
                 return Err(Error::Refused(GateRefusal::Committed(n)));
             }
             continue;
         }
-        for e in db.read(|r| r.events(&id, &[Name::SpecDelta]))? {
+        for e in db.read(|r| r.events(&card.id, &[Name::SpecDelta]))? {
             if let Typed::SpecDelta {
                 id: eid,
                 change: Some(Change::Added),
@@ -1238,7 +1180,7 @@ pub fn replan_approve(
                 });
             }
         }
-        delete.push(id);
+        delete.push(card.id);
     }
     if total == delete.len() && fresh.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStageLeft));
@@ -1251,15 +1193,13 @@ pub fn replan_approve(
     let cards = stage_cards(slug, &fresh, &all_stops, &tiers, &branch);
     db.write(|w| {
         for entry in &relog {
-            w.record(slug, entry, now)
-                .map_err(|e| board::BatchError::Log(slug.to_owned(), e))?;
+            w.record(slug, entry, now)?;
         }
         for id in &delete {
             w.remove(id)?;
         }
-        w.create_all(&cards, now)
-    })
-    .map_err(Error::Board)?;
+        Ok::<_, Error>(w.create_all(&cards, now)?)
+    })?;
     Ok((from, cards.len()))
 }
 

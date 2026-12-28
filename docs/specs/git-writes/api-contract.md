@@ -50,6 +50,7 @@
 - `push=refused reason=diverged local=<sha> remote=<sha> hint=<fix>`
 - `push=refused reason=lease remote=<sha|none> pushed=<sha|none> hint=<fix>` — the remote head is not the one ferrule last pushed (GW-R-051).
 - `push=refused reason=rebasing hint=<fix>` — a rebase is in progress in the run's worktree (GW-R-061).
+- `push=refused reason=off-branch want=<branch> hint=<fix>` — the run's worktree is not on the run's branch, checked after `rebasing` and before `dirty` and `sha` (GW-R-164).
 
 ## ferrule pr push output
 

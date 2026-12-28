@@ -75,6 +75,7 @@ pub(super) fn cleanup(slug: &str, out: &mut impl Write) -> io::Result<u8> {
         Err(ArchiveError::Card) => Refusal::card("cleanup"),
         Err(ArchiveError::Io(e)) => return Err(e),
         Err(ArchiveError::Sql(e)) => return Err(internal(e)),
+        Err(e @ ArchiveError::Board(_)) => return Err(internal(e)),
     };
     refuse(out, &refusal)
 }

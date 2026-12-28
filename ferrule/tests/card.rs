@@ -485,6 +485,7 @@ fn it_move_follows_the_board_rules() {
     ferrule(p, &["board", "move", "nosuch.s1", "done"]).golden("card-move-no-card");
 }
 
+/// BO-R-031 — a key the card's kind does not take answers `reason=key`.
 #[test]
 fn it_new_and_set_validate_fields() {
     let dir = tempfile::tempdir().unwrap();
@@ -497,7 +498,7 @@ fn it_new_and_set_validate_fields() {
     );
     assert_eq!(
         run(&["board", "new", "r.s1", "split=[5]"]),
-        "card-new=reject reason=key key=split hint=a stage card takes only title, blocked-by, files, branch, worktree, stop, tier\nexit=2"
+        "card-new=reject reason=key key=split hint=a stage card takes only title, blocked-by, files, branch, stop, tier\nexit=2"
     );
     assert_eq!(
         run(&["board", "set", "r", "split=[6]", "gate2=2026-10-03"]),
@@ -1350,4 +1351,94 @@ fn it_board_dump_leaves_the_board_unchanged() {
     let _ = dump(p.path(), &[]);
     let _ = dump(p.path(), &["--archived", "--state", "done"]);
     assert_eq!(snapshot(), before);
+}
+
+const STAGE_HINT: &str =
+    "hint=a stage card takes only title, blocked-by, files, branch, stop, tier";
+
+/// BO-R-030, BO-R-031 — `new` and `set` refuse `worktree` on a stage card as
+/// a key it does not take.
+#[test]
+fn it_a_stage_card_takes_no_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    new(p, &["r"]);
+    let run = |args: &[&str]| ferrule(p, args).text();
+
+    assert_eq!(
+        run(&["board", "new", "r.s1", "worktree=/x"]),
+        format!("card-new=reject reason=key key=worktree {STAGE_HINT}\nexit=2")
+    );
+    new(p, &["r.s1"]);
+    assert_eq!(
+        run(&["board", "set", "r.s1", "worktree=/x"]),
+        format!("card-set=reject reason=key key=worktree {STAGE_HINT}\nexit=2")
+    );
+    assert_eq!(run(&["board", "field", "r.s1", "worktree"]), "exit=0");
+}
+
+/// BO-R-031 — a field only ferrule sets on the other kind of card is refused
+/// as a key.
+#[test]
+fn it_a_field_of_the_other_kind_is_refused_as_a_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    new(p, &["r"]);
+    new(p, &["r.s1"]);
+
+    let set = ferrule(p, &["board", "set", "r.s1", "gate2=2026-10-03"]).text();
+    assert!(
+        set.starts_with("card-set=reject reason=key key=gate2"),
+        "{set}"
+    );
+    let made = ferrule(p, &["board", "new", "q", "tier=own"]).text();
+    assert!(
+        made.starts_with("card-new=reject reason=key key=tier"),
+        "{made}"
+    );
+}
+
+/// BO-E-015 — import loads a stage card without its `worktree` field.
+#[test]
+fn it_import_skips_the_worktree_of_a_stage_card() {
+    let board = tempfile::tempdir().unwrap();
+    for state in ["inprogress", "open"] {
+        std::fs::create_dir(board.path().join(state)).unwrap();
+    }
+    std::fs::write(
+        board.path().join("inprogress/demo.md"),
+        "---\nid: demo\nworktree: w\n---\n",
+    )
+    .unwrap();
+    std::fs::write(
+        board.path().join("open/demo.s1.md"),
+        "---\nid: demo.s1\nparent: demo\ntitle: T\nworktree: w\n---\n",
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let run = |args: &[&str]| ferrule(p, args).text();
+
+    assert_eq!(
+        run(&["board", "import", board.path().to_str().unwrap()]),
+        "import=ok cards=2\nexit=0"
+    );
+    assert_eq!(run(&["board", "field", "demo", "worktree"]), "w\nexit=0");
+    assert_eq!(run(&["board", "field", "demo.s1", "worktree"]), "exit=0");
+    assert_eq!(run(&["board", "field", "demo.s1", "title"]), "T\nexit=0");
+}
+
+/// BO-R-030, BO-R-031, BO-E-016 — `board set` with an empty `worktree` on a
+/// stage card is refused.
+#[test]
+fn it_board_set_cannot_clear_a_stage_worktree() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    new(p, &["r"]);
+    new(p, &["r.s1"]);
+
+    assert_eq!(
+        ferrule(p, &["board", "set", "r.s1", "worktree="]).text(),
+        format!("card-set=reject reason=key key=worktree {STAGE_HINT}\nexit=2")
+    );
 }

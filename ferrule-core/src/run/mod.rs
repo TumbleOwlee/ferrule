@@ -10,6 +10,7 @@ pub mod commit;
 pub mod diverged;
 pub mod gate;
 pub mod gauntlet;
+pub mod handle;
 pub mod ids;
 pub mod inspect;
 pub mod live;
@@ -25,13 +26,11 @@ pub mod testproof;
 pub mod tier;
 
 use crate::artifacts::Artifact;
-use crate::card::board::LogError;
+use crate::card::board::{Cause, State, WriteError};
 use crate::card::entry::Entry;
-use crate::card::vocab::Reject;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::card::board::State;
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::project::Layout;
@@ -43,8 +42,8 @@ use crate::{artifacts, git};
 pub enum Error {
     /// The run or stage has no card.
     Card,
-    /// The board rejected a log line ferrule wrote.
-    Rejected(Reject),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
     Sql(rusqlite::Error),
 }
 
@@ -52,7 +51,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Card => f.write_str("the run or stage has no card"),
-            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Error::Board(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
         }
     }
@@ -62,7 +61,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Card => None,
-            Error::Rejected(r) => Some(r),
+            Error::Board(e) => Some(e),
             Error::Sql(e) => Some(e),
         }
     }
@@ -74,12 +73,19 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl From<LogError> for Error {
-    fn from(e: LogError) -> Self {
-        match e {
-            LogError::Card => Error::Card,
-            LogError::Reject(r) => Error::Rejected(r),
-            LogError::Sql(e) => Error::Sql(e),
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -164,7 +170,7 @@ pub fn sha_check(
     if r.state(slug)?.is_none() || r.state(&card)?.is_none() {
         return Ok(Err(Mismatch::Card));
     }
-    let wt = r.worktree(layout, slug, &card)?;
+    let wt = r.run(layout, slug).worktree()?;
     let Some(full) = git::commit(&wt, sha) else {
         return Ok(Err(Mismatch::Missing));
     };
@@ -211,7 +217,7 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
     let root = &layout.root;
     let mut differ = Vec::new();
     let branch = r.field(slug, "branch")?.filter(|b| !b.is_empty());
-    let wt = r.worktree(layout, slug, slug)?;
+    let wt = r.run(layout, slug).worktree()?;
     if r.field(slug, "gate2")?.is_some_and(|g| !g.is_empty()) {
         let registered = git::out(root, &["worktree", "list", "--porcelain"]).is_some_and(|out| {
             out.lines()
@@ -240,8 +246,9 @@ pub fn reconcile(r: &Reader<'_>, layout: &Layout, slug: &str) -> Result<Reconcil
                 .is_some_and(|r| git::is_ancestor(root, sha, r))
     };
     let mut next = None;
-    for (n, id, state) in r.stages(slug)? {
-        match r.last_value(&id, Name::Commit)? {
+    for card in r.stages(slug)? {
+        let (n, state) = (card.n, card.state);
+        match card.commit {
             Some(sha) => {
                 if git::commit(root, &sha).is_none() {
                     differ.push(format!("commit s{n} {sha} does not exist"));
@@ -333,13 +340,12 @@ pub fn stage_base(
     me: u32,
     main: &str,
 ) -> rusqlite::Result<Option<String>> {
-    let mut base = None;
-    for (_, id, _) in r.stages(slug)?.iter().rev().filter(|(n, _, _)| *n < me) {
-        base = r.last_value(id, Name::Commit)?;
-        if base.is_some() {
-            break;
-        }
-    }
+    let base = r
+        .stages(slug)?
+        .into_iter()
+        .rev()
+        .filter(|card| card.n < me)
+        .find_map(|card| card.commit);
     let base = base.or_else(|| git::merge_base(wt, "HEAD", main));
     let base = base.filter(|b| git::commit(wt, b).is_some());
     let Some(b) = base.as_deref() else {
@@ -369,7 +375,6 @@ fn decide(
         return Ok(None);
     }
     let sid = format!("s{me}");
-    let card = format!("{slug}.{sid}");
     let run = layout.run(slug);
     if run.needs_user() {
         return Ok(Some(Stop::NeedsUser));
@@ -383,7 +388,7 @@ fn decide(
     if threads > 0 {
         return Ok(Some(Stop::PrThreads(threads)));
     }
-    if r.field(&card, "stop")?.as_deref() == Some("yes") {
+    if r.stage(slug, me)?.is_some_and(|s| s.stop) {
         return Ok(Some(Stop::PlanMarked));
     }
     Ok(None)
@@ -432,7 +437,16 @@ mod tests {
         .unwrap();
         let late = "2026-10-05T09:00".repeat(12);
         let e = stage_stop(&mut db, &layout, &Config::default(), "demo", 1, 0, &late).unwrap_err();
-        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(
+            matches!(
+                e,
+                Error::Board(WriteError {
+                    cause: Cause::Rejected(_),
+                    ..
+                })
+            ),
+            "{e}"
+        );
         assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

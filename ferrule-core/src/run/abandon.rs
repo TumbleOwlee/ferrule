@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use super::archive::{self, CiCheck, CleanupRefusal, Seal};
-use super::check::{self, Answer};
+use super::check;
 use super::diverged::{Remote, remote_head};
 use crate::git;
 use crate::project::Layout;
@@ -328,7 +328,7 @@ pub fn abandon(
     let checks = if arch.is_some() {
         vec![]
     } else {
-        check::pending(layout, slug, Answer::Abandon)
+        check::Loop::load(layout, slug).abandoned()
     };
     let seal = Seal {
         worktree: plan.worktree.map(|p| p.to_string_lossy().into_owned()),

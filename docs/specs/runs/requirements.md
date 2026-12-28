@@ -205,3 +205,13 @@
 **RU-R-076** — The metrics line records the run's kind, `kind=<plain|epic|slice|request>`, in place of `lane=`.
 
 **RU-R-077** — `ferrule run metrics` reports, per check, the number of checks run and the totals of findings, changed and fixed.
+
+## Host failures
+
+**RU-R-091** — A command that answers `reason=host` when GitHub fails answers `reason=not-found` instead when GitHub says that the issue or PR does not exist.
+
+**RU-R-092** — A command that fails on a local step, such as writing a run file or starting the checks that `ferrule pr push` runs before it pushes, never answers `reason=host`.
+
+**RU-R-093** — A command that cannot write a file of the run's directory ends with an internal error (exit 4) that names the file.
+
+**RU-R-094** — When the checks that `ferrule pr push` runs before it pushes cannot run because of a local error, it ends with an internal error (exit 4) that names the checks.

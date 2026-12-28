@@ -67,6 +67,7 @@ Output:
       order. `fixed` resolves the thread; `declined` leaves it open. <open> is
       the file's threads minus the fixed ones. The same line is printed, with
       exit 1, when a post fails part way (the earlier ones stay posted).
+      The same line is printed, with exit 4, when the file cannot be written.
       Each step done is written into the file under its reply as
       `posted: replied` (posted) or `posted: resolved` (fixed and resolved);
       a rerun skips what a `posted:` line records and counts it, so nothing
@@ -140,7 +141,7 @@ fn fetch(config: &Config, pr: &ItemRef, file: &Path, out: &mut impl Write) -> io
         Ok(f) => f,
         Err(e) => return refuse(out, &e.refusal("feedback")),
     };
-    std::fs::write(file, f.file(&board::now()))?;
+    std::fs::write(file, f.file(&board::now())).map_err(|e| named(file, &e))?;
     writeln!(
         out,
         "pr={pr} state={} draft={} threads={} file={}",
@@ -150,6 +151,11 @@ fn fetch(config: &Config, pr: &ItemRef, file: &Path, out: &mut impl Write) -> io
         file.display()
     )?;
     Ok(exit::OK)
+}
+
+/// `e` with the file it happened on in front.
+fn named(file: &Path, e: &io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", file.display()))
 }
 
 fn reply(
@@ -194,6 +200,10 @@ fn reply(
                 .hint("a `reply: fixed` thread needs <stage> <sha>, the pushed head")
                 .exit(Exit::Usage);
             refuse(out, &r)
+        }
+        Ok(Err(AnswerError::File(a, e))) => {
+            writeln!(out, "{}", line(a))?;
+            Err(named(file, &e))
         }
         Ok(Err(AnswerError::Host(a, thread, e))) => {
             writeln!(out, "{}", line(a))?;

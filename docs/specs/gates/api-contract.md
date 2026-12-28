@@ -56,6 +56,7 @@
 
 - no `--lane` flag (GA-R-120)
 - agent topics `check-comprehension` and `check-zoom-out` (GA-R-145, GA-R-148)
+- `{worktree}` in a topic prints as the absolute path of the run's worktree (GA-R-208, GA-E-057, GA-E-058)
 
 ## ferrule prompt render
 

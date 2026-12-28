@@ -2,6 +2,8 @@
 //! worktree and moves its cards and artifacts into a compressed archive,
 //! and the export that writes an archive back out as files.
 
+use crate::artifacts::at;
+use crate::card::board::{self, Cause, Event, WriteError};
 use crate::card::entry::Entry;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
@@ -12,7 +14,6 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use rusqlite::{OptionalExtension, params};
 
-use crate::card::board::{self, Event};
 use crate::card::typed::Typed;
 use crate::git;
 use crate::project::Layout;
@@ -130,6 +131,8 @@ pub enum Error {
     Refused(CleanupRefusal),
     Io(std::io::Error),
     Sql(rusqlite::Error),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
 }
 
 impl std::fmt::Display for Error {
@@ -140,6 +143,7 @@ impl std::fmt::Display for Error {
             Error::Refused(r) => write!(f, "refused: {}", r.as_str()),
             Error::Io(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
+            Error::Board(e) => write!(f, "{e}"),
         }
     }
 }
@@ -149,6 +153,7 @@ impl std::error::Error for Error {
         match self {
             Error::Io(e) => Some(e),
             Error::Sql(e) => Some(e),
+            Error::Board(e) => Some(e),
             Error::Card | Error::Ci(_) | Error::Refused(_) => None,
         }
     }
@@ -157,6 +162,23 @@ impl std::error::Error for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Sql(e)
+    }
+}
+
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
+        }
     }
 }
 
@@ -227,8 +249,8 @@ pub fn record(w: &Writer<'_>, slug: &str, now: &str, check: CiCheck) -> Result<S
     let parent = w.events(slug, &[])?;
     let stages = w.stages(slug)?;
     let mut stage_events = Vec::new();
-    for (_, id, _) in &stages {
-        stage_events.extend(w.events(id, &[])?);
+    for card in &stages {
+        stage_events.extend(w.events(&card.id, &[])?);
     }
     let start = parent
         .iter()
@@ -642,7 +664,7 @@ pub fn cleanup(
             issue: None,
         });
     }
-    let wt = db.read(|r| r.worktree(layout, slug, slug))?;
+    let wt = db.read(|r| r.run(layout, slug).worktree())?;
     let branch = if wt.is_dir() {
         Some(worktree_clean(&wt).map_err(Error::Refused)?)
     } else {
@@ -819,10 +841,10 @@ pub(crate) fn seal(
         let has_parent = w.state(slug)?.is_some();
         if has_parent {
             for l in &s.checks {
-                record_line(w, slug, &Entry::DesignCheck(l.clone()), now)?;
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
             }
             if s.abandoned {
-                record_line(w, slug, &Entry::Abandoned, now)?;
+                w.record(slug, &Entry::Abandoned, now)?;
             }
             record(w, slug, now, s.check)?;
         }
@@ -830,7 +852,7 @@ pub(crate) fn seal(
         if has_parent {
             cards.push(slug.to_owned());
         }
-        cards.extend(w.stages(slug)?.into_iter().map(|(_, id, _)| id));
+        cards.extend(w.stages(slug)?.into_iter().map(|card| card.id));
         if cards.is_empty() && !run_dir.is_dir() {
             return Ok(None);
         }
@@ -865,15 +887,6 @@ pub(crate) fn seal(
     };
     finish(db, layout, slug, &todo)?;
     Ok(id)
-}
-
-/// Appends a line the clean-up writes; a rejected one is an internal error.
-fn record_line(w: &Writer<'_>, slug: &str, entry: &Entry, now: &str) -> Result<(), Error> {
-    w.record(slug, entry, now).map_err(|e| match e {
-        board::LogError::Card => Error::Card,
-        board::LogError::Sql(e) => Error::Sql(e),
-        board::LogError::Reject(r) => Error::Io(std::io::Error::other(r.to_string())),
-    })
 }
 
 /// A run's archives as `(id, archived_at)`, oldest first.
@@ -919,9 +932,9 @@ pub fn export(
         }
         let path = dest.join(&rel);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            std::fs::create_dir_all(parent).map_err(|e| at(parent, e))?;
         }
-        std::fs::write(&path, decompress(&data)?)?;
+        std::fs::write(&path, decompress(&data)?).map_err(|e| at(&path, e))?;
     }
     Ok(Some((id, dest.to_path_buf())))
 }
@@ -1104,6 +1117,29 @@ mod tests {
         };
         let id = super::seal(&mut s, &layout, "r", "2026-10-04T12:00", spec).unwrap();
         (s, id)
+    }
+
+    /// BO-R-029 — a clean-up line that is rejected fails as a board write,
+    /// not as a run file.
+    #[test]
+    fn ut_a_rejected_cleanup_line_is_a_board_error() {
+        let mut s = card(&[], &[]);
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let spec = Seal {
+            worktree: None,
+            branch: None,
+            check: CiCheck::Exempt,
+            abandoned: true,
+            checks: vec![],
+        };
+        let late = "2026-10-05T09:00".repeat(12);
+        let e = super::seal(&mut s, &layout, "r", &late, spec).unwrap_err();
+        assert!(matches!(e, Error::Board(_)), "{e}");
+        assert!(
+            e.to_string().starts_with("the log refused its own line: "),
+            "{e}"
+        );
     }
 
     /// BO-R-028 — archives list oldest first, each with its run card before
