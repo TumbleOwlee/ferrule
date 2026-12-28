@@ -8,6 +8,8 @@ Brief: path of `{run_dir}/spec-diff.md` (none for a non-behavior change — the 
 
 Read `spec-diff.md` whole (it is the brief). Then the code its scenarios run through: the existing types, traits and modules of the affected packages — what the design needs, never a whole crate.
 
+`{run_dir}/diagnosis.md` present (a bug fix): read it whole. The design removes the cause it names, not the symptom.
+
 ## Grilling
 
 Surface every structural decision via the orchestrator in `{run_dir}/question.md` (`## Questions`) and end turn on `status=question file=… count=<n>`. Typical decisions: extend an existing type or add one; trait or enum dispatch; interface choices (`&self` or `&mut self`, owned or borrowed, sync or async, generic or `dyn`, what a method returns on failure); who owns what (and the lifetimes that shape the API); which crate; sync/async boundary; for a replacement, migrate, wrap or remove the old component; any public surface (signatures, error variants, config keys) — the user sees it.

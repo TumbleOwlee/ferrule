@@ -665,3 +665,23 @@ fn it_install_upgrades_a_lock_without_allow() {
     let line = lock.lines().find(|l| l.starts_with("allow = [")).unwrap();
     assert!(line.contains("\"Bash(ferrule stage commit)\""), "{line}");
 }
+
+/// GA-R-224, GA-R-225 — the prober agent is installed with its write guard and
+/// the rules that keep the user's checkout and secret values out of reach.
+#[test]
+fn it_install_writes_the_prober_agent() {
+    let dir = repo();
+    let root = dir.path();
+    let out = ferrule(root, &["install"]);
+    assert!(out.ends_with("exit=0"), "{out}");
+    let agent = std::fs::read_to_string(root.join(".claude/agents/fe-prober.md")).unwrap();
+    for want in [
+        "matcher: \"Write|Edit\"",
+        "/.ferrule/ferrule hook prober",
+        "- Work in `<scratch>` only.",
+        "never let one change a file outside `<scratch>`.",
+        "- Write no secret value (password, token, key) into a run file.",
+    ] {
+        assert!(agent.contains(want), "missing {want}\n{agent}");
+    }
+}

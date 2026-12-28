@@ -10,6 +10,8 @@ Brief: path of `{run_dir}/spec-diff.md` (none for a non-behavior change), path o
 
 Read both files whole. `architecture.md` is the target: every new or changed component gets a stage, no stage builds a component it doesn't name. Start from its `## Code map`: its excerpts are verbatim — cite them, never copy them into steps, never re-read a file to confirm one. Read code only for what the map does not hold. Build to its `## Interfaces`, but only what its `## Public surface` lists binds; bodies, private helpers, stage order and other signature details are yours. A structural change the plan needs (a component added, split or dropped, a public-surface change, different ownership) is not yours: end turn on `status=arch-gap reason=<what and why>`, stay running; the orchestrator resumes `fe-architect`, then you — re-read only its changed sections.
 
+`{run_dir}/diagnosis.md` present (a bug fix): read it whole. The stage that fixes the cause gets the regression test at the place `## Regression test` names.
+
 ## Interview before drafting
 
 Surface every plan-shaped decision (stage boundaries, test strategy, file layout — structure is settled in `architecture.md`) via the orchestrator, with a recommendation, in `{run_dir}/question.md` (`## Questions`) and end turn on `status=question file=… count=<n>`. No plan until every decision is resolved.

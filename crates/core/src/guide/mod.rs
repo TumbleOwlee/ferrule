@@ -71,6 +71,7 @@ topics! {
     Approval "approval",
     Question "question",
     Gate1 "gate1",
+    Diagnosis "diagnosis",
     Architecture "architecture",
     Epic "epic",
     Gate2 "gate2",
@@ -98,6 +99,7 @@ topics! {
     ReviewerPlan "reviewer-plan",
     CheckComprehension "check-comprehension",
     CheckZoomOut "check-zoom-out",
+    ProberDiagnosis "prober-diagnosis",
 }
 
 impl Topic {
@@ -130,6 +132,7 @@ impl Topic {
                 | Topic::ReviewerPlan
                 | Topic::CheckComprehension
                 | Topic::CheckZoomOut
+                | Topic::ProberDiagnosis
         )
     }
 }

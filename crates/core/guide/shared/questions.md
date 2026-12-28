@@ -13,3 +13,5 @@ Answer: a · b · other <text>
 ```
 
 `Why you:` is mandatory. If you cannot fill it with a real criterion, the question is yours to answer — decide, append it as a `(chosen)` line to `decisions.md`, move on.
+
+When `{run_dir}/diagnosis.md` exists and `ferrule board events {slug} --event stop` prints nothing, no stop has shown the diagnosis yet: the line after the title line is `Diagnosis: <its Cause: text> · {run_dir}/diagnosis.md`.

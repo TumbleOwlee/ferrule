@@ -220,6 +220,7 @@ pub const PARENT_FIELDS: &[&str] = &[
     "milestone",
     "slice",
     "live-repo",
+    "diagnosis",
 ];
 /// Frontmatter keys a stage card may carry. `id` and `parent` are derived.
 pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "stop", "tier"];

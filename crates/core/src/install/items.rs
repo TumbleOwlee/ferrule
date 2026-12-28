@@ -31,6 +31,10 @@ pub(super) const AGENTS: &[(&str, &str)] = &[
         "checker",
         include_str!("../../install/claude/agents/fe-checker.md"),
     ),
+    (
+        "prober",
+        include_str!("../../install/claude/agents/fe-prober.md"),
+    ),
 ];
 
 const SKILLS: &[(&str, &str)] = &[

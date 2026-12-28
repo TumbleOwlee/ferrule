@@ -14,6 +14,8 @@ Gate 1 is best effort: a shared understanding of what the feature does, not a fi
 
 Input: the user's goal, and `{run_dir}/request.md` when the user named an issue — its user stories are the starting scenarios. `{run_dir}/epic.md` present: the issue is one slice of an epic — stay inside the slice; the epic's other scenarios are out of scope, never asked. `{run_dir}/issue-spec.md` present too: ferrule wrote the issue, and it carries an approved brief (a `/fe-request` ticket) — rebuild `spec-diff.md` from it (each `## Requirements` item `- **R1** text` as ``## R1 — new · <file> `## <heading>` ``, the heading yours, each `## Scenarios` item as `## S<n>`; or, from an old body, each table row as its `## <ID>` section and `### Deferred` as `## Deferred`), then ask only what the developer's goal adds or the brief left open.
 
+`{run_dir}/diagnosis.md` present (a bug fix): read it, and base the scenarios on its cause. Append the cause to `decisions.md` as one line, `- The bug's cause: <cause>. Full diagnosis: {run_dir}/diagnosis.md (chosen) [process] — found by the diagnosis · author`, so the next approval stop shows it.
+
 Hunt actively, every batch:
 - **scenarios** — each user story as one flow, then the missing ones: failure paths, cancel/abort, empty and limit inputs, restart/reconnect, concurrent use, interaction with the area's existing features; for a replacement, what happens to the old behavior, its config and saved sessions
 - **conflicts** — existing entries the request contradicts or makes obsolete

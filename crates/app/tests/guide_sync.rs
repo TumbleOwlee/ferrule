@@ -29,6 +29,7 @@ const AGENTS: &[&[&str]] = &[
     &["reviewer", "reviewer-plan"],
     &["check-comprehension"],
     &["check-zoom-out"],
+    &["prober-diagnosis"],
 ];
 
 /// Every guide an agent reads, flattened.

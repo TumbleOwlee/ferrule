@@ -2140,8 +2140,114 @@ fn it_handoff_guide_lists_every_agent_status_and_position() {
             "| fe-planner |",
             "| fe-implementer |",
             "| fe-reviewer |",
+            "| fe-prober | `ready` (`reproduced=` yes or no) · `question`",
             "`rebased` · `merged`",
             "<gate1|checks|gate2|replan|stage|gate3|gate4|ci>",
+        ],
+    );
+}
+
+/// GA-R-217, GA-E-059 — a bug fix is diagnosed before the author is spawned,
+/// unless the user skips it. `/fe-request` never diagnoses.
+#[test]
+fn it_gate1_guide_diagnoses_a_bug_before_the_author() {
+    says(
+        "gate1",
+        &[
+            "**Bug:** a `/fe-feature` run whose goal or named issue describes wrong behavior",
+            "reads `ferrule guide show diagnosis` once the card exists, before `fe-author` is spawned.",
+            "`/fe-request` skips this.",
+        ],
+    );
+    says(
+        "diagnosis",
+        &[
+            "describes a bug gets a diagnosis before `fe-author` is spawned.",
+            "The user said to skip it → `ferrule board set demo diagnosis=skipped`",
+            "A `/fe-request` run never diagnoses.",
+            "`ferrule run scratch demo`",
+        ],
+    );
+}
+
+/// GA-R-218, GA-R-219, GA-R-220, GA-E-060 — the prober reproduces with one
+/// command it ran, reduces it and lists causes before testing any.
+#[test]
+fn it_prober_diagnosis_guide_reproduces_reduces_and_lists_causes() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Find one command that fails on the symptom the user described, and run it.",
+            "let the command repeat the trigger until it fails reliably.",
+            "Stop when dropping any remaining part makes the bug disappear.",
+            "Write 3 to 5 possible causes into `diagnosis.md`, each with a prediction a test can refute, before you test any of them.",
+        ],
+    );
+}
+
+/// GA-R-221, GA-E-061 — `diagnosis.md` states the cause and the place for the
+/// regression test, or why no test can reach the bug.
+#[test]
+fn it_diagnosis_file_states_cause_and_regression_test() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Cause: <one line, or \"unknown\" with the likeliest cause when not reproduced>",
+            "## Regression test\n<file and public interface, or why no test can reach the bug>",
+            "When no test can, say so and why.",
+        ],
+    );
+}
+
+/// GA-R-222 — the first question or approval stop shows the diagnosis, which
+/// has no stop of its own.
+#[test]
+fn it_first_stop_shows_the_diagnosis() {
+    for name in ["author", "architect", "planner"] {
+        says(
+            name,
+            &[
+                "no stop has shown the diagnosis yet: the line after the title line is `Diagnosis: <its Cause: text> · ",
+            ],
+        );
+    }
+    says(
+        "author",
+        &["Append the cause to `decisions.md` as one line"],
+    );
+    says("diagnosis", &["has no stop of its own"]);
+}
+
+/// GA-R-223 — an unreproduced bug shows what was tried and offers three answers.
+#[test]
+fn it_unreproduced_bug_offers_three_answers() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Tried:\n- <command or step> — <what it showed>",
+            "- a) supply more information",
+            "- b) continue without a reproduction",
+            "- c) end the run",
+        ],
+    );
+    says(
+        "diagnosis",
+        &[
+            "- more information → resume the same agent with it",
+            "- continue without a reproduction → ",
+            "- end the run → `ferrule guide show cleanup`, `## Abandon`",
+        ],
+    );
+}
+
+/// GA-R-248 — the diagnosis guide records the outcome on the run card.
+#[test]
+fn it_diagnosis_guide_records_the_outcome_on_the_run_card() {
+    says(
+        "diagnosis",
+        &[
+            "`status=ready reproduced=yes` → `ferrule board set demo diagnosis=reproduced`.",
+            "`reproduced=no` → `ferrule board set demo diagnosis=not-reproduced`.",
         ],
     );
 }

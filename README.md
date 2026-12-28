@@ -45,6 +45,7 @@ flowchart LR
 
 | Step | Agent | Result |
 |---|---|---|
+| Diagnosis, for a bug | `fe-prober` | The command that shows the bug, its cause and the place for the regression test |
 | Gate 1: brief | `fe-author` | Scenarios, requirements and edge cases, worked out with you in questions |
 | Architecture | `fe-architect`, `fe-checker` | Types, modules, ownership and interactions, with a short summary to approve |
 | Gate 2: plan | `fe-planner` | Stages with their files and dependencies, and fixed spec IDs |
@@ -108,7 +109,7 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 | `.ferrule/ferrule` | The shim the hooks call. It runs `ferrule`, or names the install command when it is missing |
 | `.ferrule/.gitignore` | Ignores the board, run files, worktrees and scratch checkouts |
 | `.ferrule/lefthook.yml` | The git hooks, for a project that uses lefthook |
-| `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer and reviewer |
+| `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer, reviewer and prober |
 | `.claude/skills/fe-*/SKILL.md` | The [entry points](#entry-points) |
 | `.claude/settings.json` | Hooks and permission rules, merged into your file |
 | `AGENTS.md` | A block between `<!-- ferrule:begin -->` and `<!-- ferrule:end -->` |
