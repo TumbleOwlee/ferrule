@@ -50,6 +50,7 @@
 ## ferrule prompt show
 
 - a viewer that cannot be started prints `prompt show: stdout: <path>` and the file, exit 0, as with no viewer (GA-R-114)
+- the refusal of an oversized plan.summary.md gives its lines and bytes outside the stage table (GA-R-202)
 
 ## ferrule guide show
 

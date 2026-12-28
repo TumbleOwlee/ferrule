@@ -842,3 +842,25 @@ fn it_combined_and_epic_stops_show_design_checks() {
         "{epic}"
     );
 }
+
+/// GA-R-202 — a stage table of any length is shown; text outside it is capped.
+#[test]
+fn it_show_takes_a_long_stage_table() {
+    let p = project();
+    let p = p.path();
+    let plan = art(p, "demo", "plan.summary.md");
+    let mut text = String::from("| Stage | What | Stop |\n|---|---|---|\n");
+    for n in 0..74 {
+        let _ = writeln!(text, "| s{n} | A part of the work | — |");
+    }
+    std::fs::write(&plan, &text).unwrap();
+    let show = || ferrule(p, &["prompt", "show", plan.to_str().unwrap()]);
+    let shown = show().text();
+    assert!(shown.ends_with("exit=0"), "{shown}");
+    text.extend((1..=40).map(|i| format!("- line {i}\n")));
+    std::fs::write(&plan, text).unwrap();
+    let refused = show().output();
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert!(err.contains("outside its stage table"), "{err}");
+    assert_eq!(refused.status.code(), Some(3));
+}

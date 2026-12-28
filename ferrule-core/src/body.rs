@@ -751,15 +751,29 @@ fn plan_stages(summary: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The summary rows the body shows: every row while the run has no stage card,
-/// else only the rows that have one, so the body follows the board.
+/// `(sid, what)` of the stages the body shows: every summary row while the run
+/// has no stage card, else every card in number order, so the body follows the
+/// board. A card without a summary row of its own goes by its title.
 fn listed_stages(c: &Ctx, summary: &str) -> Result<Vec<(String, String)>, Error> {
     let cards = c.r.stages(c.slug)?;
-    let mut rows = plan_stages(summary);
-    if !cards.is_empty() {
-        rows.retain(|(sid, _)| cards.iter().any(|(n, _, _)| format!("s{n}") == *sid));
+    let rows = plan_stages(summary);
+    if cards.is_empty() {
+        return Ok(rows);
     }
-    Ok(rows)
+    let mut listed = Vec::new();
+    for (n, id, _) in cards {
+        let sid = format!("s{n}");
+        let row = rows.iter().find(|(s, w)| *s == sid && !w.is_empty());
+        let what = match row {
+            Some((_, what)) => what.clone(),
+            None => {
+                c.r.field(&id, "title")?
+                    .unwrap_or_else(|| "untitled".to_owned())
+            }
+        };
+        listed.push((sid, what));
+    }
+    Ok(listed)
 }
 
 fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
@@ -833,7 +847,7 @@ fn stages(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
 
 fn review_here(c: &Ctx, summary: &str, out: &mut String) -> Result<(), Error> {
     out.push_str("## Review here\n");
-    let plan = plan_stages(summary);
+    let plan = listed_stages(c, summary)?;
     let landed: Vec<&str> =
         c.r.stages(c.slug)?
             .iter()
@@ -1123,6 +1137,53 @@ mod tests {
             })
             .unwrap();
         assert_eq!(out, "## Stages\n- [ ] Read — in review <!-- s1 -->\n\n");
+    }
+
+    /// GA-R-203, GA-R-204 — every stage with a card is listed in number order;
+    /// one without a summary row of its own goes by its card's title.
+    #[test]
+    fn ut_body_lists_every_stage_with_a_card() {
+        let mut store = crate::store::Board::memory().unwrap();
+        let cards: Vec<board::NewCard> = (0..31)
+            .map(|n| board::NewCard {
+                id: format!("demo.s{n}"),
+                state: if n == 3 { State::Done } else { State::Open },
+                fields: if n == 30 {
+                    Vec::new()
+                } else {
+                    vec![("title".into(), format!("Part {n}"))]
+                },
+                log: Vec::new(),
+            })
+            .collect();
+        crate::card::board::testing::create_all(&mut store, &cards, "2026-10-05T09:00").unwrap();
+        let summary = "| s0 | Land the spec |\n| s1–s29 | The rest | — | — | — |\n";
+        let mut out = String::new();
+        store
+            .read(|r| {
+                let layout = Layout::new(PathBuf::new());
+                let c = Ctx {
+                    r,
+                    run: r.run(&layout, "demo"),
+                    slug: "demo",
+                };
+                stages(&c, summary, &mut out).unwrap();
+                review_here(&c, summary, &mut out).unwrap();
+                Ok::<_, rusqlite::Error>(())
+            })
+            .unwrap();
+        let listed: Vec<&str> = out.lines().filter(|l| l.contains("<!-- s")).collect();
+        assert_eq!(listed.len(), 31, "{out}");
+        for (n, line) in listed.iter().enumerate() {
+            let title = match n {
+                0 => "Land the spec".to_owned(),
+                30 => "untitled".to_owned(),
+                _ => format!("Part {n}"),
+            };
+            assert!(line.contains(&format!("] {title} ")), "{line}");
+            assert!(line.ends_with(&format!("<!-- s{n} -->")), "{line}");
+        }
+        assert!(out.contains("- on the branch: Part 3 — "), "{out}");
     }
 
     #[test]

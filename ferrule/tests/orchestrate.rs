@@ -5517,6 +5517,71 @@ fn it_gate2_sets_each_stage_tier() {
     assert_eq!(tiers(&p), ["own", "batched", "skipped"]);
 }
 
+/// GA-R-203, GA-R-204 — a plan of 40 stages lists them all in the PR body, with one
+/// summary row per stage and with rows that group stages.
+#[test]
+fn it_a_plan_of_forty_stages_lists_them_all() {
+    use std::fmt::Write as _;
+
+    let title = |n: u32| {
+        if n == 0 {
+            "Land spec".to_owned()
+        } else {
+            format!("Part {n}")
+        }
+    };
+    let mut plan = String::from(
+        "# demo — plan (rev 1)\n\n## Shared\n\
+         | Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n",
+    );
+    let head = "# demo — plan summary (rev 1)\n\nDecide: 40 stages.\n\n\
+                | Stage | What | Pins | Files | Stop |\n|---|---|---|---|---|\n";
+    let mut rows = head.to_owned();
+    for n in 0..40 {
+        let blocked = if n == 0 {
+            "—".to_owned()
+        } else {
+            format!("s{}", n - 1)
+        };
+        let stop = if n == 7 { "yes — new type" } else { "—" };
+        let _ = writeln!(
+            plan,
+            "| s{n} | {} | src/part.rs | {blocked} | own | — |",
+            title(n)
+        );
+        let _ = writeln!(rows, "| s{n} | {} | — | 1 | {stop} |", title(n));
+    }
+    plan.push_str("\n## Stage s0: Land spec\n");
+    let grouped = format!(
+        "{head}| s0 | Land spec | — | 1 | — |\n| s1–s30 | The parts | — | 30 | — |\n\
+         | s31–s39 | … | — | 9 | — |\n"
+    );
+    for (summary, one_per_stage) in [(&rows, true), (&grouped, false)] {
+        let p = Project::new();
+        gate2_ready(&p, &plan);
+        let file = p.run_dir().join("plan.summary.md");
+        std::fs::write(&file, summary).unwrap();
+        if one_per_stage {
+            let shown = p.ok(&["prompt", "show", "--no-lines", file.to_str().unwrap()]);
+            assert!(shown.contains("plan.summary.md"), "{shown}");
+            let stop = p.ok(&["prompt", "render", "demo", "gate2"]);
+            assert!(stop.contains("create 40 stage cards"), "{stop}");
+        }
+        p.ok(&["gate", "approve", "demo", "gate2"]);
+        if one_per_stage {
+            assert_eq!(p.field("demo.s7", "stop"), "yes");
+        }
+        let body = p.ok(&["pr", "body", "demo", "draft"]);
+        let listed: Vec<&str> = body.lines().filter(|l| l.contains("<!-- s")).collect();
+        assert_eq!(listed.len(), 40, "{body}");
+        for (n, line) in (0..).zip(listed) {
+            assert!(line.contains(&format!("] {} ", title(n))), "{line}");
+        }
+        let full = p.ok(&["pr", "body", "demo", "full"]);
+        assert!(full.contains(" · 40 stages ·"), "{full}");
+    }
+}
+
 /// GA-R-071, S2 — a skipped stage with a risk is refused, by the plan or by
 /// an override, before anything is written.
 #[test]

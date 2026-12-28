@@ -396,6 +396,34 @@ fn serve_dashed(r: &Repo, mark: &str) {
     r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
 }
 
+/// GA-R-202, GA-R-203 — a rebuilt run of 40 stages lists them all, and its plan summary
+/// passes the size cap.
+#[test]
+fn it_rebuild_reads_forty_stages() {
+    let r = Repo::new();
+    let mut open = String::new();
+    for n in 2..40 {
+        let _ = writeln!(open, "- [ ] Part {n} — next <!-- s{n} blocked-by s1 -->");
+    }
+    let s2 = "- [ ] Render reconnecting — next <!-- s2 blocked-by s1 tier batched -->\n";
+    let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt")).unwrap();
+    assert!(text.contains(s2), "{text}");
+    let text = text
+        .replace("SHA0", &r.sha0)
+        .replace("SHA1", &r.sha1)
+        .replace(s2, &open);
+    r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+    r.rebuild();
+    let body = r.ferrule(&["pr", "body", "rb", "draft"]).text();
+    let listed = body.lines().filter(|l| l.contains("<!-- s")).count();
+    assert_eq!(listed, 40, "{body}");
+    let summary = r.root.join(".ferrule/runs/rb/plan.summary.md");
+    let shown = r
+        .ferrule(&["prompt", "show", "--no-lines", summary.to_str().unwrap()])
+        .text();
+    assert!(shown.ends_with("exit=0"), "{shown}");
+}
+
 /// GA-R-199, GA-R-200 — a done stage keeps its dashed title and its commit.
 #[test]
 fn it_rebuild_keeps_the_dashed_title_of_a_done_stage() {

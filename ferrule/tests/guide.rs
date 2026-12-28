@@ -1980,3 +1980,16 @@ fn it_issue_guides_state_the_original_request() {
         ],
     );
 }
+
+/// GA-R-205 — the plan summary's stage table never groups stages.
+#[test]
+fn it_planner_guide_wants_a_row_per_stage() {
+    for guide in ["planner", "planner-replan"] {
+        says(
+            guide,
+            &[
+                "The stage table has one row per stage of the plan, never a range such as s3–s8, however many stages there are.",
+            ],
+        );
+    }
+}

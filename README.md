@@ -368,7 +368,7 @@ allow = ["make check"]       # word prefixes it lets through; it runs only its r
 
 [thresholds]
 read_budget = 3              # read events one stage card may carry
-summary_max_lines = 25       # caps on *.summary.md and *.verdict.md
+summary_max_lines = 25       # caps on *.summary.md and *.verdict.md, the stage table of plan.summary.md not counted
 summary_max_bytes = 2048
 search_max = 40              # spec related/refs and issue search refuse more hits
 ci_wait = "2h"               # ci wait gives up on the PR's checks after this

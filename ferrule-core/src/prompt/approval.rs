@@ -7,6 +7,7 @@ use rusqlite::params;
 
 use crate::artifacts;
 use crate::config::Thresholds;
+use crate::markdown;
 use crate::project::Layout;
 use crate::store::{Board, Reader};
 
@@ -21,7 +22,9 @@ pub fn run_of(layout: &Layout, path: &Path) -> Option<String> {
 }
 
 /// Whether a user-facing summary exceeds its cap: `(lines, bytes)` when it
-/// does. Only `*.summary.md` and `*.verdict.md` are capped.
+/// does. Only `*.summary.md` and `*.verdict.md` are capped, and the stage
+/// table of `plan.summary.md`, its first outside fenced code, counts towards
+/// neither number.
 #[must_use]
 pub fn over_cap(path: &Path, text: &str, t: &Thresholds) -> Option<(usize, usize)> {
     let name = path.file_name()?.to_str()?;
@@ -29,8 +32,20 @@ pub fn over_cap(path: &Path, text: &str, t: &Thresholds) -> Option<(usize, usize
         return None;
     }
     // Lines as an editor shows them: a last line without a newline counts.
-    let lines = text.lines().count();
-    let bytes = text.len();
+    let (mut lines, mut bytes, mut table) = (0, 0, false);
+    // Only the first stage table outside fenced code is skipped.
+    let mut open = name == "plan.summary.md";
+    for (line, seen) in text.split_inclusive('\n').zip(markdown::classified(text)) {
+        if table {
+            table = line.starts_with('|');
+        } else if open && !seen.fenced && !seen.delimiter && line.starts_with("| Stage |") {
+            (table, open) = (true, false);
+        }
+        if !table {
+            lines += 1;
+            bytes += line.len();
+        }
+    }
     (lines > t.summary_max_lines || bytes > t.summary_max_bytes).then_some((lines, bytes))
 }
 
@@ -136,5 +151,33 @@ mod tests {
         // One line over the cap, the last without a newline.
         let over = "- line\n".repeat(t.summary_max_lines) + "- last";
         assert!(over_cap(Path::new("a.summary.md"), &over, &t).is_some());
+    }
+
+    /// GA-R-202 — the plan summary's stage table counts towards neither cap.
+    #[test]
+    fn ut_cap_skips_the_stage_table() {
+        let t = Thresholds::default();
+        let mut table = String::from("| Stage | What | Stop |\n|---|---|---|\n");
+        for n in 0..74 {
+            table.push_str(&["| s", &n.to_string(), " | A part of the work | — |\n"].concat());
+        }
+        let plan = Path::new("plan.summary.md");
+        assert_eq!(over_cap(plan, &table, &t), None);
+        assert!(over_cap(Path::new("architecture.summary.md"), &table, &t).is_some());
+        let rest = "- line\n".repeat(26);
+        let (before, after) = rest.split_at(7 * 3);
+        let text = [before, &table, after].concat();
+        assert_eq!(over_cap(plan, &text, &t), Some((26, rest.len())));
+        // Only the first table outside fenced code is skipped.
+        let fenced = ["```\n", &table, "```\n"].concat();
+        assert_eq!(
+            over_cap(plan, &fenced, &t),
+            Some((fenced.lines().count(), fenced.len()))
+        );
+        let second = [&table, "\n", &table].concat();
+        assert_eq!(
+            over_cap(plan, &second, &t),
+            Some((table.lines().count() + 1, table.len() + 1))
+        );
     }
 }

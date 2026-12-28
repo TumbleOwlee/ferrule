@@ -16,7 +16,7 @@ status=<token> [file=<path>] [summary=<path>] [stage=s<n>] [issue=<n>] [reason=<
 | fe-implementer | `inreview` (`delta=`) · `committed` (`sha=`, `delta=`) — `delta=` counts spec changes · `question` (`count=` decisions) · `blocked` (`reason=`) | stage card (`stage=`), `question.md` | none — the card is the summary |
 | fe-reviewer | `clean` · `findings` (`count=` blockers+majors, `user=` `Needs user` items, `stage=` list) · `blocked` | `{run_dir}/review.md` | `{run_dir}/review.verdict.md` |
 
-`file` is lossless, for the next agent: as long as it must be. `summary` is for the user: decisions and open findings only, rewritten whole on every pass, capped at 25 lines / 2 KB (`ferrule prompt show` refuses a larger one and exits 3 — the agent trims it).
+`file` is lossless, for the next agent: as long as it must be. `summary` is for the user: decisions and open findings only, rewritten whole on every pass, capped at 25 lines / 2 KB, the stage table of plan.summary.md not counted (`ferrule prompt show` refuses a larger one and exits 3 — the agent trims it).
 
 - `question` = a batch of decisions in `{run_dir}/question.md` (`ferrule guide show question`).
 - A refused ferrule command names its fix in `hint=`; `ferrule <cmd> --help` lists its outputs and refusals.

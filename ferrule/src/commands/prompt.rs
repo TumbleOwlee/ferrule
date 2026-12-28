@@ -115,8 +115,9 @@ Errors (stderr):
                        exit 1; nothing is shown; fix the path
   prompt show: refused: <file> is <n> lines / <b> bytes, cap is ...
                        exit 3; only *.summary.md and *.verdict.md are capped
-                       (`[thresholds]`); have the agent that wrote it trim
-                       it, never show the full file instead
+                       (`[thresholds]`), and the stage table of
+                       plan.summary.md does not count; have the agent that
+                       wrote it trim it, never show the full file instead
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content (summary over its cap),
 4 internal error.
 Dev build: the open that takes a copy of an older shared board prints to stderr
@@ -322,9 +323,14 @@ pub fn open(
             return Ok(Err(exit::REFUSED));
         };
         if let Some((lines, bytes)) = approval::over_cap(f, &text, &config.thresholds) {
+            let counted = if f.ends_with("plan.summary.md") {
+                " outside its stage table"
+            } else {
+                ""
+            };
             writeln!(
                 err,
-                "{label}: refused: {} is {lines} lines / {bytes} bytes, cap is {} lines / {} bytes; have the agent that wrote it trim it, never show the full file instead",
+                "{label}: refused: {} is {lines} lines / {bytes} bytes{counted}, cap is {} lines / {} bytes; have the agent that wrote it trim it, never show the full file instead",
                 f.display(),
                 config.thresholds.summary_max_lines,
                 config.thresholds.summary_max_bytes

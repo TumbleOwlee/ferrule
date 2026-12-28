@@ -2745,9 +2745,12 @@ Draft · no spec change
 Reconnect.
 
 ## Stages
+- [x] Stage 0 (<head>) <!-- s0 -->
+- [ ] Stage 1 — next <!-- s1 blocked-by s0 -->
+- [ ] Stage 2 — blocked <!-- s2 blocked-by s1 -->
 
 ## Review here
-- nothing on the branch yet — inline comments are answered once a stage lands
+- on the branch: Stage 0 — inline comments on their files are answered before the next stop
 - later stages land per their tier
 exit=0
 $ run cleanup ss
