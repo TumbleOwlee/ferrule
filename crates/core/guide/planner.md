@@ -8,7 +8,7 @@
 
 <!-- include: questions -->
 
-<!-- include: human-text -->
+<!-- include: human-text-short -->
 
 ## Decision lines
 

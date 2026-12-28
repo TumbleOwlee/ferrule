@@ -48,6 +48,7 @@ fragments! {
     Questions "questions",
     Concise "concise",
     HumanText "human-text",
+    HumanTextShort "human-text-short",
     IdCitation "id-citation",
     AuthorRole "author-role",
     ArchitectRole "architect-role",

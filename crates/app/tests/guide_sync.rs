@@ -25,7 +25,7 @@ const AGENTS: &[&[&str]] = &[
     &["author", "author-late"],
     &["architect", "architect-epic"],
     &["planner", "planner-replan"],
-    &["implementer"],
+    &["implementer", "implementer-resume"],
     &["reviewer", "reviewer-plan"],
     &["check-comprehension"],
     &["check-zoom-out"],

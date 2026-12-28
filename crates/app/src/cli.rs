@@ -33,6 +33,8 @@ Output:
   and refusals. Every command but setup refuses (stderr) with
   `ferrule=refused reason=version pinned=<v> binary=<v> hint=<fix>` when
   the binary and the project's version differ.
+  A debug build that takes its own copy of an older board says so once on
+  stderr: `ferrule=dev-copy copy=<path> shared=<n> schema=<m>`.
 
 Exit codes:
   0  done, or a negative answer that is not an error
@@ -63,8 +65,7 @@ Environment:
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
-    /// How documents print: `auto` styles them on a terminal and prints
-    /// markdown otherwise, `text` always styles, `md` never does.
+    /// Print documents styled (`text`) or as markdown (`md`).
     #[arg(
         long,
         global = true,

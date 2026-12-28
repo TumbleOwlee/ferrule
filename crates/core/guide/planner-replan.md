@@ -10,7 +10,7 @@ Read by `fe-planner` when spawned with `mode=replan from=s<n>`.
 
 <!-- include: questions -->
 
-<!-- include: human-text -->
+<!-- include: human-text-short -->
 
 ## Decision lines
 

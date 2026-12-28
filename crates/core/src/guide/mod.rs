@@ -76,6 +76,7 @@ topics! {
     Gate2 "gate2",
     Issue "issue",
     Stages "stages",
+    Blocked "blocked",
     StageReview "stage-review",
     Replan "replan",
     Feedback "feedback",
@@ -92,6 +93,7 @@ topics! {
     Planner "planner",
     PlannerReplan "planner-replan",
     Implementer "implementer",
+    ImplementerResume "implementer-resume",
     Reviewer "reviewer",
     ReviewerPlan "reviewer-plan",
     CheckComprehension "check-comprehension",
@@ -123,6 +125,7 @@ impl Topic {
                 | Topic::Planner
                 | Topic::PlannerReplan
                 | Topic::Implementer
+                | Topic::ImplementerResume
                 | Topic::Reviewer
                 | Topic::ReviewerPlan
                 | Topic::CheckComprehension

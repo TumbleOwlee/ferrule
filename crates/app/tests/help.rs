@@ -265,6 +265,26 @@ const SOURCES: &[(&str, &[&str])] = &[
 /// Tokens that are not CLI output: a file, or `file:token`, and why.
 const IGNORED: &[(&str, &str)] = &[
     (
+        "crates/app/src/commands/board.rs:ferrule=dev-copy",
+        "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/app/src/commands/board.rs:copy=",
+        "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/app/src/commands/board.rs:shared=",
+        "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/app/src/commands/board.rs:schema=",
+        "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/core/src/run/next.rs:arch=skipped",
+        "part of the command a `run:` line prints",
+    ),
+    (
         "crates/core/src/run/abandon.rs:remotes=",
         "a git log argument, not a status line",
     ),
@@ -1068,77 +1088,15 @@ fn it_abandon_help_says_confirm_only_on_the_users_word() {
     assert!(help.contains("user's word"), "{help}");
 }
 
-/// The dev-copy notice line, backticks included, as the help prints it.
-const DEV_COPY: &str = "`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`";
-
-/// Commands that open the board, so may print the dev-copy notice.
-const BOARD_OPENERS: &[&str] = &[
-    "run init",
-    "board dump",
-    "run reconcile",
-    "run live-check",
-    "run rebase",
-    "run merge",
-    "run rebuild",
-    "run abandon",
-    "run cleanup",
-    "run metrics",
-    "run status",
-    "run diff",
-    "run log",
-    "run export",
-    "gate approve",
-    "gate change",
-    "gate ready",
-    "gate next",
-    "stage red",
-    "stage pins",
-    "stage verify",
-    "stage stop",
-    "stage replan",
-    "ci gauntlet",
-    "ci wait",
-    "spec render",
-    "spec next",
-    "prompt show",
-    "prompt render",
-    "issue body",
-    "issue post",
-    "pr body",
-    "pr open",
-    "pr push",
-    "pr publish",
-    "pr feedback route",
-    "guide show",
-    "hook shell",
-    "hook session-start",
-    "board events",
-    "board field",
-    "board import",
-    "board list",
-    "board log",
-    "board move",
-    "board new",
-    "board set",
-    "board show",
-    "stage commit",
-];
-
-/// The help of every command that opens the board names the dev-copy notice.
+/// GA-R-215 — the root help alone describes the dev-copy notice.
 #[test]
-fn it_every_board_opening_command_names_the_dev_copy_notice() {
-    let missing: Vec<&str> = BOARD_OPENERS
-        .iter()
-        .copied()
-        .filter(|c| !help_of(c).contains(DEV_COPY))
-        .collect();
-    assert!(missing.is_empty(), "no dev-copy notice in: {missing:?}");
-}
-
-/// The `board vocab` help has no dev-copy notice: it never opens the board.
-#[test]
-fn it_board_vocab_help_has_no_dev_copy_notice() {
-    assert!(!help_of("board vocab").contains("ferrule=dev-copy"));
+fn it_only_the_root_help_names_the_dev_copy_notice() {
+    const DEV_COPY: &str = "`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`";
+    let root = Run::new(["--help"]).output();
+    assert!(String::from_utf8_lossy(&root.stdout).contains(DEV_COPY));
+    for command in ["run init", "board list", "gate next", "stage commit"] {
+        assert!(!help_of(command).contains("dev-copy"), "{command}");
+    }
 }
 
 /// The `stage commit` help lists `--add`, its refusal and its conflict with `--adopt`.

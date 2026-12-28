@@ -28,7 +28,7 @@ Start with `ferrule guide show gate1` (a non-behavior change: `ferrule guide sho
 | Architecture | `architecture` |
 | Epic, slice run | `epic` |
 | Gate 2 — plan and tracking issue | `gate2`, `issue` |
-| Implement | `stages`, `stage-review` |
+| Implement | `stages`, `stage-review`, `blocked` |
 | PR feedback | `feedback` |
 | Spec changes, split | `spec-changes`, `split` |
 | Gate 3 — branch review | `gate3` |

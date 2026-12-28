@@ -25,7 +25,7 @@ In these rows a Jira issue stands as its bare key: `issue KEY-1 is not open`.
 
 No `pr` on the card: the draft never opened; the next `ferrule pr push {slug}` opens it.
 
-A run whose PR conflicts with its base → `ferrule run rebase {slug}` or `ferrule run merge {slug}`, then `ferrule pr push {slug}`; a `rebase=conflict` or `merge=conflict` goes to the implementer as `ferrule guide show stages` says.
+A run whose PR conflicts with its base → `ferrule run rebase {slug}` or `ferrule run merge {slug}`, then `ferrule pr push {slug}`; a `rebase=conflict` or `merge=conflict` goes to the implementer as `ferrule guide show blocked` says.
 
 Report differences first. Agree → resume. Disagree → stop and report.
 

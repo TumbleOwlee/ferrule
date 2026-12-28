@@ -95,111 +95,46 @@ Refusals:
                                    (not-found), a bad reference (ref, exit 2)
 The approve=refused lines end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
-Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.
 See: ferrule guide show approval";
 
 /// Shown after `ferrule gate next --help`.
 const NEXT_AFTER_LONG_HELP: &str = "\
 Statuses each position takes:
-  gate1    ready, no-diff, question. size=epic marks a brief too big for one
-           run
-  gate2    ready, findings, clean, question, arch-gap, split, behavior-change,
-           new, reuse (with issue=<n>). Clean and findings count=0 need
-           minors=<n>
-  replan   ready, findings, clean, question, arch-gap, split, behavior-change.
-           Clean and findings count=0 need minors=<n>
-  stage    findings (with count=<n>), clean. Clean and findings count=0 need
-           minors=<n>
-  gate3    findings (with count=<n>), clean. Clean and findings count=0 need
-           minors=<n>
-  gate4    ready, question
-  ci       ci=<exit code of gh pr checks>
-  checks   done, none: the checkers' lines are taken but not decided on. The
-           decision reads the result files and `check-loop.md`
+  gate1         ready, no-diff, question. size=epic marks an epic
+  gate2         ready, findings, clean, question, arch-gap, split,
+                behavior-change, new, reuse (with issue=<n>)
+  replan        ready, findings, clean, question, arch-gap, split,
+                behavior-change
+  stage, gate3  findings, clean
+  gate4         ready, question
+  ci            ci=<exit code of gh pr checks>
+  checks        done, none. The result files decide, not the status
+findings needs count=<n>. clean and findings count=0 need minors=<n>.
+Example: ferrule gate next <slug> gate2 status=ready file=plan.md
 
 Output, in order:
-  logged: <event>                  An event logged on the card:
-                                   `plan-review=findings count=<n> round=<r> [minors=<n>]`,
-                                   `plan-review=clean round=<r> [minors=<n>]`,
-                                   `review=<n>-open scope=branch`,
-                                   `review=<n>-open scope=<stage|batch> round=<k>`,
-                                   `review=clean scope=<stage|batch> [minors=<n>]`,
-                                   `review=<n>-resolved [minors=<n>]`,
-                                   `review=clean [minors=<n>]`,
-                                   `replan=pre-authorized`, `ci=<code>`,
-                                   `spawn agent=plan-reviewer` (gate2, replan:
-                                   ready), `spawn agent=architect` or
-                                   `spawn agent=planner` (gate1). A status line that repeats the
-                                   newest event of the run's review cycle is a
-                                   retry: nothing is logged again, no round is
-                                   used up and `next=` is the same.
-  next=<word> [reason=<why>]       The one next action:
-    arch             gate1: a brief of 2 or 3 entries: spawn the architect,
-                     no stop
-    plan             gate1: a brief of 0 or 1 entries: run `board set <slug>
-                     arch=skipped`, spawn the planner, no stop
-    relay            question: relay the question file to the user
-    arch-gap         spawn the architect, then resume the planner
-    split            handle the split request
-    behavior-change  back to the spec author
-    review           spawn the plan reviewer
-    follow-up        spawn the plan reviewer again after findings
-    revise           plan review found issues (rounds 1 and 2): resume the
-                     planner with the review file
-    issue            plan review is done (clean, findings count=0, or findings
-                     in round 3): ask the spec author for the tracking issue
-    stop             show the stop and wait for the user's approval (gate1: a
-                     brief of more than 3 entries, or size=epic)
-    notice           show the notice, then go on as if approved
-    fix              stage: findings are open. Gate3: findings are open.
-                     Ci: CI is red
-    minors           a clean review left minors (`next=minors then=<word>`):
-                     resume the implementer (stage, gate3) or the planner
-                     (gate2, replan) to fix them, no re-review. then=
-                     names the step whose run:/do:/guide: lines follow
-    stage-stop       stage clean, or gate3 clean with a stage not done:
-                     decide its stop
-    pr               gate3 clean on every stage: spawn the spec author for
-                     the PR body
-    done             ci=0: clean up the run
-    pass-back        checks: a finding is left and the run is below the third
-                     (`next=pass-back run=<k>`): the findings are copied into
-                     `check-loop.md` and relayed to the architect
-    stop             checks: no finding, or the third run: show the stop
-  reason=<why>                     Why `stop` stops, or `pr` has `needs-user`.
-                                   `minors` carries the reason of the step it
-                                   precedes.
-                                   gate2 stops for: size (a brief of more
-                                   than 3 entries), no-arch-stop, plan-stop
-                                   (asked for at the architecture stop),
-                                   needs-user and reuse. A re-plan stops for: not-gate4,
-                                   needs-user and arch-moved. Otherwise it
-                                   logs
-                                   replan=pre-authorized and gives `notice`.
-  run: <command>                   A command to run now, slug filled in
-  do: <what>                       What to do next (spawn, resume, show)
+  logged: <event>       An event logged on the card. Repeating the newest
+                        status line logs nothing and gives the same next=
+  next=<word> [reason=<why>]
+                        The one next action. next=minors then=<word>: fix the
+                        minors first, no re-review, then do <word>.
+                        next=pass-back run=<k>: the findings of check run <k>
+                        go to the architect
+  run: <command>        Run it now
+  do: <what>            Do it next
   guide: ferrule guide show <topic> --slug <slug>
-                                   The topic to read before acting
-Errors:
-  run-next=refused reason=card     No such run (exit 1). Check the slug with
-                                   `ferrule board list`
-  run-next=refused reason=unknown at=<pos> status=<word>
-                                   The position does not take that status
-                                   (exit 2). The list above has the valid ones
-  usage: ferrule gate next <slug> <pos> status=<word>  (stderr, exit 2)
-                                   The status line lacks status= (ci=<code>
-                                   at ci), ci= is no exit code, issue= is
-                                   neither a number nor new, or findings
-                                   lacks a numeric count=
-The run-next lines end in ` hint=<fix>`.
-A log line the vocabulary rejects is a bug, not a refusal: exit 4.
-Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
-
-Example:
-  ferrule gate next <slug> gate2 status=ready file=plan.md
-Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
+                        Read it before acting
+Why next=stop stops:
+  gate2         size (more than 3 entries), no-arch-stop, plan-stop (asked
+                for at the architecture stop), needs-user, reuse
+  replan        not-gate4, needs-user, arch-moved
+  Otherwise next=notice: show the notice and go on as approved. At replan it
+  logs replan=pre-authorized.
+Refusals, each ending in ` hint=<fix>`:
+  run-next=refused reason=card                              exit 1
+  run-next=refused reason=unknown at=<pos> status=<word>    exit 2
+A status line that lacks a needed key prints a usage line on stderr, exit 2.
+Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.";
 
 const CHANGE_AFTER_LONG_HELP: &str = "\
 Usage: ferrule gate change <slug> <arch|epic> -- <answer>
@@ -222,9 +157,7 @@ Output:
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 
 Example:
-  ferrule gate change <slug> arch -- change C2 and Z1
-Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
+  ferrule gate change <slug> arch -- change C2 and Z1";
 
 const READY_AFTER_LONG_HELP: &str = "\
 Usage: ferrule gate ready <slug> <arch|epic> [--fixed <IDs>] [--needs-user <IDs>]
@@ -246,9 +179,7 @@ Output:
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 
 Example:
-  ferrule gate ready <slug> arch
-Dev build: the open that takes a copy of an older shared board prints to stderr
-`ferrule=dev-copy copy=<path> shared=<n> schema=<m>`. The exit code is unchanged.";
+  ferrule gate ready <slug> arch";
 
 #[derive(Debug, Subcommand)]
 pub enum GateCommand {

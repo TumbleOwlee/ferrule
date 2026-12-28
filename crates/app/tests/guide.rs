@@ -482,9 +482,9 @@ fn it_guides_widen_checks_before_an_unreviewed_commit() {
 
 /// GW-R-036 — an adopted commit takes the stage checks, its tier and its review point.
 #[test]
-fn it_stages_guide_routes_an_adopted_commit_through_its_tier() {
+fn it_blocked_guide_routes_an_adopted_commit_through_its_tier() {
     says(
-        "stages",
+        "blocked",
         &[
             "The adopted commit then takes the stage checks, `ferrule stage tier` and its review point like any commit",
         ],
@@ -502,8 +502,9 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
         .lines()
         .find(|l| l.contains("reason=diverged local=<sha> remote=<sha>"))
         .unwrap_or_else(|| panic!("{text}"));
-    assert!(line.contains("Question and blocked stage"), "{line}");
+    assert!(line.contains("ferrule guide show blocked"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("--local <sha> --remote <sha>"))
@@ -521,11 +522,11 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
 
 /// GW-R-016, GW-R-152, GW-R-155 — the blocked stop's `1: a` rebases, `1: b` merges the remote head, `1: c` pushes again, `1: d` halts the run.
 #[test]
-fn it_stages_guide_rebases_or_pushes_again_after_a_divergence() {
+fn it_blocked_guide_rebases_or_pushes_again_after_a_divergence() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("--local <sha> --remote <sha>"))
@@ -556,9 +557,10 @@ fn it_stages_guide_sends_a_sha_refusal_to_the_sha_stop() {
         .lines()
         .find(|l| l.contains("reason=sha mismatch=<why>"))
         .unwrap_or_else(|| panic!("{text}"));
-    assert!(line.contains("Question and blocked stage"), "{line}");
+    assert!(line.contains("ferrule guide show blocked"), "{line}");
     assert!(line.contains("never a re-plan"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
@@ -572,11 +574,11 @@ fn it_stages_guide_sends_a_sha_refusal_to_the_sha_stop() {
 
 /// GW-R-090, GW-R-091, S4 — the sha stop's `1: a` continues with the first uncommitted stage and pushes after its commit, `1: b` pushes again, `1: c` halts the run.
 #[test]
-fn it_stages_guide_continues_or_pushes_again_after_a_sha_refusal() {
+fn it_blocked_guide_continues_or_pushes_again_after_a_sha_refusal() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
@@ -603,11 +605,11 @@ fn it_stages_guide_continues_or_pushes_again_after_a_sha_refusal() {
 
 /// GW-R-058 — a rebase conflict goes to the implementer of the newest committed stage.
 #[test]
-fn it_stages_guide_sends_a_rebase_conflict_to_the_implementer() {
+fn it_blocked_guide_sends_a_rebase_conflict_to_the_implementer() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("`rebase=conflict paths=<n>`"))
@@ -619,11 +621,11 @@ fn it_stages_guide_sends_a_rebase_conflict_to_the_implementer() {
 
 /// GW-R-060 — `status=rebased` reruns the rebase command, then pushes.
 #[test]
-fn it_stages_guide_reruns_the_rebase_after_status_rebased() {
+fn it_blocked_guide_reruns_the_rebase_after_status_rebased() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("`status=rebased` →"))
@@ -638,11 +640,11 @@ fn it_stages_guide_reruns_the_rebase_after_status_rebased() {
 
 /// GW-R-147 — a merge conflict goes to the implementer of the newest committed stage.
 #[test]
-fn it_stages_guide_sends_a_merge_conflict_to_the_implementer() {
+fn it_blocked_guide_sends_a_merge_conflict_to_the_implementer() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("`merge=conflict paths=<n>`"))
@@ -653,11 +655,11 @@ fn it_stages_guide_sends_a_merge_conflict_to_the_implementer() {
 
 /// GW-R-150 — `status=merged` reruns the merge command, then pushes.
 #[test]
-fn it_stages_guide_reruns_the_merge_after_status_merged() {
+fn it_blocked_guide_reruns_the_merge_after_status_merged() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
-    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
     let bullet = text
         .lines()
         .find(|l| l.contains("`status=merged` →"))
@@ -681,7 +683,7 @@ fn it_implementer_guide_resolves_a_merge_without_concluding_it() {
         &[
             "guide",
             "show",
-            "implementer",
+            "implementer-resume",
             "--slug",
             "demo",
             "--section",
@@ -725,7 +727,7 @@ fn it_implementer_guide_resolves_only_the_conflicted_files() {
         &[
             "guide",
             "show",
-            "implementer",
+            "implementer-resume",
             "--slug",
             "demo",
             "--section",
@@ -1239,7 +1241,7 @@ fn it_implementer_guide_blocks_a_clean_nothing_staged() {
 
 /// GW-R-038, S2 — a blocked reason that suggests `--adopt` takes the blocked stop, and `1: a` adopts.
 #[test]
-fn it_stages_guide_routes_an_adopt_suggestion_to_the_blocked_stop() {
+fn it_blocked_guide_routes_an_adopt_suggestion_to_the_blocked_stop() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
@@ -1247,7 +1249,7 @@ fn it_stages_guide_routes_an_adopt_suggestion_to_the_blocked_stop() {
         root,
         &[
             "guide",
-            "stages",
+            "blocked",
             "--slug",
             "demo",
             "--section",
@@ -2097,5 +2099,49 @@ fn it_guides_state_the_rules_for_text_people_read() {
     assert!(
         reviewer.contains("follows `## Text for people`; a violation is a minor"),
         "{reviewer}"
+    );
+}
+
+/// GA-R-213, GA-R-214 — text for a feedback round, a conflict or a stop sits in a topic of its own, named where it applies.
+#[test]
+fn it_guides_load_rare_steps_on_demand() {
+    says(
+        "implementer",
+        &[
+            "a `pr-feedback.md` path → `ferrule guide show implementer-resume --section 'PR feedback'`",
+            "a `rebase=conflict` line → `ferrule guide show implementer-resume --section 'Rebase conflict'`",
+            "a `merge=conflict` line → `ferrule guide show implementer-resume --section 'Merge conflict'`",
+        ],
+    );
+    says(
+        "stages",
+        &[
+            "`status=question`, `status=blocked`, `status=rebased`, `status=merged`, a refused push that names a stop, `rebase=conflict` or `merge=conflict` → `ferrule guide show blocked`",
+        ],
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let implementer = ok(root, &["guide", "implementer", "--slug", "demo"]);
+    assert!(!implementer.contains("--diff-filter=U"), "{implementer}");
+    let stages = ok(root, &["guide", "stages", "--slug", "demo"]);
+    assert!(!stages.contains("--mismatch <why>"), "{stages}");
+}
+
+/// GA-R-216 — the hand-off topic lists every agent, their statuses and every position of `gate next`.
+#[test]
+fn it_handoff_guide_lists_every_agent_status_and_position() {
+    says(
+        "handoff",
+        &[
+            "| fe-author |",
+            "| fe-architect |",
+            "| fe-checker | `done`",
+            "| fe-planner |",
+            "| fe-implementer |",
+            "| fe-reviewer |",
+            "`rebased` · `merged`",
+            "<gate1|checks|gate2|replan|stage|gate3|gate4|ci>",
+        ],
     );
 }

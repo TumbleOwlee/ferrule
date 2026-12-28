@@ -112,13 +112,21 @@
 
 **GA-R-067** — The reviewer guide rates a plan bookkeeping gap as no finding, so it blocks nothing and never reaches the verdict.
 
-**GA-R-209** — Every agent guide except the design checks' states the rules for text a person reads.
+**GA-R-209** — Every author, architect, planner and reviewer guide, and the implementer's main guide, states the rules for text a person reads.
 
 **GA-R-210** — The `fe-bootstrap` skill states the rules for text a person reads.
 
 **GA-R-211** — The implementer guide has a stage update each top-level doc whose content it changes, in the stage's commit.
 
 **GA-R-212** — The reviewer guide rates a text that breaks the rules for text a person reads as a minor.
+
+**GA-R-213** — The implementer guide leaves PR feedback and conflict handling to the `implementer-resume` guide and names it for each of them.
+
+**GA-R-214** — The stages guide leaves questions, blocked stages, refused pushes and conflicts to the `blocked` guide and names it for each of them.
+
+**GA-R-215** — Only the help of `ferrule` itself describes the notice of a dev build that takes its own copy of the board.
+
+**GA-R-216** — The `handoff` guide lists every agent, every status an agent answers and every position `ferrule gate next` takes.
 
 **GA-R-092** — The reviewer's stage and batch status line reports its blocker count as `blockers=<n>` and its minor count as `minors=<n>`.
 

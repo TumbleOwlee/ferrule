@@ -46,7 +46,7 @@
 
 **GW-R-037** — `ferrule stage commit` requires `-m` unless `--adopt` is given, and `--adopt` together with `-m` or `--no-run` is a usage error.
 
-**GW-R-038** — The stages guide routes a nothing-staged blocked reason to the blocked stop with its standard options, so answering `a` resumes the stage to adopt the commit.
+**GW-R-038** — The `blocked` guide routes a nothing-staged blocked reason to the blocked stop with its standard options, so answering `a` resumes the stage to adopt the commit.
 
 ## Diverged push
 
@@ -96,9 +96,9 @@
 
 **GW-R-028** — `ferrule prompt render blocked` given only one of `--local` and `--remote` is a usage error.
 
-**GW-R-152** — The stages guide answers the diverged stop's merge option by running the merge command with the refusal's `remote=` head as the base, then `ferrule pr push`.
+**GW-R-152** — The `blocked` guide answers the diverged stop's merge option by running the merge command with the refusal's `remote=` head as the base, then `ferrule pr push`.
 
-**GW-R-155** — The stages guide answers the diverged stop's rebase option by running the rebase command with the refusal's `remote=` head as the base, then `ferrule pr push`.
+**GW-R-155** — The `blocked` guide answers the diverged stop's rebase option by running the rebase command with the refusal's `remote=` head as the base, then `ferrule pr push`.
 
 ## Sha routing
 
@@ -118,9 +118,9 @@
 
 **GW-R-089** — The sha stop shows the refusal's `mismatch=` reason.
 
-**GW-R-090** — The stages guide sends the sha stop's `1: a` to the first stage in plan order whose card has no `commit=`, with `ferrule pr push` after its commit.
+**GW-R-090** — The `blocked` guide sends the sha stop's `1: a` to the first stage in plan order whose card has no `commit=`, with `ferrule pr push` after its commit.
 
-**GW-R-091** — The stages guide sends the sha stop's `1: b` to `ferrule pr push` again.
+**GW-R-091** — The `blocked` guide sends the sha stop's `1: b` to `ferrule pr push` again.
 
 **GW-R-151** — The sha stop says a merge of the base made by hand is recorded by running the merge command, then pushing again.
 
@@ -166,11 +166,11 @@
 
 **GW-R-057** — The rebase command refuses, changing nothing, while a rebase or a merge is already in progress in the run's worktree, with a hint to conclude or abort it.
 
-**GW-R-058** — The stages guide sends a rebase stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
+**GW-R-058** — The `blocked` guide sends a rebase stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
 
-**GW-R-059** — The implementer guide has an implementer briefed with a rebase conflict edit only the files git reports as conflicted, stage them, run `git rebase --continue` and report `status=rebased`.
+**GW-R-059** — The `implementer-resume` guide has an implementer briefed with a rebase conflict edit only the files git reports as conflicted, stage them, run `git rebase --continue` and report `status=rebased`.
 
-**GW-R-060** — The stages guide answers `status=rebased` by running the same rebase command again, with the same base, then `ferrule pr push`.
+**GW-R-060** — The `blocked` guide answers `status=rebased` by running the same rebase command again, with the same base, then `ferrule pr push`.
 
 **GW-R-061** — `ferrule pr push` in a run refuses while a rebase is in progress in the run's worktree.
 
@@ -210,13 +210,13 @@
 
 **GW-R-146** — `ferrule stage commit <card>` in a run refuses, with and without `--adopt`, while a merge is in progress in the run's worktree.
 
-**GW-R-147** — The stages guide sends a merge stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
+**GW-R-147** — The `blocked` guide sends a merge stopped on a conflict to the implementer, briefed with the card of the stage whose `commit=` is the newest on the run's cards.
 
-**GW-R-148** — The implementer guide has an implementer briefed with a merge conflict edit only the files git reports as conflicted, stage them and report `status=merged`, never concluding the merge.
+**GW-R-148** — The `implementer-resume` guide has an implementer briefed with a merge conflict edit only the files git reports as conflicted, stage them and report `status=merged`, never concluding the merge.
 
 **GW-R-149** — Run while a merge of a commit the base contains is in progress with no file still conflicted, the merge command first concludes that merge with git's default message, then goes on as GW-R-134 and GW-R-141 describe with the base this invocation names, or `origin/<main branch>` without one, so the merge is recorded.
 
-**GW-R-150** — The stages guide answers `status=merged` by running the same merge command again, with the same base, then `ferrule pr push`.
+**GW-R-150** — The `blocked` guide answers `status=merged` by running the same merge command again, with the same base, then `ferrule pr push`.
 
 **GW-R-153** — A stage not yet committed when a merge is recorded takes the merge head as its diff base for its review, for the diff size that picks whether it is reviewed alone or with others, and for the gauntlet steps that run on changed files.
 
