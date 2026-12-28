@@ -429,6 +429,7 @@ pub fn review_point(
 mod tests {
     use super::*;
     use crate::card::board::testing as board;
+    use crate::card::board::{Cause, WriteError};
 
     fn stage(n: u32, tier: Option<Tier>, risk: &[Risk]) -> PlanStage {
         PlanStage {
@@ -627,7 +628,16 @@ mod tests {
         let late = "2026-10-05T09:00".repeat(12);
         let config = Config::default();
         let e = decide(&mut db, &layout, &config, "demo", 1, false, &late).unwrap_err();
-        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(
+            matches!(
+                e,
+                Error::Board(WriteError {
+                    cause: Cause::Rejected(_),
+                    ..
+                })
+            ),
+            "{e}"
+        );
         assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

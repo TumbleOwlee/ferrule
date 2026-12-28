@@ -73,7 +73,7 @@ pub(super) fn reconcile(slug: &str, local: bool, out: &mut impl Write) -> io::Re
         Ok(r) => r,
         Err(Error::Card) => return refuse(out, &Refusal::card("reconcile")),
         Err(Error::Sql(e)) => return Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => return Err(internal(e)),
+        Err(e @ Error::Board(_)) => return Err(internal(e)),
     };
     if !local && let Some(s) = store.as_mut() {
         let branch = s
@@ -123,7 +123,7 @@ pub(super) fn rebase(slug: &str, onto: Option<&str>, out: &mut impl Write) -> io
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("rebase")),
         Err(Error::Sql(e)) => Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => Err(internal(e)),
+        Err(e @ Error::Board(_)) => Err(internal(e)),
     }
 }
 
@@ -145,7 +145,7 @@ pub(super) fn merge(slug: &str, base: Option<&str>, out: &mut impl Write) -> io:
         Ok(Err(r)) => refuse(out, &r.refusal(slug)),
         Err(Error::Card) => refuse(out, &Refusal::card("merge")),
         Err(Error::Sql(e)) => Err(internal(e)),
-        Err(e @ Error::Rejected(_)) => Err(internal(e)),
+        Err(e @ Error::Board(_)) => Err(internal(e)),
     }
 }
 

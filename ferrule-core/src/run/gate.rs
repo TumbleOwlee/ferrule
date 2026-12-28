@@ -12,11 +12,11 @@
 //! ```
 
 use crate::artifacts::Artifact;
+use crate::card::board::{self, Cause, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
 
-use crate::card::board::{self, NewCard, State};
 use crate::card::typed::{Change, Grant, Name, Typed};
 use crate::config::Config;
 use crate::git;
@@ -199,7 +199,8 @@ pub enum Error {
     Refused(GateRefusal),
     Remote(remote::Error),
     Publish(publish::Error),
-    Board(board::BatchError),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
     Io(std::io::Error),
     Sql(rusqlite::Error),
 }
@@ -226,6 +227,23 @@ impl std::error::Error for Error {
             Error::Board(e) => Some(e),
             Error::Io(e) => Some(e),
             Error::Sql(e) => Some(e),
+        }
+    }
+}
+
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Refused(GateRefusal::Card),
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -380,8 +398,7 @@ pub fn init(
         fields,
         log,
     };
-    db.write(|w| w.create_all(&[card], now))
-        .map_err(Error::Board)?;
+    db.write(|w| Ok::<_, Error>(w.create_all(&[card], now)?))?;
     let dir = layout.run_dir(slug);
     std::fs::create_dir_all(&dir)?;
     let run = layout.run(slug);
@@ -806,24 +823,27 @@ fn approve_gate2(
         .filter(|s| !existing.iter().any(|(n, _, _)| *n == s.n))
         .collect();
     let cards = stage_cards(slug, &fresh, &stops, &tiers, &branch);
-    let moved = db.write(|w| {
-        w.set_all(slug, &fields)
-            .map_err(|e| board::BatchError::Card(slug.to_owned(), e))?;
+    db.write(|w| {
+        w.set_all(slug, &fields)?;
         w.move_card(slug, State::InProgress, now, &|_, _| false)
-            .map_err(|e| board::BatchError::Move(slug.to_owned(), e))?;
-        w.create_all(&cards, now)
-    });
-    match moved {
-        Ok(()) => {}
-        Err(board::BatchError::Move(_, board::MoveError::Sql(e))) => return Err(Error::Sql(e)),
-        Err(e @ board::BatchError::Move(_, board::MoveError::Log(_))) => {
-            return Err(Error::Board(e));
-        }
-        Err(board::BatchError::Move(..)) => return Err(Error::Refused(GateRefusal::Move)),
-        Err(e) => return Err(Error::Board(e)),
-    }
+            .map_err(refused_move)?;
+        Ok::<_, Error>(w.create_all(&cards, now)?)
+    })?;
     out.stages = Some(db.read(|r| r.stages(slug))?.len());
     Ok(())
+}
+
+/// A move the board forbids is a refused gate. Every other cause converts.
+fn refused_move(e: WriteError) -> Error {
+    match e.cause {
+        Cause::Refused { .. } => Error::Refused(GateRefusal::Move),
+        Cause::NoCard
+        | Cause::Exists
+        | Cause::BadId
+        | Cause::Field(_)
+        | Cause::Rejected(_)
+        | Cause::Sql(_) => e.into(),
+    }
 }
 
 /// Records `approval`: its date, what was shown, and
@@ -912,29 +932,15 @@ pub fn approve(
     // last: a refused line leaves the gate unapproved.
     db.write(|w| {
         if !fields.is_empty() {
-            w.set_all(slug, &fields).map_err(|e| match e {
-                board::CardError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Card(slug.to_owned(), e)),
-            })?;
+            w.set_all(slug, &fields)?;
         }
         for e in &seen {
-            w.record(slug, e, now).map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+            w.record(slug, e, now)?;
         }
         for l in &checks {
-            w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                .map_err(|e| match e {
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                })?;
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
-        w.record(slug, &Entry::Approved(gate), now)
-            .map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+        w.record(slug, &Entry::Approved(gate), now)?;
         Ok::<_, Error>(())
     })?;
     if stop {
@@ -1004,11 +1010,7 @@ pub fn change(
     let logged = check::pending(layout, slug, check::Answer::Change(answer));
     db.write(|w| {
         for l in &logged {
-            w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                .map_err(|e| match e {
-                    board::LogError::Sql(e) => Error::Sql(e),
-                    e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                })?;
+            w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
         }
         Ok::<_, Error>(())
     })?;
@@ -1083,11 +1085,7 @@ pub fn ready(
         }
         db.write(|w| {
             for l in &logged {
-                w.record(slug, &Entry::DesignCheck(l.clone()), now)
-                    .map_err(|e| match e {
-                        board::LogError::Sql(e) => Error::Sql(e),
-                        e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-                    })?;
+                w.record(slug, &Entry::DesignCheck(l.clone()), now)?;
             }
             Ok::<_, Error>(())
         })?;
@@ -1138,25 +1136,12 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
         let from = replan_from(w, slug)?;
         // The run rejoins at gate 4, which is approved anew.
         let gates = [("gate4".to_owned(), String::new())];
-        w.set_all(slug, &gates).map_err(|e| match e {
-            board::CardError::Sql(e) => Error::Sql(e),
-            _ => Error::Refused(GateRefusal::Card),
-        })?;
+        w.set_all(slug, &gates)?;
         if st != State::InProgress {
             w.move_card(slug, State::InProgress, now, &|_, _| false)
-                .map_err(|e| match e {
-                    board::MoveError::Sql(e) => Error::Sql(e),
-                    e @ board::MoveError::Log(_) => {
-                        Error::Board(board::BatchError::Move(slug.to_owned(), e))
-                    }
-                    _ => Error::Refused(GateRefusal::Move),
-                })?;
+                .map_err(refused_move)?;
         }
-        w.record(slug, &Entry::Replan { from }, now)
-            .map_err(|e| match e {
-                board::LogError::Sql(e) => Error::Sql(e),
-                e => Error::Board(board::BatchError::Log(slug.to_owned(), e)),
-            })?;
+        w.record(slug, &Entry::Replan { from }, now)?;
         Ok(from)
     });
     match started {
@@ -1251,15 +1236,13 @@ pub fn replan_approve(
     let cards = stage_cards(slug, &fresh, &all_stops, &tiers, &branch);
     db.write(|w| {
         for entry in &relog {
-            w.record(slug, entry, now)
-                .map_err(|e| board::BatchError::Log(slug.to_owned(), e))?;
+            w.record(slug, entry, now)?;
         }
         for id in &delete {
             w.remove(id)?;
         }
-        w.create_all(&cards, now)
-    })
-    .map_err(Error::Board)?;
+        Ok::<_, Error>(w.create_all(&cards, now)?)
+    })?;
     Ok((from, cards.len()))
 }
 

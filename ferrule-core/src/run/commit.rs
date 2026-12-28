@@ -333,7 +333,7 @@ fn log_commit(
     // Two writes: a refused note keeps the commit logged.
     for batch in [first, rest] {
         db.write(|w| batch.iter().try_for_each(|e| w.record(id, e, now)))
-            .map_err(|e: board::LogError| e.to_string())?;
+            .map_err(|e: board::WriteError| e.cause.to_string())?;
     }
     Ok(id.to_owned())
 }

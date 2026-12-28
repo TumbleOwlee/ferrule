@@ -4,14 +4,13 @@
 //! and question stops are logged on the parent card.
 
 use crate::artifacts::{Artifact, RunDir};
+use crate::card::board::{Cause, Event, State, WriteError};
 use crate::card::entry::{Entry, StopKind};
-use crate::card::vocab::Reject;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::artifacts;
 use crate::body::Metadata;
-use crate::card::board::{self, Event, State};
 use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
@@ -118,8 +117,8 @@ pub enum Error {
     /// cap); it reported why and answers its own exit code.
     Show,
     Sql(rusqlite::Error),
-    /// The board rejected a log line ferrule wrote.
-    Rejected(Reject),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
 }
 
 impl std::fmt::Display for Error {
@@ -129,7 +128,7 @@ impl std::fmt::Display for Error {
             Error::Card => f.write_str("the run has no card"),
             Error::Show => f.write_str("the viewer step refused"),
             Error::Sql(e) => write!(f, "state database: {e}"),
-            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Error::Board(e) => write!(f, "{e}"),
         }
     }
 }
@@ -138,7 +137,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Sql(e) => Some(e),
-            Error::Rejected(r) => Some(r),
+            Error::Board(e) => Some(e),
             Error::Usage | Error::Card | Error::Show => None,
         }
     }
@@ -150,12 +149,19 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl From<board::LogError> for Error {
-    fn from(e: board::LogError) -> Self {
-        match e {
-            board::LogError::Card => Error::Card,
-            board::LogError::Reject(r) => Error::Rejected(r),
-            board::LogError::Sql(e) => Error::Sql(e),
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -1387,7 +1393,16 @@ mod tests {
             &mut |_| None,
         );
         let e = got.unwrap_err();
-        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(
+            matches!(
+                e,
+                Error::Board(WriteError {
+                    cause: Cause::Rejected(_),
+                    ..
+                })
+            ),
+            "{e}"
+        );
         assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

@@ -11,7 +11,7 @@ use detect::Detector;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::card::board::{LogError, State};
+use crate::card::board::{State, WriteError};
 use crate::card::typed::{Name, Typed};
 use crate::config::Step;
 use crate::config::{RawTest, TestCommandConfig};
@@ -134,7 +134,7 @@ pub fn red(
     test: &str,
     mutation: Option<&str>,
     now: &str,
-) -> rusqlite::Result<Result<Vec<String>, ProofRefused>> {
+) -> Result<Result<Vec<String>, ProofRefused>, WriteError> {
     if let Err(refused) = gate(db, card)? {
         return Ok(Err(refused));
     }
@@ -154,7 +154,7 @@ pub fn red(
             test: test.to_owned(),
             mutation: mutation.map(str::to_owned),
         };
-        w.record(card, &entry, now).map_err(log_failed)
+        w.record(card, &entry, now)
     })?;
     Ok(Ok(vec![test.to_owned()]))
 }
@@ -198,14 +198,6 @@ fn run_tests(
     }
 }
 
-/// A line the vocabulary refuses is a bug of the caller, not a refusal.
-fn log_failed(e: LogError) -> rusqlite::Error {
-    match e {
-        LogError::Sql(e) => e,
-        e => rusqlite::Error::ToSqlConversionFailure(e.to_string().into()),
-    }
-}
-
 /// Logs `test-pins test=<test> -- <why>`.
 ///
 /// # Errors
@@ -218,7 +210,7 @@ pub fn pins(
     test: &str,
     why: &str,
     now: &str,
-) -> rusqlite::Result<Result<(), ProofRefused>> {
+) -> Result<Result<(), ProofRefused>, WriteError> {
     if let Err(refused) = gate(db, card)? {
         return Ok(Err(refused));
     }
@@ -231,7 +223,7 @@ pub fn pins(
         test: test.to_owned(),
         why: why.to_owned(),
     };
-    db.write(|w| w.record(card, &entry, now).map_err(log_failed))?;
+    db.write(|w| w.record(card, &entry, now))?;
     Ok(Ok(()))
 }
 

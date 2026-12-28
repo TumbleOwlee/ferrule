@@ -4,13 +4,13 @@
 //! The stages come from the draft PR's `## Stages` lines ([`stage_list`]).
 
 use crate::artifacts::Artifact;
+use crate::card::board::{self, Cause, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::card::typed::PrState;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::card::board::{self, NewCard, State};
 use crate::git;
 use crate::issue::request;
 use crate::project::Layout;
@@ -111,7 +111,8 @@ impl std::fmt::Display for Refused {
 pub enum Error {
     Refused(Refused),
     Sql(rusqlite::Error),
-    Board(board::BatchError),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
     Io(std::io::Error),
 }
 
@@ -140,6 +141,23 @@ impl std::error::Error for Error {
 impl From<Refused> for Error {
     fn from(r: Refused) -> Self {
         Error::Refused(r)
+    }
+}
+
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::NoCard
+            | Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
+        }
     }
 }
 
@@ -370,7 +388,7 @@ pub fn rebuild(
     // worktree or file leaves no card, and the rerun is not refused as one
     // that exists.
     db.write(|w| {
-        w.create_all(&cards, now).map_err(Error::Board)?;
+        w.create_all(&cards, now)?;
         super::ensure_worktree(
             layout,
             &layout.worktree(&slug),

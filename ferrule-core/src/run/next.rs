@@ -3,7 +3,7 @@
 //! outcome implies and names the one next action.
 
 use crate::artifacts::Artifact;
-use crate::card::board::{self, Event};
+use crate::card::board::{self, Cause, Event, WriteError};
 use crate::card::entry::Entry;
 use crate::card::typed::{Grant, Name, Review, Typed};
 use crate::card::vocab;
@@ -137,9 +137,9 @@ pub enum Error {
     Card,
     /// A status `at` does not take.
     Unknown(String),
-    /// A log line the vocabulary rejects: the status line cannot cause it,
-    /// so it is a bug here.
-    Rejected(String),
+    /// A board write that failed, such as a log line the vocabulary rejects:
+    /// the status line cannot cause it, so it is a bug here.
+    Board(WriteError),
     Sql(rusqlite::Error),
     /// A run file could not be read or written.
     Io(std::io::Error),
@@ -159,7 +159,7 @@ impl Error {
                     .hint("`ferrule gate next --help` lists the statuses each position takes")
                     .exit(Exit::Usage),
             ),
-            Error::Usage | Error::Rejected(_) | Error::Sql(_) | Error::Io(_) => None,
+            Error::Usage | Error::Board(_) | Error::Sql(_) | Error::Io(_) => None,
         }
     }
 }
@@ -170,7 +170,7 @@ impl std::fmt::Display for Error {
             Error::Usage => f.write_str("the status line lacks what this position needs"),
             Error::Card => f.write_str("the run has no card"),
             Error::Unknown(w) => write!(f, "status {w} is not taken here"),
-            Error::Rejected(why) => write!(f, "the log refused its own line: {why}"),
+            Error::Board(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
             Error::Io(e) => write!(f, "run file: {e}"),
         }
@@ -180,9 +180,10 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
+            Error::Board(e) => Some(e),
             Error::Sql(e) => Some(e),
             Error::Io(e) => Some(e),
-            Error::Usage | Error::Card | Error::Unknown(_) | Error::Rejected(_) => None,
+            Error::Usage | Error::Card | Error::Unknown(_) => None,
         }
     }
 }
@@ -196,6 +197,23 @@ impl From<std::io::Error> for Error {
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         Error::Sql(e)
+    }
+}
+
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
+        }
     }
 }
 
@@ -228,9 +246,7 @@ impl Ctx<'_> {
         }
         match self.db.write(|w| w.record(self.slug, entry, self.now)) {
             Ok(()) => self.out.push(format!("logged: {entry}")),
-            Err(board::LogError::Sql(e)) => return Err(e.into()),
-            Err(board::LogError::Card) => return Err(Error::Card),
-            Err(e @ board::LogError::Reject(_)) => return Err(Error::Rejected(e.to_string())),
+            Err(e) => return Err(e.into()),
         }
         Ok(())
     }
@@ -1061,7 +1077,13 @@ mod tests {
             minors: 0,
         };
         c.now = &late;
-        assert!(matches!(c.log(&clean), Err(Error::Rejected(_))));
+        assert!(matches!(
+            c.log(&clean),
+            Err(Error::Board(WriteError {
+                cause: Cause::Rejected(_),
+                ..
+            }))
+        ));
         assert!(c.out.is_empty());
         c.now = "2026-10-05T09:00";
         assert!(c.log(&clean).is_ok());

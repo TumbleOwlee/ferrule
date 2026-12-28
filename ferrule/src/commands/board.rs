@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Subcommand, ValueEnum};
-use ferrule_core::card::board::{self, CardError, LogError, State};
+use ferrule_core::card::board::{self, Cause, State};
 use ferrule_core::card::vocab;
 use ferrule_core::config::Config;
 use ferrule_core::git;
@@ -689,9 +689,15 @@ fn log(card: &str, event: &str, args: &[String], out: &mut impl Write) -> io::Re
         )
     }) {
         Ok(()) => Ok(exit::OK),
-        Err(LogError::Card) => refuse(out, &Refusal::card("card-log")),
-        Err(LogError::Reject(r)) => refuse(out, &r.refusal()),
-        Err(LogError::Sql(e)) => Err(internal(e)),
+        Err(e) => match &e.cause {
+            Cause::NoCard => refuse(out, &Refusal::card("card-log")),
+            Cause::Rejected(r) => refuse(out, &r.refusal()),
+            Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Refused { .. }
+            | Cause::Sql(_) => Err(internal(e)),
+        },
     }
 }
 
@@ -706,7 +712,7 @@ fn move_card(card: &str, to: State, out: &mut impl Write) -> io::Result<u8> {
             sync_body(&mut s, card, out)?;
             Ok(exit::OK)
         }
-        Err(e) => match e.refusal(card, to) {
+        Err(e) => match e.move_refusal(to) {
             Some(r) => refuse(out, &r),
             None => Err(internal(e)),
         },
@@ -897,13 +903,16 @@ fn new(card: &str, st: State, fields: &[String], out: &mut impl Write) -> io::Re
     let mut s = create_store()?;
     match s.write(|w| w.create(card, st, &fields, &board::now())) {
         Ok(()) => Ok(exit::OK),
-        Err(CardError::Exists) => {
-            refuse(out, &Refusal::new("card-new", "exists").hint(HINT_EXISTS))
-        }
-        Err(CardError::Field(k)) => refuse(out, &bad_key("card-new", &k, card)),
-        // Create looks no card up, and the id was checked when parsed.
-        Err(e @ (CardError::Card | CardError::Id)) => Err(internal(e)),
-        Err(CardError::Sql(e)) => Err(internal(e)),
+        Err(e) => match &e.cause {
+            Cause::Exists => refuse(out, &Refusal::new("card-new", "exists").hint(HINT_EXISTS)),
+            Cause::Field(k) => refuse(out, &bad_key("card-new", k, card)),
+            // Create looks no card up, and the id was checked when parsed.
+            Cause::NoCard
+            | Cause::BadId
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }
+            | Cause::Sql(_) => Err(internal(e)),
+        },
     }
 }
 
@@ -920,11 +929,16 @@ fn set(card: &str, fields: &[String], out: &mut impl Write) -> io::Result<u8> {
     };
     match s.write(|w| w.set_all(card, &fields)) {
         Ok(()) => Ok(exit::OK),
-        Err(CardError::Card) => refuse(out, &Refusal::card("card-set")),
-        Err(CardError::Field(k)) => refuse(out, &bad_key("card-set", &k, card)),
-        // Set creates no card.
-        Err(e @ (CardError::Exists | CardError::Id)) => Err(internal(e)),
-        Err(CardError::Sql(e)) => Err(internal(e)),
+        Err(e) => match &e.cause {
+            Cause::NoCard => refuse(out, &Refusal::card("card-set")),
+            Cause::Field(k) => refuse(out, &bad_key("card-set", k, card)),
+            // Set creates no card.
+            Cause::Exists
+            | Cause::BadId
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }
+            | Cause::Sql(_) => Err(internal(e)),
+        },
     }
 }
 

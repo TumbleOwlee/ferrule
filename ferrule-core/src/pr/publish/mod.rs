@@ -9,13 +9,12 @@
 //! after a partial failure does only what is missing.
 
 use crate::artifacts::Artifact;
+use crate::card::board::{self, CardId, Cause, WriteError};
 use crate::card::entry::Entry;
-use crate::card::vocab::Reject;
 use crate::run::record::RunKind;
 use std::path::PathBuf;
 
 use crate::body::{self, Form};
-use crate::card::board::{self, CardId};
 use crate::card::typed::{Name, PrState, Typed};
 use crate::config::Config;
 use crate::hook::attribution;
@@ -58,8 +57,8 @@ pub enum Error {
     BadDependency(String),
     Remote(remote::Error),
     Sql(rusqlite::Error),
-    /// The board rejected a log line ferrule wrote.
-    Rejected(Reject),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
 }
 
 impl Error {
@@ -112,7 +111,7 @@ impl Error {
                     )
                     .hint("write the run artifact first; `ferrule prompt render` names it"),
             ),
-            Error::Sql(_) | Error::Rejected(_) => None,
+            Error::Sql(_) | Error::Board(_) => None,
         }
     }
 }
@@ -132,7 +131,7 @@ impl std::fmt::Display for Error {
             Error::BadDependency(d) => write!(f, "`Depends on` names `{d}`, not a slice number"),
             Error::Remote(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
-            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Error::Board(e) => write!(f, "{e}"),
         }
     }
 }
@@ -143,7 +142,7 @@ impl std::error::Error for Error {
             Error::Body(e) => Some(e),
             Error::Remote(e) => Some(e),
             Error::Sql(e) => Some(e),
-            Error::Rejected(r) => Some(r),
+            Error::Board(e) => Some(e),
             Error::Missing(_)
             | Error::NoIssue
             | Error::NoBranch
@@ -163,12 +162,19 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl From<board::LogError> for Error {
-    fn from(e: board::LogError) -> Self {
-        match e {
-            board::LogError::Card => Error::Card,
-            board::LogError::Reject(r) => Error::Rejected(r),
-            board::LogError::Sql(e) => Error::Sql(e),
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -335,12 +341,7 @@ impl Run<'_> {
 
     pub(crate) fn set(&mut self, key: &str, value: &str) -> Result<(), Error> {
         let fields = [(key.to_owned(), value.to_owned())];
-        self.db.write(|w| {
-            w.set_all(self.slug, &fields).map_err(|e| match e {
-                board::CardError::Sql(e) => Error::Sql(e),
-                _ => Error::Card,
-            })
-        })
+        self.db.write(|w| Ok(w.set_all(self.slug, &fields)?))
     }
 
     pub(crate) fn log(&mut self, entry: &Entry) -> Result<(), Error> {
@@ -2285,7 +2286,16 @@ mod tests {
         let config = Config::default();
         let fakes = hosts(&host, &FakeTracker::default());
         let rejected = |e: Error| {
-            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(
+                matches!(
+                    e,
+                    Error::Board(WriteError {
+                        cause: Cause::Rejected(_),
+                        ..
+                    })
+                ),
+                "{e}"
+            );
             assert!(e.to_string().contains("reason=length"), "{e}");
         };
         let mut run = Run::new(&mut db, &layout, &config, "r", &late, &fakes);

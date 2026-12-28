@@ -25,13 +25,11 @@ pub mod testproof;
 pub mod tier;
 
 use crate::artifacts::Artifact;
-use crate::card::board::LogError;
+use crate::card::board::{Cause, State, WriteError};
 use crate::card::entry::Entry;
-use crate::card::vocab::Reject;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use crate::card::board::State;
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::project::Layout;
@@ -43,8 +41,8 @@ use crate::{artifacts, git};
 pub enum Error {
     /// The run or stage has no card.
     Card,
-    /// The board rejected a log line ferrule wrote.
-    Rejected(Reject),
+    /// A rejected log line and every other cause without a variant of its own.
+    Board(WriteError),
     Sql(rusqlite::Error),
 }
 
@@ -52,7 +50,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Card => f.write_str("the run or stage has no card"),
-            Error::Rejected(r) => write!(f, "the log refused its own line: {r}"),
+            Error::Board(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
         }
     }
@@ -62,7 +60,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Card => None,
-            Error::Rejected(r) => Some(r),
+            Error::Board(e) => Some(e),
             Error::Sql(e) => Some(e),
         }
     }
@@ -74,12 +72,19 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-impl From<LogError> for Error {
-    fn from(e: LogError) -> Self {
-        match e {
-            LogError::Card => Error::Card,
-            LogError::Reject(r) => Error::Rejected(r),
-            LogError::Sql(e) => Error::Sql(e),
+impl From<WriteError> for Error {
+    fn from(e: WriteError) -> Self {
+        match e.cause {
+            Cause::NoCard => Error::Card,
+            Cause::Sql(s) => Error::Sql(s),
+            cause @ (Cause::Exists
+            | Cause::BadId
+            | Cause::Field(_)
+            | Cause::Rejected(_)
+            | Cause::Refused { .. }) => Error::Board(WriteError {
+                card: e.card,
+                cause,
+            }),
         }
     }
 }
@@ -432,7 +437,16 @@ mod tests {
         .unwrap();
         let late = "2026-10-05T09:00".repeat(12);
         let e = stage_stop(&mut db, &layout, &Config::default(), "demo", 1, 0, &late).unwrap_err();
-        assert!(matches!(e, Error::Rejected(_)), "{e}");
+        assert!(
+            matches!(
+                e,
+                Error::Board(WriteError {
+                    cause: Cause::Rejected(_),
+                    ..
+                })
+            ),
+            "{e}"
+        );
         assert!(e.to_string().contains("reason=length"), "{e}");
     }
 }

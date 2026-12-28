@@ -90,6 +90,7 @@ pub fn open_repos(r: &Reader<'_>) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::card::board::State;
+    use crate::card::board::{Cause, WriteError};
 
     const NOW: &str = "2026-11-10T12:00";
 
@@ -177,7 +178,16 @@ mod tests {
             start(&mut db, "demo", &late).unwrap_err(),
             end(&mut db, "demo", &late).unwrap_err(),
         ] {
-            assert!(matches!(e, Error::Rejected(_)), "{e}");
+            assert!(
+                matches!(
+                    e,
+                    Error::Board(WriteError {
+                        cause: Cause::Rejected(_),
+                        ..
+                    })
+                ),
+                "{e}"
+            );
             assert!(e.to_string().contains("reason=length"), "{e}");
         }
         assert!(open(&db).is_empty());

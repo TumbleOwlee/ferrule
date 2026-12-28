@@ -3,6 +3,7 @@
 
 use super::{Error, ItemRef, Run, Sync, board, remote};
 use crate::artifacts::Artifact;
+use crate::card::board::Cause;
 use crate::card::entry::Entry;
 
 impl Run<'_> {
@@ -58,9 +59,16 @@ impl Run<'_> {
                     &|_, _| false,
                 ) {
                     Ok(()) => {}
-                    Err(board::MoveError::Sql(e)) => return Err(Error::Sql(e)),
-                    Err(board::MoveError::Log(r)) => return Err(Error::Rejected(r)),
-                    Err(e) => return Err(Error::Moved(*n, e.to_string())),
+                    Err(e) => match &e.cause {
+                        Cause::Refused { .. } | Cause::NoCard => {
+                            return Err(Error::Moved(*n, e.cause.to_string()));
+                        }
+                        Cause::Exists
+                        | Cause::BadId
+                        | Cause::Field(_)
+                        | Cause::Rejected(_)
+                        | Cause::Sql(_) => return Err(e.into()),
+                    },
                 }
             }
             w.record(self.slug, &Entry::Feedback { count }, self.now)?;

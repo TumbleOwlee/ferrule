@@ -5,7 +5,7 @@
 use crate::card::entry::Entry;
 use std::path::{Path, PathBuf};
 
-use crate::card::board::{LogError, State};
+use crate::card::board::{State, WriteError};
 use crate::card::typed::Name;
 use crate::config::Config;
 use crate::git;
@@ -356,7 +356,7 @@ pub fn rebase(
         };
         w.record(slug, &entry, now)
     })
-    .map_err(|e: LogError| Error::from(e))?;
+    .map_err(|e: WriteError| Error::from(e))?;
     Ok(Ok(Rebased::Done {
         head,
         mapped: pairs.len(),
