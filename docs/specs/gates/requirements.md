@@ -220,6 +220,8 @@
 
 **GA-R-205** — The planner guide states that the plan summary has one row per stage, never a range.
 
+**GA-R-208** — A guide that names the run's worktree shows the absolute path of the worktree that the run's `worktree` field names.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.

@@ -10,6 +10,10 @@
 
 **GA-E-004** — An installed agent file takes no run placeholder and no done tag from shared text.
 
+**GA-E-057** — A guide that names the run's worktree shows the project root when the run's `worktree` field is empty.
+
+**GA-E-058** — A guide that names the run's worktree shows `.ferrule/worktrees/<slug>` below the project root when the run has no `worktree` field, a run without a card included.
+
 ## Plan gate
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.
