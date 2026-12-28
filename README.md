@@ -106,7 +106,7 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 | `.ferrule/ferrule.toml` | Project settings, with a gauntlet for the detected stack |
 | `.ferrule/ferrule.lock` | The installed version and a hash of every generated file and block |
 | `.ferrule/ferrule` | The shim the hooks call. It runs `ferrule`, or names the install command when it is missing |
-| `.ferrule/.gitignore` | Ignores the board, run files and worktrees |
+| `.ferrule/.gitignore` | Ignores the board, run files, worktrees and scratch checkouts |
 | `.ferrule/lefthook.yml` | The git hooks, for a project that uses lefthook |
 | `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer and reviewer |
 | `.claude/skills/fe-*/SKILL.md` | The [entry points](#entry-points) |
@@ -174,8 +174,9 @@ Agents run most commands. You are likely to type `board list`, `run status` and 
 | `ferrule run rebase <slug> [--onto <base>]` | Rebase the run's branch and record the new commits |
 | `ferrule run merge <slug> [--base <ref>]` | Merge the base into the run's branch, or record a merge made by hand |
 | `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git |
-| `ferrule run cleanup <slug>` | Remove the worktree and branch, and archive the run |
-| `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches and worktree, and archive the run |
+| `ferrule run scratch <slug> [--remove]` | Add a throwaway checkout of the main branch, or delete it |
+| `ferrule run cleanup <slug>` | Remove the worktree, scratch checkout and branch, and archive the run |
+| `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches, worktree and scratch checkout, and archive the run |
 | `ferrule run metrics [<slug>]` | Print a run's metrics, or those of every recorded run |
 | `ferrule run export <slug> [--archive id] [--to dir]` | Write an archived run back out as files |
 
@@ -486,6 +487,7 @@ A plain `{test}` cannot be combined with the other two. The old form `[test] com
 | `.ferrule/state.dev.db` | A debug build's own copy of an older board |
 | `.ferrule/runs/<slug>/` | A run's files: brief, architecture, plan, reviews and PR text |
 | `.ferrule/worktrees/<slug>/` | A run's git worktree |
+| `.ferrule/scratch/<slug>/` | A throwaway checkout for a diagnosis or a prototype |
 | `.ferrule/guide/<topic>.md` | The project's [overrides](#project-overrides) |
 
 A slug follows these rules:

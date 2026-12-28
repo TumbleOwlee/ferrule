@@ -30,6 +30,7 @@ run status
 run diff
 run log
 run plan-diff
+run scratch
 run export
 gate
 gate approve

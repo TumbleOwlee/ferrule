@@ -136,6 +136,8 @@ A debug build never migrates the shared board. When the shared board is older, t
 
 The board records progress and approvals. The files hold content.
 
+`.ferrule/scratch/<slug>/` is a throwaway checkout of the main branch, on no branch. `run::scratch` adds it for a diagnosis or a prototype and deletes it afterwards.
+
 ## A run
 
 ```mermaid

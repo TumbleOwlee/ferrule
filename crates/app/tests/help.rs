@@ -127,6 +127,7 @@ const SOURCES: &[(&str, &[&str])] = &[
     ("crates/core/src/run/tier.rs", &["stage tier"]),
     ("crates/core/src/run/next.rs", &["gate next"]),
     ("crates/core/src/run/rebuild.rs", &["run rebuild"]),
+    ("crates/core/src/run/scratch.rs", &["run scratch"]),
     (
         "crates/app/src/commands/board.rs",
         &[
@@ -207,12 +208,19 @@ const SOURCES: &[(&str, &[&str])] = &[
             "run merge",
             "run rebuild",
             "run reconcile",
+            "run scratch",
             "run status",
         ],
     ),
     (
         "crates/app/src/commands/run/finish.rs",
-        &["run abandon", "run cleanup", "run export", "run metrics"],
+        &[
+            "run abandon",
+            "run cleanup",
+            "run export",
+            "run metrics",
+            "run scratch",
+        ],
     ),
     (
         "crates/app/src/commands/run/inspect.rs",

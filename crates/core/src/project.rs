@@ -101,6 +101,12 @@ impl Layout {
         self.root.join(DIR).join("worktrees").join(slug)
     }
 
+    /// `.ferrule/scratch/<slug>/`, the run's throwaway checkout of the main branch.
+    #[must_use]
+    pub fn scratch(&self, slug: &str) -> PathBuf {
+        self.root.join(DIR).join("scratch").join(slug)
+    }
+
     /// A path as a card states it: absolute, or under the main checkout. An empty one is the main checkout.
     #[must_use]
     pub fn resolve(&self, path: &str) -> PathBuf {
