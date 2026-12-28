@@ -185,10 +185,10 @@ Refusals:
                                  open and move it once its commit is verified
 Every refusal ends in `hint=<fix>`. Nothing is created on a refusal.
 Fields (`ferrule board set` takes the same):
-  stage card <slug>.s<n>         title, blocked-by, files, branch, worktree,
-                                 stop. `ferrule gate approve <slug> gate2`
-                                 creates the stage cards and sets title,
-                                 blocked-by, files, branch and stop itself.
+  stage card <slug>.s<n>         title, blocked-by, files, branch, stop.
+                                 `ferrule gate approve <slug> gate2` creates
+                                 the stage cards and sets title, blocked-by,
+                                 files, branch and stop itself.
   parent card <slug>             kind, epic, slices, issue, pr, branch,
                                  gate1, skipped, arch, no-arch, gate2, gate4,
                                  split, upstream, artifacts, worktree. The workflow
@@ -354,6 +354,7 @@ See: ferrule guide show board";
 const IMPORT_AFTER_LONG_HELP: &str = "\
 Output:
   import=ok cards=<n>            All <n> cards were loaded (frontmatter, log).
+                                 A stage card's `worktree` field is skipped.
 Refusals:
   import=refused reason=invalid detail=\"<text>\" hint=<fix>
                                  Nothing was loaded. <text> is
@@ -870,9 +871,12 @@ fn bad_key(verb: &'static str, key: &str, card: &str) -> Refusal {
 }
 
 /// A value for a key only ferrule commands set, refused naming the
-/// command; clearing one is not refused.
-fn owned(verb: &'static str, fields: &[(String, String)]) -> Option<Refusal> {
-    fields.iter().find_map(|(k, v)| {
+/// command; clearing one is not refused. A key the card's kind does not take
+/// is skipped: the board refuses it as a key.
+fn owned(verb: &'static str, card: &str, fields: &[(String, String)]) -> Option<Refusal> {
+    let id = board::CardId::parse(card);
+    let mut taken = fields.iter().filter(|(k, _)| board::allowed(&id, k));
+    taken.find_map(|(k, v)| {
         let by = board::field_owner(k).filter(|_| !v.is_empty())?;
         Some(
             Refusal::new(verb, "owned")
@@ -889,7 +893,7 @@ fn new(card: &str, st: State, fields: &[String], out: &mut impl Write) -> io::Re
         Ok(f) => f,
         Err(arg) => return refuse(out, &bad_arg("card-new", &arg)),
     };
-    if let Some(r) = owned("card-new", &fields) {
+    if let Some(r) = owned("card-new", card, &fields) {
         return refuse(out, &r);
     }
     if st == State::Done && board::CardId::parse(card).stage.is_some() {
@@ -921,7 +925,7 @@ fn set(card: &str, fields: &[String], out: &mut impl Write) -> io::Result<u8> {
         Ok(f) => f,
         Err(arg) => return refuse(out, &bad_arg("card-set", &arg)),
     };
-    if let Some(r) = owned("card-set", &fields) {
+    if let Some(r) = owned("card-set", card, &fields) {
         return refuse(out, &r);
     }
     let Some(mut s) = store()? else {

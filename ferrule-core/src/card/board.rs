@@ -183,6 +183,9 @@ pub fn parse_card_id(s: &str) -> Result<String, String> {
 /// Parent fields an older board may carry: import skips them.
 const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "with-arch", "with-plan"];
 
+/// Stage fields an older board may carry: import skips them.
+const RETIRED_STAGE_FIELDS: &[&str] = &["worktree"];
+
 /// Frontmatter keys a parent card may carry; `id` is the card's own.
 pub const PARENT_FIELDS: &[&str] = &[
     "kind",
@@ -208,15 +211,7 @@ pub const PARENT_FIELDS: &[&str] = &[
     "live-repo",
 ];
 /// Frontmatter keys a stage card may carry; `id` and `parent` are derived.
-pub const STAGE_FIELDS: &[&str] = &[
-    "title",
-    "blocked-by",
-    "files",
-    "branch",
-    "worktree",
-    "stop",
-    "tier",
-];
+pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "stop", "tier"];
 
 /// Frontmatter keys only ferrule commands give a value, each with the
 /// command that does: a hand-set one would approve a gate or point
@@ -266,7 +261,9 @@ pub fn fields_hint(stage: bool) -> String {
     }
 }
 
-fn allowed(card: &CardId, key: &str) -> bool {
+/// Whether a card of this kind takes the field `key`.
+#[must_use]
+pub fn allowed(card: &CardId, key: &str) -> bool {
     if card.stage.is_some() {
         STAGE_FIELDS.contains(&key)
     } else {
@@ -1499,6 +1496,7 @@ impl Board {
                         }
                         "id" | "parent" | "state" => {}
                         k if cid.stage.is_none() && RETIRED_FIELDS.contains(&k) => {}
+                        k if cid.stage.is_some() && RETIRED_STAGE_FIELDS.contains(&k) => {}
                         _ => fields.push((k, v)),
                     }
                 }
@@ -1774,6 +1772,31 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// BO-E-016 — a `worktree` value a stage card holds cannot be cleared.
+    #[test]
+    fn ut_a_stored_stage_worktree_stays() {
+        let mut s = store();
+        create(&mut s, "r.s1", State::Open, &[], "t").unwrap();
+        s.raw()
+            .execute(
+                "INSERT INTO card_fields (card, pos, key, value) VALUES ('r.s1', 9, 'worktree', 'w')",
+                [],
+            )
+            .unwrap();
+        let clear = [("worktree".to_owned(), String::new())];
+        assert!(matches!(
+            s.write(|w| w.set_all("r.s1", &clear)),
+            Err(WriteError {
+                cause: Cause::Field(k),
+                ..
+            }) if k == "worktree"
+        ));
+        assert_eq!(
+            fields(&s, "r.s1").unwrap(),
+            [("worktree".to_owned(), "w".to_owned())]
+        );
     }
 
     #[test]

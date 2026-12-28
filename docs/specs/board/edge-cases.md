@@ -33,3 +33,9 @@
 **BO-E-013** — A run whose stage cards are on the board without its run card shows `card` as `null` and lists those stage cards.
 
 **BO-E-014** — `--state` never matches a run entry whose `card` is `null`.
+
+## Card fields
+
+**BO-E-015** — When a stage card file holds a `worktree` field, `ferrule board import` loads the card without that field.
+
+**BO-E-016** — A `worktree` value that a stage card already holds cannot be cleared with `ferrule board set`.
