@@ -16,6 +16,7 @@ use crate::card::typed::{Grant, Name, Typed, Verdict};
 use crate::config::Config;
 use crate::project::Layout;
 use crate::prompt::{approval, lines};
+use crate::remote::cite_text;
 use crate::run::check::{self, Check};
 use crate::run::gate::Gate;
 use crate::run::record::RunKind;
@@ -31,7 +32,7 @@ pub enum Request {
         reason: Option<String>,
     },
     Arch,
-    /// `issue`: `new`, or the number of an issue the run reuses.
+    /// `issue`: `new`, or the number or Jira key of an issue the run reuses.
     Epic {
         issue: Option<String>,
     },
@@ -216,7 +217,7 @@ fn reorder(lines: Vec<String>, issue: Option<&str>) -> Vec<String> {
         if let Some(t) = line.strip_prefix("Issue: ") {
             let how = match issue {
                 None | Some("" | "new") => "new".to_owned(),
-                Some(i) => format!("reuse #{i}"),
+                Some(i) => format!("reuse {}", cite_text(i)),
             };
             n += 1;
             keyed.push(((r, b, n), format!("Issue: {how} — {t}")));
@@ -386,7 +387,7 @@ fn plural(n: usize) -> &'static str {
 fn issue_word(issue: Option<&str>) -> String {
     match issue {
         None | Some("" | "new") => "new".to_owned(),
-        Some(i) => format!("reuse #{i}"),
+        Some(i) => format!("reuse {}", cite_text(i)),
     }
 }
 
@@ -966,7 +967,7 @@ fn epic_steps(issue: Option<&str>, n: usize, metadata: Metadata) -> [String; 2] 
     if metadata == Metadata::Native {
         let first = match existing {
             None => "file the milestone".to_owned(),
-            Some(i) => format!("close issue #{i} and file the milestone"),
+            Some(i) => format!("close issue {} and file the milestone", cite_text(i)),
         };
         return [
             first,
@@ -975,7 +976,7 @@ fn epic_steps(issue: Option<&str>, n: usize, metadata: Metadata) -> [String; 2] 
     }
     let first = match existing {
         None => "file the epic issue".to_owned(),
-        Some(i) => format!("rewrite issue #{i} as the epic"),
+        Some(i) => format!("rewrite issue {} as the epic", cite_text(i)),
     };
     [
         first,
@@ -996,7 +997,7 @@ fn epic(run: &Run, issue: Option<&str>, facts: &Facts) -> Approval {
 fn gate2(run: &Run, issue: Option<&str>, facts: &Facts) -> Result<Approval, Error> {
     let iw = match issue {
         None | Some("" | "new") => "file the issue".to_owned(),
-        Some(i) => format!("rewrite issue #{i}"),
+        Some(i) => format!("rewrite issue {}", cite_text(i)),
     };
     let slug = run.slug;
     let branch = run
@@ -1212,6 +1213,19 @@ mod tests {
         assert_eq!(
             epic_steps(Some("12"), 3, Metadata::Prose)[0],
             "rewrite issue #12 as the epic"
+        );
+    }
+
+    /// GA-R-201 — the epic stop cites a Jira issue by its bare key.
+    #[test]
+    fn ut_epic_steps_cite_a_jira_key() {
+        assert_eq!(
+            epic_steps(Some("KEY-1"), 3, Metadata::Native)[0],
+            "close issue KEY-1 and file the milestone"
+        );
+        assert_eq!(
+            epic_steps(Some("KEY-1"), 3, Metadata::Prose)[0],
+            "rewrite issue KEY-1 as the epic"
         );
     }
 

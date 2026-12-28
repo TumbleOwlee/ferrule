@@ -248,6 +248,8 @@
 
 **GA-R-195** — The PR body re-rendered by re-plan approve lists no retired stage.
 
+**GA-R-201** — A stop or notice that cites the run's issue names a Jira issue by its bare key.
+
 ## Stage tiers
 
 **GA-R-069** — The planner proposes one tier per stage: own review, batched or skipped.

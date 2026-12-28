@@ -21,6 +21,12 @@ pub enum ItemRef {
     Url { url: String, number: u64 },
 }
 
+/// The run's `issue` as text cites it: `#42` or `KEY-1`, and `#<issue>` for
+/// text that is no reference.
+pub(crate) fn cite_text(issue: &str) -> String {
+    ItemRef::parse(issue).map_or_else(|_| format!("#{issue}"), |r| r.cite())
+}
+
 /// The refusal of input that is no reference.
 fn refused(input: &str) -> Error {
     Error::Ref(format!(

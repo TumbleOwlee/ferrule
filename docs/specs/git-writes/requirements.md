@@ -330,6 +330,8 @@
 
 **GW-R-095** — A PR body sync before `ferrule pr publish` has run writes the draft body.
 
+**GW-R-161** — The closing line of a PR body names a Jira issue by its bare key.
+
 ## Write permissions
 
 **GW-R-118** — `ferrule setup install` writes an allow rule into `.claude/settings.json` for each of `ferrule stage commit`, `ferrule pr push`, `ferrule issue post`, `ferrule pr open`, `ferrule pr publish`, `ferrule board move` and `ferrule pr feedback reply`, whatever `[guard] allow` re-opens.

@@ -27,4 +27,4 @@ Each target posted is logged (`posted=comment issue=<n> sum=<hash>`); after a fa
 
 Exit 3 (`body=refused reason=stage-ref stage-ref=…`): the visible text names a stage or an agent; resume `fe-author` to reword `issue.md`, never edit the body by hand.
 
-The PR link is never added by hand: the PR's `Closes #<n>` line makes GitHub cross-link issue and PR.
+The PR link is never added by hand: the PR's `Closes #<n>` line makes GitHub cross-link issue and PR. For a Jira issue the line is `Closes KEY-1`.

@@ -9,6 +9,7 @@
 use std::fmt::Write as _;
 
 use crate::card::board;
+use crate::remote::ItemRef;
 
 /// One `## Stages` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +199,15 @@ fn stage_line(line: &str) -> Option<StageLine> {
     })
 }
 
+/// Whether `line` is a PR body's closing line: `Closes #…`, or `Closes `
+/// and a Jira key alone.
+pub(crate) fn closing_line(line: &str) -> bool {
+    line.starts_with("Closes #")
+        || line.strip_prefix("Closes ").is_some_and(
+            |key| matches!(ItemRef::parse(key), Ok(ItemRef::Key(found)) if found == key),
+        )
+}
+
 /// The `## Stages` list of a PR body; a line without a stage marker is skipped.
 #[must_use]
 pub fn parse(pr_body: &str) -> Vec<StageLine> {
@@ -205,7 +215,7 @@ pub fn parse(pr_body: &str) -> Vec<StageLine> {
         .lines()
         .skip_while(|l| *l != "## Stages")
         .skip(1)
-        .take_while(|l| !l.starts_with("## ") && !l.starts_with("Closes #"));
+        .take_while(|l| !l.starts_with("## ") && !closing_line(l));
     let mut out: Vec<StageLine> = Vec::new();
     for line in lines {
         if let Some(what) = line.strip_prefix(ITEM) {
@@ -242,6 +252,23 @@ mod tests {
             tier: None,
             stop: false,
             verification: Vec::new(),
+        }
+    }
+
+    /// A closing line ends the list, with a number or a Jira key. Other
+    /// text that starts with `Closes` does not.
+    #[test]
+    fn ut_a_jira_closing_line_ends_the_stage_list() {
+        let listed = |closing: &str| {
+            let item = line("s1", "A", Status::Open(None));
+            let list = render(std::slice::from_ref(&item));
+            parse(&format!("## Stages\n{closing}\n{list}")).len()
+        };
+        for closing in ["Closes KEY-1", "Closes #KEY-1", "Closes #21"] {
+            assert_eq!(listed(closing), 0, "{closing}");
+        }
+        for text in ["Closes KEY-1 and more", "Closes the gap"] {
+            assert_eq!(listed(text), 1, "{text}");
         }
     }
 

@@ -208,7 +208,7 @@ pub struct PromptRenderArgs {
     /// gate1: the brief proposes an epic.
     #[arg(long)]
     pub epic: bool,
-    /// gate2, epic: `new`, or the number of an issue the run reuses.
+    /// gate2, epic: `new`, or the number or Jira key of an issue the run reuses.
     #[arg(long)]
     pub issue: Option<String>,
     /// gate4: the PR number.

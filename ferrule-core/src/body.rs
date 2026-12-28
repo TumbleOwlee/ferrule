@@ -657,7 +657,7 @@ pub fn pr(
         Form::Full => full(&c, &issue, &deltas)?,
     };
     if let Some(i) = c.field("issue")? {
-        let _ = writeln!(out, "Closes #{i}");
+        let _ = writeln!(out, "Closes {}", remote::cite_text(&i));
     }
     finish(&out)
 }
@@ -1275,6 +1275,28 @@ mod tests {
             .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
             .unwrap();
         assert!(!body.contains("Closes"), "{body}");
+    }
+
+    /// GW-R-161 — the closing line cites a Jira issue by its bare key.
+    #[test]
+    fn ut_pr_body_closes_a_jira_issue_by_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let run = layout.run_dir("ns");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("issue.md"), ISSUE).unwrap();
+        std::fs::write(run.join("pr.md"), "# Title\n\nProse.\n").unwrap();
+        for (issue, line) in [("KEY-1", "Closes KEY-1"), ("12", "Closes #12")] {
+            let mut board = crate::store::Board::memory().unwrap();
+            let fields = [("issue".to_owned(), issue.to_owned())];
+            board
+                .write(|w| w.create("ns", State::Open, &fields, "t"))
+                .unwrap();
+            let body = board
+                .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
+                .unwrap();
+            assert_eq!(body.trim_end().lines().last(), Some(line), "{body}");
+        }
     }
 
     /// RU-R-022 — a native slice issue has no title prefix and no marker line.

@@ -18,6 +18,7 @@ mod tracker;
 pub use bitbucket::Bitbucket;
 pub use github::Gh;
 pub use host::{Checks, CodeHost, PrState, PrStatus, code_host};
+pub(crate) use item_ref::cite_text;
 pub use item_ref::{ItemRef, ref_list, refs, slot_list, slots};
 pub use jira::Jira;
 pub use milestones::{Blocker, IssueLinks, Milestone, Milestones, NewIssue};

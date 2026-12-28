@@ -165,13 +165,13 @@ pub trait Source {
     fn issue(&self) -> Result<Option<Item>, String>;
 }
 
-/// The lines under `## <name>` up to the next heading or `Closes #`.
+/// The lines under `## <name>` up to the next heading or closing line.
 fn section<'a>(body: &'a str, name: &str) -> Vec<&'a str> {
     let heading = format!("## {name}");
     body.lines()
         .skip_while(|l| *l != heading)
         .skip(1)
-        .take_while(|l| !l.starts_with("## ") && !l.starts_with("Closes #"))
+        .take_while(|l| !l.starts_with("## ") && !stage_list::closing_line(l))
         .collect()
 }
 
@@ -515,6 +515,13 @@ fn artifacts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A closing line with a Jira key ends a section.
+    #[test]
+    fn ut_a_jira_closing_line_ends_a_section() {
+        let body = "## Architecture\nOne module.\nCloses KEY-1\n";
+        assert_eq!(section(body, "Architecture"), ["One module."]);
+    }
 
     #[test]
     fn ut_entries() {
