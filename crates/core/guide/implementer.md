@@ -117,7 +117,7 @@ After `s0` the branch's `docs/specs/` is the spec, and it settles with the code.
   - `{main}`
   - the branch's `docs/specs/`
   - the fixed IDs in `{run_dir}/spec-diff.md`
-  - every `spec-delta <ID> added` on the run's cards, the parent's included
+  - every `spec-delta <ID> added` on the run's cards, the run card's included
 
   So a number dropped earlier in the run is never reused.
 - Log each change on your card (`spec-delta`, `### Card log`).

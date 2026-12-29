@@ -41,7 +41,7 @@ impl Board {
         assert_eq!(self.ferrule(args).text(), "exit=0", "{args:?}");
     }
 
-    /// A fresh `ns`: parent in inprogress with `arch`, a brief of `size`
+    /// A fresh `ns`: run card in inprogress with `arch`, a brief of `size`
     /// new entries (`-` for no brief), a plan summary with s0 and `rows`
     /// more stages, and a verdict.
     fn reset(&mut self, size: &str, arch: &str, rows: u32, verdict: &str) {
@@ -106,7 +106,7 @@ impl Board {
         self.transcript.push('\n');
     }
 
-    /// The parent card's log lines.
+    /// The run card's log lines.
     fn log_dump(&mut self) {
         self.transcript.push_str("log:\n");
         let shown = self.ferrule(&["board", "show", "ns"]).output();
@@ -610,7 +610,7 @@ fn it_next_stage_review_routes_minors() {
     b.finish("run-next-stage");
 }
 
-/// The parent card's log lines starting `review=`.
+/// The run card's log lines starting `review=`.
 fn review_lines(b: &Board) -> Vec<String> {
     let shown = b.ferrule(&["board", "show", "ns"]).output();
     String::from_utf8_lossy(&shown.stdout)
@@ -771,7 +771,7 @@ fn it_next_usage() {
     b.finish("run-next-usage");
 }
 
-/// The parent card's log, one line per entry.
+/// The run card's log, one line per entry.
 fn log_of(b: &Board) -> String {
     let shown = b.ferrule(&["board", "show", "ns"]).output();
     let shown = String::from_utf8_lossy(&shown.stdout).into_owned();

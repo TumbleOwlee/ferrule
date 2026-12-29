@@ -25,7 +25,7 @@ pub enum Name {
     IssueWaived,
     /// `blocked-start`
     BlockedStart,
-    /// `stop`, a parent's stop.
+    /// `stop`, a run card's stop.
     Stop,
     /// `stop=`, a stage's stop.
     StageStop,
@@ -371,7 +371,7 @@ pub enum Typed<'a> {
         /// The open blockers as logged.
         blockers: &'a str,
     },
-    /// A parent's stop for the user.
+    /// A run card's stop for the user.
     Stop {
         /// `question`, `blocked`, `stage` or `approval`.
         kind: Option<&'a str>,

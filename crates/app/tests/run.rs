@@ -26,7 +26,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// A main checkout with run `ss`: its parent card in inprogress, s0 done,
+/// A main checkout with run `ss`: its run card in inprogress, s0 done,
 /// `stages` more stages open, its worktree on `feat/ss`, and a plan summary
 /// asking for verification beyond unit tests on s3.
 struct Scratch {

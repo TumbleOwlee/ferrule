@@ -28,7 +28,7 @@ pub struct RunEntry {
     /// The run's slug.
     pub slug: String,
     /// `None` for stage cards on the board without their run card, and for
-    /// an archive without a parent card file.
+    /// an archive without a run card file.
     pub card: Option<CardEntry>,
     /// The stage cards in stage order.
     pub stages: Vec<CardEntry>,
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(slugs(&read(&s, None, &[], false)), ["a", "b", "c"]);
     }
 
-    /// BO-R-013 — events of the parent and stage cards, oldest first.
+    /// BO-R-013 — events of the run card and stage cards, oldest first.
     #[test]
     fn ut_dump_events_oldest_first() {
         let mut s = Board::memory().unwrap();

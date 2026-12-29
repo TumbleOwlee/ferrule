@@ -51,7 +51,7 @@ pub enum GateRefusal {
     Usage,
     /// `git worktree add` failed.
     Worktree(git::GitError),
-    /// The parent card cannot move to inprogress.
+    /// The run card cannot move to inprogress.
     Move,
     /// No replan was started since the last approval.
     NoReplan,
@@ -63,12 +63,12 @@ pub enum GateRefusal {
         /// The flags its approval takes.
         flags: &'static str,
     },
-    /// A gate approved while the parent card is in a state it is not
+    /// A gate approved while the run card is in a state it is not
     /// approved in.
     State {
         /// The gate to approve.
         gate: Gate,
-        /// The parent card's state.
+        /// The run card's state.
         state: State,
     },
     /// `gate1 --epic` on a run past gate 1.
@@ -154,7 +154,7 @@ impl GateRefusal {
                 .detail(&e.stderr)
                 .hint("git could not add the worktree; check `git worktree list` and --branch"),
             GateRefusal::Move => r.hint(format!(
-                "the parent card cannot move to inprogress; see `ferrule board show {slug}`"
+                "the run card cannot move to inprogress; see `ferrule board show {slug}`"
             )),
             GateRefusal::NoReplan => r.hint(format!(
                 "no replan is pending; start one: ferrule stage replan {slug} start"
@@ -165,7 +165,7 @@ impl GateRefusal {
             GateRefusal::State { gate, state } => {
                 let states: Vec<&str> = gate.states().iter().map(|s| s.as_str()).collect();
                 r.field("state", state).hint(format!(
-                    "{} is approved only while the parent card is {}; see `ferrule run status {slug}`",
+                    "{} is approved only while the run card is {}; see `ferrule run status {slug}`",
                     gate.as_str(),
                     states.join(" or ")
                 ))
@@ -362,7 +362,7 @@ fn blocker_text(cites: &[String], unreadable: u32) -> String {
         .unwrap_or_else(|| join(0))
 }
 
-/// Creates the parent card and the run's directory. With an issue the user
+/// Creates the run card and the run's directory. With an issue the user
 /// named, stores its request and any brief it carries. On a tracker with
 /// milestones an issue in one is a slice of it: the card records `kind:
 /// slice`, `milestone` and `slice`, the milestone's description is
@@ -493,7 +493,7 @@ impl Gate {
         }
     }
 
-    /// The parent card field the approval dates. `None` for the stops
+    /// The run card field the approval dates. `None` for the stops
     /// that recur.
     #[must_use]
     pub fn field(self) -> Option<&'static str> {
@@ -506,7 +506,7 @@ impl Gate {
         }
     }
 
-    /// The parent card states the gate is approved in.
+    /// The run card states the gate is approved in.
     #[must_use]
     pub fn states(self) -> &'static [State] {
         match self {
@@ -805,7 +805,7 @@ pub struct Approved {
 
 /// Gate 2's work, in order: the issue filed or rewritten and the worktree
 /// and branch (both idempotent), then one board transaction: the dates,
-/// branch, the parent moved, the stage cards created. A refused
+/// branch, the run card moved, the stage cards created. A refused
 /// move leaves no gate 2 field and no stage card.
 #[allow(clippy::too_many_arguments)]
 fn approve_gate2(
@@ -899,9 +899,9 @@ fn refused_move(e: WriteError) -> Error {
 }
 
 /// Records `approval`: its date, what was shown, and
-/// at gate 2 the issue, the worktree, the parent's move and the stage
+/// at gate 2 the issue, the worktree, the run card's move and the stage
 /// cards. Refused before anything is written when a gate it follows is
-/// not approved or the parent card is in a state the gate is not approved
+/// not approved or the run card is in a state the gate is not approved
 /// in. Approving a gate again keeps its date (`recorded`).
 pub fn approve(
     db: &mut Board,
@@ -1142,7 +1142,7 @@ fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
 }
 
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
-/// plan.prev.md. Asked at gate 4, the parent moves back to inprogress.
+/// plan.prev.md. Asked at gate 4, the run card moves back to inprogress.
 /// The board changes are one transaction, the log line last: a refused
 /// move clears no gate.
 pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> Result<u32, Error> {
@@ -1185,7 +1185,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
 
 /// The re-plan approved: the uncommitted stage cards from `from` on are
 /// replaced by the new plan's, their `spec-delta … added` lines re-logged on
-/// the parent so the IDs stay retired, and `replan=approved` logged. A table
+/// the run card so the IDs stay retired, and `replan=approved` logged. A table
 /// that adds no stage retires them and returns `(from, 0)`. Refused when no
 /// stage would remain.
 pub fn replan_approve(

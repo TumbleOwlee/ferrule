@@ -68,7 +68,7 @@ fn it_board_set_refuses_lane() {
     new(p, &["r"]);
     let out = ferrule(p, &["board", "set", "r", "lane=fast"]).text();
     assert!(
-        out.starts_with("card-set=reject reason=key key=lane hint=a parent card takes only kind,"),
+        out.starts_with("card-set=reject reason=key key=lane hint=a run card takes only kind,"),
         "{out}"
     );
     assert!(out.ends_with("\nexit=2"), "{out}");
@@ -464,7 +464,7 @@ fn it_move_follows_the_board_rules() {
         mv("ss", "done"),
         moves(
             refused("inprogress", "done", "transition"),
-            "from inprogress a parent card can move only to inreview"
+            "from inprogress a run card can move only to inreview"
         )
     );
 
@@ -477,7 +477,7 @@ fn it_move_follows_the_board_rules() {
         mv("tt", "inreview"),
         moves(
             refused("open", "inreview", "transition"),
-            "from open a parent card can move only to inprogress (after gate2), or inreview for an epic"
+            "from open a run card can move only to inprogress (after gate2), or inreview for an epic"
         )
     );
     new(p, &["ep", "kind=epic"]);
@@ -516,7 +516,7 @@ fn it_new_and_set_validate_fields() {
     seed_set(p, "r", &["gate2=2026-10-03", "pr=7"]);
     assert_eq!(
         run(&["board", "set", "r", "split=[5]", "color=red"]),
-        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis, steps\nexit=2"
+        "card-set=reject reason=key key=color hint=a run card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis, steps\nexit=2"
     );
     assert_eq!(run(&["board", "field", "r", "issue"]), "exit=0");
     assert_eq!(run(&["board", "set", "r", "split="]), "exit=0");
@@ -588,7 +588,7 @@ fn it_import_is_all_or_nothing() {
     assert!(got.contains("differs from the open directory"), "{got}");
 }
 
-/// GA-E-022, GA-R-143 — a `gate3` date on a saved parent card is skipped by import, and
+/// GA-E-022, GA-R-143 — a `gate3` date on a saved run card is skipped by import, and
 /// `gate approve` has no gate3.
 #[test]
 fn it_saved_gate3_date_ignored() {
@@ -729,7 +729,7 @@ fn it_board_vocab_filters_by_event_and_kind() {
     );
     let stage = ferrule(p.path(), &["board", "vocab", "--kind", "stage"]).text();
     assert!(
-        !stage.lines().skip(1).any(|l| l.starts_with("parent")),
+        !stage.lines().skip(1).any(|l| l.starts_with("run")),
         "{stage}"
     );
     assert!(stage.lines().any(|l| l.starts_with("both")), "{stage}");
@@ -878,7 +878,7 @@ fn it_metrics_count_the_runs_events_and_need_green_ci() {
     check("metrics-no-card", &metrics(p, "nosuch"));
 }
 
-/// A run `mt` with a parent and one stage card, for the metrics tests.
+/// A run `mt` with a run card and one stage card, for the metrics tests.
 fn metrics_run(kind: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     seed_card(dir.path(), "mt", "inprogress", kind);
@@ -1490,4 +1490,27 @@ fn it_a_hand_logged_follow_ups_line_names_pr_publish() {
         out.ends_with("`ferrule pr publish <slug>`\nexit=2"),
         "{out}"
     );
+}
+
+/// BO-R-032 — `board vocab` names the scope of a run card's events `run`.
+#[test]
+fn it_board_vocab_names_the_run_scope() {
+    let p = project();
+    let one = ferrule(p.path(), &["board", "vocab", "--event", "ci-waived"]).text();
+    assert!(
+        one.lines().nth(1).unwrap().starts_with("run     ci-waived"),
+        "{one}"
+    );
+    let all = ferrule(p.path(), &["board", "vocab"]).text();
+    assert!(!all.lines().any(|l| l.starts_with("parent")), "{all}");
+}
+
+/// BO-E-019 — `--kind parent` still answers, as `--kind run` does.
+#[test]
+fn it_board_vocab_takes_the_old_kind() {
+    let p = project();
+    let kind = |kind: &str| ferrule(p.path(), &["board", "vocab", "--kind", kind]).text();
+    let run = kind("run");
+    assert!(run.ends_with("exit=0"), "{run}");
+    assert_eq!(kind("parent"), run);
 }

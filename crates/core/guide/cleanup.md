@@ -26,7 +26,7 @@ It refuses with exit 1 and one line.
 
 | Refusal | When | Action |
 |---|---|---|
-| `no-ci` | The parent card has no `ci=` line and no `ci-waived` line | A `ci-waived` line, logged only on the user's word, lets it through |
+| `no-ci` | The run card has no `ci=` line and no `ci-waived` line | A `ci-waived` line, logged only on the user's word, lets it through |
 | `ci-red` | The last `ci=` is not 0 and no later `ci-waived` line exists | A `ci-waived` line, logged only on the user's word, lets it through |
 | `issue-unreadable` | A feature run without a PR whose issue state cannot be read | Only on the user's word: `ferrule board log {slug} issue-waived -- <why>` |
 | `worktree-remove-failed`, `branch-delete-failed` | Removing the worktree or branch failed | Fix the cause and rerun. It finishes only what is left and prints `cleanup=done archive=<id> resumed`, with no second archive |

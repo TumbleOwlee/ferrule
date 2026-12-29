@@ -27,7 +27,7 @@ A feature is too big for one run when the author answered `size=epic`, or the ar
    2. Per slice, in `slices.md` order: `ferrule issue post {slug} --slice <n>`.
       - The issue is filed in the milestone with its `area:` labels and no marker line.
       - An open issue in the milestone already titled exactly as the slice's is adopted, never filed twice.
-      - The number is recorded at the slice's position in the parent card's `slices:` (`[71, -, 73]`, `-` not filed yet).
+      - The number is recorded at the slice's position in the run card's `slices:` (`[71, -, 73]`, `-` not filed yet).
       - A later slice's `Depends on` makes it `blocked by` the issues it names.
    3. Without milestones (a tracker that has none): run `ferrule issue post {slug}` once more.
       - It rewrites the epic issue, so its `## Slices` list links every child.

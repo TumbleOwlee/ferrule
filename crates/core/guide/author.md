@@ -160,7 +160,7 @@ Given candidate issues:
 
 The issue the user named at gate 1 is already `request.md`.
 
-`issue.md` is the title, the goal and what is out of scope. `ferrule issue body` assembles the body from it, `spec-diff.md` and the parent card:
+`issue.md` is the title, the goal and what is out of scope. `ferrule issue body` assembles the body from it, `spec-diff.md` and the run card:
 - goal
 - requirements with local IDs
 - scenarios

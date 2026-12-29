@@ -8,7 +8,7 @@ use crate::markdown;
 /// What the guide knows about the run it is printed for.
 #[derive(Debug, Clone, Default)]
 pub struct Context {
-    /// The parent card's fields and log tokens, `key=value` each.
+    /// The run card's fields and log tokens, `key=value` each.
     pub done: Vec<String>,
     /// Placeholder values: `slug`, `stage`, `card`, `run_dir`, `worktree`,
     /// `branch`, `issue`, `pr`, `main`, `models`.

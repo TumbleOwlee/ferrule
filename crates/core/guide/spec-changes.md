@@ -28,7 +28,7 @@ The classes:
   - **keep**, issue filed:
     1. Resume `fe-author` for `issue-comment.md`.
     2. Post it with `ferrule issue post {slug} --comment`.
-    3. Log `spec-keep=<IDs>` on the parent card.
+    3. Log `spec-keep=<IDs>` on the run card.
     - A kept architecture deviation → also a fresh `fe-architect` records it in `architecture.md` and its summary, with no stop.
   - **revert** → the implementer reworks to the approved text, then gauntlet, then a follow-up pass by the same reviewer.
   - **split** → `ferrule guide show split`. The implementer narrows the entry.

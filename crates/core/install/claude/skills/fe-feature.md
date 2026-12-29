@@ -46,4 +46,4 @@ Run `ferrule guide show board` when a card or artifact question comes up.
 | Re-plan | `replan` |
 | Resume a dead run | `resume` |
 
-Pass `--slug <slug>` to every topic once the run exists. The topic then marks the steps the parent card shows done.
+Pass `--slug <slug>` to every topic once the run exists. The topic then marks the steps the run card shows done.

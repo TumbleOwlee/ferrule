@@ -2,7 +2,7 @@
 
 ## PR feedback
 
-The user reviews on the draft PR, as inline comments on the diff. Once `pr` is on the parent card, run this **before every approval stop** (per-stage, gate 4) and whenever the user says to check the PR:
+The user reviews on the draft PR, as inline comments on the diff. Once `pr` is on the run card, run this **before every approval stop** (per-stage, gate 4) and whenever the user says to check the PR:
 
 ```sh
 ferrule pr feedback route {slug}
@@ -11,7 +11,7 @@ ferrule pr feedback route {slug}
 It does this:
 1. It fetches the unresolved threads into `{run_dir}/pr-feedback.md`.
 2. It prints `pr=<n> threads=<count> stages=<s1,s3|none>`.
-3. With threads, it logs `feedback=<count>` on the parent card.
+3. With threads, it logs `feedback=<count>` on the run card.
 4. With threads, it moves the implicated stage cards → `inprogress`. A thread's `path:` names the file. The stage whose `files` list carries it owns it. Unknown → the last stage.
 
 ### Threads

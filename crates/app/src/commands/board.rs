@@ -27,8 +27,9 @@ use super::{exit, internal, refuse};
 pub enum CardKind {
     /// A stage card, `<slug>.s<n>`.
     Stage,
-    /// A run's parent card, `<slug>`.
-    Parent,
+    /// A run card, `<slug>`.
+    #[value(alias = "parent")]
+    Run,
 }
 
 /// What `board show` prints of a card.
@@ -74,8 +75,8 @@ pub enum CardState {
 
 const EVENTS_AFTER_LONG_HELP: &str = "\
 Output:
-  <card> <at> <event> ...    One log line per match across the run's parent
-                             card and all its stage cards, in the order
+  <card> <at> <event> ...    One log line per match across the run card and
+                             all its stage cards, in the order
                              they were logged. Nothing when no line
                              matches.
 Filters: --event <name> keeps that event's lines (`follow-up`, `spec-delta`,
@@ -91,11 +92,11 @@ See: ferrule guide show board";
 
 const BOARD_AFTER_LONG_HELP: &str = "\
 Output:
-  <state> <id>  <title>      One line per card, parents before their stages.
+  <state> <id>  <title>      One line per card, run cards before their stages.
                              The title is the card's `title` field, if any.
                              Nothing when there is no board yet.
 Filters: --state keeps the cards in that state (repeat for several).
---run <slug> keeps that run's parent and its stages. Both together keep the
+--run <slug> keeps that run card and its stages. Both together keep the
 cards that match both.
 Exit codes: 0 ok, 4 internal error.
 Examples:
@@ -183,7 +184,7 @@ Fields (`ferrule board set` takes the same):
                                  `ferrule gate approve <slug> gate2` creates
                                  the stage cards and sets title, blocked-by,
                                  files, branch and stop itself.
-  parent card <slug>             kind, epic, slices, issue, pr, branch,
+  run card <slug>                kind, epic, slices, issue, pr, branch,
                                  gate1, skipped, arch, no-arch, gate2, gate4,
                                  split, artifacts, worktree. The workflow
                                  sets these itself, so do not set them by
@@ -262,10 +263,10 @@ Reasons:
                                            inprogress -> inreview
                                            inreview -> done | inprogress
                                            done -> inprogress
-                                   parent: open -> inprogress (gate2 set), or
-                                             inreview (epic only)
-                                           inprogress <-> inreview
-                                           done -> nowhere
+                                   run card: open -> inprogress (gate2 set), or
+                                               inreview (epic only)
+                                             inprogress <-> inreview
+                                             done -> nowhere
   blocked-by                     A stage moved to inprogress while a card in its
                                  `blocked-by` is not done
   commit                         A stage moved to done with no `commit=` in its
@@ -273,7 +274,7 @@ Reasons:
   unverified                     A stage moved to done whose `commit=` sha no
                                  run `pushed=` or `gauntlet=pass` covers.
                                  `ferrule pr push` logs the `pushed=` that does
-  gate2                          The parent moved to inprogress before its
+  gate2                          The run card moved to inprogress before its
                                  `gate2` field is set. `ferrule gate approve`
 Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason),
 4 internal error.
@@ -294,7 +295,7 @@ Reasons:
   key                            A `key=value` the event does not take (a
                                  `stop` also needs `kind=`)
   scope                          The event is for the other card kind (stage
-                                 or parent)
+                                 or run)
   value                          A value, positional word or `-- text` the
                                  event does not accept: an empty or quoted
                                  value, a value outside the event's set, text
@@ -332,7 +333,7 @@ Examples:
 const VOCAB_AFTER_LONG_HELP: &str = "\
 Output:
   A table, one event per line, with the columns
-  scope       stage, parent or both: the cards the event may be logged on
+  scope       stage, run or both: the cards the event may be logged on
   event       The name. A trailing `=` means the value follows it (`commit=`)
   values      For a valued event: `any` or the allowed values, `|`-separated
   positional  Words before the keys: `id,kind` (a spec ID, then added,
@@ -343,7 +344,7 @@ Output:
   owner       `agent` for an event `board log` takes. `ferrule` for one only a
               ferrule command logs (`board log` refuses it, reason=owner)
 Filters: --event <name> keeps that event (with or without its `=`). --kind
-stage|parent keeps the events that card kind takes (`both` events count for
+stage|run keeps the events that card kind takes (`both` events count for
 either).
 Refusals:
   vocab=none hint=no such event for this card kind; ferrule board vocab lists them all
@@ -354,7 +355,9 @@ See: ferrule guide show board";
 const IMPORT_AFTER_LONG_HELP: &str = "\
 Output:
   import=ok cards=<n>            All <n> cards were loaded (frontmatter, log).
-                                 A stage card's `worktree` field is skipped.
+                                 Skipped: the run card fields `gate3`, `lane`,
+                                 `upstream`, `with-arch` and `with-plan`, and a
+                                 stage card's `worktree`.
 Refusals:
   import=refused reason=invalid detail=\"<text>\" hint=<fix>
                                  Nothing was loaded. <text> is
@@ -384,7 +387,7 @@ pub enum BoardCommand {
         /// Only cards in this state. Repeat for several.
         #[arg(long, value_enum)]
         state: Vec<CardState>,
-        /// Only this run's cards: its parent and its stages.
+        /// Only this run's cards: its run card and its stages.
         #[arg(long, value_name = "SLUG")]
         run: Option<String>,
     },
@@ -401,7 +404,7 @@ pub enum BoardCommand {
         #[arg(long)]
         archived: bool,
     },
-    /// Print the log lines of a run's parent and stage cards.
+    /// Print the log lines of a run card and its stage cards.
     #[command(after_long_help = EVENTS_AFTER_LONG_HELP)]
     Events {
         /// The run's slug.
@@ -631,7 +634,7 @@ pub fn run(command: &BoardCommand, style: Option<Style>, out: &mut impl Write) -
         BoardCommand::Vocab { event, kind } => {
             let scope = kind.map(|k| match k {
                 CardKind::Stage => vocab::Scope::Stage,
-                CardKind::Parent => vocab::Scope::Parent,
+                CardKind::Run => vocab::Scope::Parent,
             });
             if let Some(table) = vocab::table_for(event.as_deref(), scope) {
                 write!(out, "{table}")?;

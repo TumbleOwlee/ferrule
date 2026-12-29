@@ -2,7 +2,7 @@
 //! the run they are read for.
 //!
 //! A topic is markdown. A line `<!-- done: <token> -->` marks the block
-//! below it done once the run's parent card carries the token. `{slug}`,
+//! below it done once the run card carries the token. `{slug}`,
 //! `{stage}` and the other names [`Context::vars`] knows are filled in. Unknown ones
 //! print as `<slug>`.
 //!

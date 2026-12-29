@@ -9,6 +9,7 @@ The terms of this project. Use them as defined here, and not the words under Avo
 | Stop | A pause for the user: an approval, a question or a blocked stage | gate |
 | Stage | One step of the plan, `s1`, `s2` and so on, with its own commit | phase |
 | Card | The board's record of a run or a stage | ticket |
+| Run card | The card that stands for a whole run, beside its stage cards | parent card |
 | Event | One line of a card's log, such as `commit=<sha>` | — |
 | Artifact | A file an agent writes for the run, such as `plan.md` | — |
 | Gauntlet | The project's format, lint and test steps | CI |

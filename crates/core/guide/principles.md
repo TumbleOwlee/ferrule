@@ -31,7 +31,7 @@ These bind every run, `/fe-request` included.
 These bind from gate 2 onward.
 
 - **A non-behavior change, a change that needs no observable behavior to change, skips gate 1** and starts at `ferrule guide show architecture`.
-  - There is no `spec-diff.md`. The parent card records `gate1: skipped`.
+  - There is no `spec-diff.md`. The run card records `gate1: skipped`.
   - Architecture or planning finds a behavior change (`status=behavior-change`) → stop, run gate 1 with the reason, then resume the same agent with the `spec-diff.md` path.
 - Gate 2 onward delegates to agents. **All agents Sonnet or better.**
 - **The draft PR is the user's review surface** (`ferrule guide show stages --section 'Stage rules'`).
@@ -51,6 +51,6 @@ These bind from gate 2 onward.
   - A run the user gives up ends at `ferrule run abandon {slug}` instead (`ferrule guide show cleanup`, `## Abandon`). It lists first. Use `--confirm` only on the user's word.
 - **Every state change moves a task-board card.** State living only in conversation dies with the session.
 - **Every stop is logged.**
-  - `ferrule prompt render` logs `stop kind=<question|approval|stage|blocked>` on the parent card as it renders the stop. `approval` covers gate, architecture, epic and re-plan stops.
+  - `ferrule prompt render` logs `stop kind=<question|approval|stage|blocked>` on the run card as it renders the stop. `approval` covers gate, architecture, epic and re-plan stops.
   - `ferrule run metrics` counts them at the end of the run.
   - A workflow change that adds stops or agents names its expected effect on the metrics in its PR.

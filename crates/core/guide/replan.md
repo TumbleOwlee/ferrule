@@ -5,8 +5,8 @@
 A re-plan rewrites every stage without a commit on the branch, the current one included. A committed stage is never replanned.
 
 1. Run `ferrule stage replan {slug} start`. It prints `replan=started from=s<n>`.
-   - `from` is the lowest stage id whose card has no `commit=`. Asked at gate 4, it is the next free stage number, and the parent → `inprogress`.
-   - It logs `replan from=s<n>` on the parent card.
+   - `from` is the lowest stage id whose card has no `commit=`. Asked at gate 4, it is the next free stage number, and the run card → `inprogress`.
+   - It logs `replan from=s<n>` on the run card.
    - It removes the card's `gate4` date, so gate 4 is approved anew.
    - It snapshots `plan.md` as `plan.prev.md`. No `plan.md` (a rebuilt board) → no snapshot.
    - The current implementer is dropped, never resumed. Its uncommitted work stays in the worktree.
@@ -17,7 +17,7 @@ A re-plan rewrites every stage without a commit on the branch, the current one i
    - Asked at gate 4's stop with nothing moved: the notice `ferrule prompt render {slug} replan-notice --from s<n>`. It logs `replan=pre-authorized`.
 4. Approved at the stop → `ferrule gate approve {slug} replan` first.
 5. Then, after the stop or the notice, run `ferrule stage replan {slug} approve [--stops s<a>,s<b>]` (`--stops`: the stages the user ticked). It does this:
-   - It re-logs every replaced card's `spec-delta … added` line on the parent card as `-- retired`, so their IDs stay retired.
+   - It re-logs every replaced card's `spec-delta … added` line on the run card as `-- retired`, so their IDs stay retired.
    - It swaps the cards from `from` on for the new plan's stage table in one step.
    - It logs `replan=approved` and re-renders the PR body.
 

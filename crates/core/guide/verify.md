@@ -39,5 +39,5 @@ Minors never wait for the user. The verdict lists them as `Minors (fixed before 
 
 A finding is overturned when the user picks another option than the verdict recommends, or calls it wrong (a `change`, a PR reply).
 
-- Log `overturned scope=<scope> count=<n> -- <the finding, ≤ 8 words>` on the parent card.
+- Log `overturned scope=<scope> count=<n> -- <the finding, ≤ 8 words>` on the run card.
 - `ferrule run metrics` sums them per run. That is the evidence for tuning the review's axes, never a reason to drop a finding mid-run.

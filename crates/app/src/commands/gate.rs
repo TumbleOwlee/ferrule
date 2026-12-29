@@ -31,8 +31,8 @@ Output:
       `design-check scope=<s> findings=<n> fixed=<n> round=<k>`.
       `action=recorded`: the gate was approved already. Its date is kept
       (gate2 still does whatever is missing: worktree, stage cards).
-Gates, the parent card field each dates, what must come first and the
-parent states each is approved in:
+Gates, the run card field each dates, what must come first and the
+run card states each is approved in:
   gate1    gate1   -                         open
   arch     arch    -                         open
   epic     arch    kind: epic (gate1 --epic) open
@@ -47,7 +47,7 @@ parent states each is approved in:
   `--epic` records `kind: epic`. `stage replan start`
   removes gate4: the run is approved there anew.
   gate2 files the issue and adds the worktree first, then writes its
-  fields, the parent's move and the stage cards in one transaction: a
+  fields, the run card's move and the stage cards in one transaction: a
   refused move leaves none of them.
 Refusals:
   approve=refused reason=card      No such run. Check the slug with
@@ -56,7 +56,7 @@ Refusals:
                                    A gate it follows is not approved. The hint
                                    names the approval to run first
   approve=refused reason=state state=<state>
-                                   The parent card is in a state the gate is
+                                   The run card is in a state the gate is
                                    not approved in (table above)
   approve=refused reason=epic      gate1 --epic on a run past gate 1: arch or
                                    gate2 recorded, or stage cards exist
@@ -75,7 +75,7 @@ Refusals:
                                    that is no risk. Nothing is written
   approve=refused reason=worktree detail=\"<git's error>\"
                                    gate2: `git worktree add` failed
-  approve=refused reason=move      gate2: the parent card cannot move to
+  approve=refused reason=move      gate2: the run card cannot move to
                                    inprogress
   approve=refused reason=no-issue|no-branch
                                    gate2: filing the issue failed
@@ -202,8 +202,8 @@ Example:
 pub enum GateCommand {
     /// Record an approved gate.
     ///
-    /// `gate2` also files the issue, adds the worktree, moves the parent
-    /// card to inprogress and creates the stage cards.
+    /// `gate2` also files the issue, adds the worktree, moves the run card
+    /// to inprogress and creates the stage cards.
     #[command(after_long_help = APPROVE_AFTER_LONG_HELP)]
     Approve(ApproveArgs),
     /// Record a `change` answer at the architecture or epic stop.

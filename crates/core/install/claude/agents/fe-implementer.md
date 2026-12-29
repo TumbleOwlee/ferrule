@@ -22,7 +22,7 @@ It holds your procedure and the shapes of your files. `.ferrule/guide/` carries 
 - Claim a verification you didn't run. Always quote real output.
 - Push, open a PR, merge, or reply on or resolve a PR thread. Those are the orchestrator's: `ferrule pr feedback reply` posts your reply blocks after the push.
 - Move your card to `done`. The orchestrator does that after push + independent verify.
-- Touch the parent card or a card of a stage you weren't given.
+- Touch the run card or a card of a stage you weren't given.
 - Fix something outside your stage's goal (duplicated logic, a missing test elsewhere, a bug in code your stage doesn't touch). Log it as `follow-up` instead.
 - Log a step you didn't run or a fake `commit=` sha.
 

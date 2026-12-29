@@ -11,7 +11,7 @@ use crate::card::typed::PrState;
 /// Why `pr publish` did not mark the PR ready.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PublishRefused {
-    /// Gate 4 is not approved: the parent card has no `gate4` date.
+    /// Gate 4 is not approved: the run card has no `gate4` date.
     Gate4,
     /// Unresolved review threads: their count.
     Threads(usize),

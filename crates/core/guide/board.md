@@ -54,9 +54,9 @@ The files of `{run_dir}/`:
 
 A card's state is one of `open`, `inprogress`, `inreview`, `done`. Every move, the implementer's included, is `ferrule board move <card-id> <state>`. "card → `<state>`" in this guide means that call. The move does this:
 - It refuses a transition the state table below forbids:
-  - a stage to `done` without a `commit=` that a `pushed=` or `gauntlet=pass` on the parent verified
+  - a stage to `done` without a `commit=` that a `pushed=` or `gauntlet=pass` on the run card verified
   - a stage started before its `blocked-by`
-  - the parent before `gate2`
+  - the run card before `gate2`
 - It logs `moved=<state>`.
 - Once the run has a PR, it re-renders the PR body (`pr-body=…`): the draft form until `ferrule pr publish`, the full form after.
 
@@ -66,7 +66,7 @@ Cards live in the main checkout's database only. A worktree agent gets its own c
 
 | Card | Id | Owner |
 |---|---|---|
-| parent | `{slug}` | orchestrator, one per run |
+| run | `{slug}` | orchestrator, one per run |
 | stage | `{slug}.s<n>` | the implementer working that stage |
 
 Cards are agent-only: fields and a log of terse field=value tokens, no prose. Log lines are appended by `ferrule board log`, never rewritten.
@@ -97,10 +97,10 @@ Stage field `title` = the stage's display name, from the `## Shared` stage table
 - A mid-run addition to a stage's `files` is logged on its card as `files+=<path>[, <path>] user=approved reason=…`.
 - `split=noted` and `split=settled` record a split the user chose (`ferrule guide show split`). The orchestrator logs both, the second only on the user's word.
 - A minor handed to another stage is logged as `minor-moved=<verdict line>`, on the stage that gave it up.
-- `follow-ups=[<n>, …]` on the parent card lists the filed follow-up issues. `ferrule pr publish` logs it.
+- `follow-ups=[<n>, …]` on the run card lists the filed follow-up issues. `ferrule pr publish` logs it.
 - Every line is stamped in UTC, so a resumed session can order events across cards.
 
-### Parent fields
+### Run card fields
 
 | Field | Meaning | Set by |
 |---|---|---|
@@ -131,7 +131,7 @@ Stage field `title` = the stage's display name, from the `## Shared` stage table
 | Card | `open` | `inprogress` | `inreview` | `done` |
 |---|---|---|---|---|
 | stage | created from plan | agent took it | green, under review | Committed, pushed and verified by the orchestrator. Reviewed and approved or auto-continued where its tier has a review point |
-| parent | gate 1, architecture or gate 2 pending | implementing | The branch review and gate 4, until `ferrule run cleanup` archives it. `inprogress` again for a re-plan asked at gate 4 | Never. The run ends in `ferrule run cleanup` |
+| run | gate 1, architecture or gate 2 pending | implementing | The branch review and gate 4, until `ferrule run cleanup` archives it. `inprogress` again for a re-plan asked at gate 4 | Never. The run ends in `ferrule run cleanup` |
 
 Rules:
 - **No agent writes its own `done`.** It is the orchestrator's move (table above).

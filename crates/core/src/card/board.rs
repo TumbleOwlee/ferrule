@@ -1,4 +1,4 @@
-//! The task board in the state database: a parent card per run and a stage
+//! The task board in the state database: one run card per run and a stage
 //! card per plan stage, each in one state, with frontmatter fields and an
 //! append-only event log.
 
@@ -67,7 +67,7 @@ pub struct CardId<'a> {
 }
 
 impl<'a> CardId<'a> {
-    /// `<slug>.s<n>` is a stage card, anything else a parent card. A
+    /// `<slug>.s<n>` is a stage card, anything else a run card. A
     /// stage that is not a plain number is no stage.
     #[must_use]
     pub fn parse(id: &'a str) -> Self {
@@ -88,7 +88,7 @@ impl<'a> CardId<'a> {
         }
     }
 
-    /// Whether the run part is a [`valid_slug`]. A parent card whose id
+    /// Whether the run part is a [`valid_slug`]. A run card whose id
     /// reads as a stage (`fix.s2`) is caught by the parse itself.
     #[must_use]
     pub fn valid(&self) -> bool {
@@ -191,13 +191,13 @@ pub fn parse_card_id(s: &str) -> Result<String, String> {
     }
 }
 
-/// Parent fields an older board may carry: import skips them.
+/// Run card fields an older board may carry: import skips them.
 const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "upstream", "with-arch", "with-plan"];
 
 /// Stage fields an older board may carry: import skips them.
 const RETIRED_STAGE_FIELDS: &[&str] = &["worktree"];
 
-/// Frontmatter keys a parent card may carry. `id` is the card's own.
+/// Frontmatter keys a run card may carry. `id` is the card's own.
 pub const PARENT_FIELDS: &[&str] = &[
     "kind",
     "epic",
@@ -270,14 +270,14 @@ pub fn clearable(key: &str) -> bool {
     key != "steps"
 }
 
-/// The `hint=` of a refused field: the keys a stage or a parent card
+/// The `hint=` of a refused field: the keys a stage or a run card
 /// takes.
 #[must_use]
 pub fn fields_hint(stage: bool) -> String {
     if stage {
         format!("a stage card takes only {}", STAGE_FIELDS.join(", "))
     } else {
-        format!("a parent card takes only {}", PARENT_FIELDS.join(", "))
+        format!("a run card takes only {}", PARENT_FIELDS.join(", "))
     }
 }
 
@@ -738,7 +738,7 @@ fn show(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     Ok(Some(out))
 }
 
-/// Every card, parent before its stages, runs in name order.
+/// Every card, a run card before its stages, runs in name order.
 fn all(conn: &Connection) -> rusqlite::Result<Vec<(String, State)>> {
     let mut st = conn.prepare(
         "SELECT id, state FROM cards
@@ -1150,10 +1150,10 @@ impl Refusal {
                         State::Open => "inprogress (after gate2), or inreview for an epic",
                         State::InProgress => "inreview",
                         State::InReview => "inprogress",
-                        State::Done => "nowhere; a done parent stays done",
+                        State::Done => "nowhere; a done run card stays done",
                     }
                 };
-                let kind = if stage { "stage" } else { "parent" };
+                let kind = if stage { "stage" } else { "run" };
                 format!("from {from} a {kind} card can move only to {to}")
             }
             Refusal::BlockedBy => "move the cards in its blocked-by to done first".to_owned(),
@@ -1411,7 +1411,7 @@ impl Reader<'_> {
         show(self.conn(), id)
     }
 
-    /// Every card with its state, a parent before its stages, runs in name order.
+    /// Every card with its state, a run card before its stages, runs in name order.
     pub fn all(&self) -> rusqlite::Result<Vec<(String, State)>> {
         all(self.conn())
     }
@@ -1926,7 +1926,7 @@ mod tests {
         assert_eq!(ids, ["MB-R-294", "MB-R-301"]);
     }
 
-    /// `milestone` and `slice` are parent fields only a ferrule command sets.
+    /// `milestone` and `slice` are run card fields only a ferrule command sets.
     #[test]
     fn ut_milestone_and_slice_are_ferrule_only_parent_fields() {
         assert!(PARENT_FIELDS.contains(&"milestone") && PARENT_FIELDS.contains(&"slice"));

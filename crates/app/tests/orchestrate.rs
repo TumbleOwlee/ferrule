@@ -516,7 +516,7 @@ fn gate2_again(p: &Project) {
         p.ferrule(&["gate", "approve", "demo", "gate1", "--epic"])
             .text(),
         "approve=refused reason=state state=inprogress hint=gate1 is approved only \
-         while the parent card is open; see `ferrule run status demo`\nexit=1"
+         while the run card is open; see `ferrule run status demo`\nexit=1"
     );
     assert_eq!(p.field("demo", "kind"), "");
 }
@@ -707,7 +707,7 @@ fn publish_and_ci(p: &Project) {
     assert!(green.contains("ferrule run cleanup demo"), "{green}");
 }
 
-/// GA-R-001 — the stage gate approves while the parent is `inprogress` or
+/// GA-R-001 — the stage gate approves while the run card is `inprogress` or
 /// `inreview`.
 #[test]
 fn it_stage_gate_approves_during_implementation_and_review() {
@@ -734,7 +734,7 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     .unwrap();
     seed_set(&p.root, "demo.s2", &["stop=yes"]);
 
-    // s1, the parent in progress.
+    // s1, the run card in progress.
     p.ok(&["board", "move", "demo.s1", "inprogress"]);
     std::fs::create_dir_all(p.worktree().join("src")).unwrap();
     std::fs::write(p.worktree().join("src/client.rs"), "s1\n").unwrap();
@@ -764,7 +764,7 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     seed_log(&p.root, "2026-10-05T09:00", "demo.s1", &tier);
     p.ok(&["board", "move", "demo.s1", "done"]);
 
-    // s2, the parent in review.
+    // s2, the run card in review.
     p.ok(&["board", "move", "demo", "inreview"]);
     p.ok(&["board", "move", "demo.s2", "inprogress"]);
     std::fs::write(p.worktree().join("src/tab.rs"), "s2\n").unwrap();
@@ -799,7 +799,7 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     assert_eq!(p.field("demo", "gate4"), "2026-10-05");
 }
 
-/// GA-R-002 — the stage gate refuses any other parent state.
+/// GA-R-002 — the stage gate refuses any other run card state.
 #[test]
 fn it_stage_gate_refuses_other_parent_states() {
     for state in ["open", "done"] {
@@ -808,7 +808,7 @@ fn it_stage_gate_refuses_other_parent_states() {
         assert_eq!(
             p.ferrule(&["gate", "approve", "demo", "stage"]).text(),
             format!(
-                "approve=refused reason=state state={state} hint=stage is approved only while the parent card is inprogress or inreview; see `ferrule run status demo`\nexit=1"
+                "approve=refused reason=state state={state} hint=stage is approved only while the run card is inprogress or inreview; see `ferrule run status demo`\nexit=1"
             )
         );
     }
@@ -6044,7 +6044,7 @@ fn it_arch_plan_stop_records_field() {
     assert_eq!(p.field("demo", "plan-stop"), "yes");
 }
 
-/// RU-R-075 — an approval logs `approved=<gate>` on the parent card, a
+/// RU-R-075 — an approval logs `approved=<gate>` on the run card, a
 /// repeated one too.
 #[test]
 fn it_gate_approve_logs_approved() {

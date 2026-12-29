@@ -70,7 +70,7 @@ impl From<GitError> for Error {
     }
 }
 
-/// The parent card's line of `run status`. `None` is a field not set.
+/// The run card's line of `run status`. `None` is a field not set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parent {
     /// The card's state.
@@ -129,10 +129,10 @@ pub struct Status {
     pub stages: Vec<StageCard>,
     /// The run's worktree.
     pub worktree: Worktree,
-    /// The parent's last gauntlet line, without `gauntlet=`. None when the run card
+    /// The run card's last gauntlet line, without `gauntlet=`. None when the run card
     /// logged a `rebase=` after it.
     pub gauntlet: Option<String>,
-    /// The parent's last `ci=`.
+    /// The run card's last `ci=`.
     pub ci: Option<String>,
     /// The run's last logged line. `None` when it has logged nothing.
     pub last: Option<Logged>,

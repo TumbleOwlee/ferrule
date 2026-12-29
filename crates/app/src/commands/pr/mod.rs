@@ -224,7 +224,7 @@ Output:
       follow-up filed before is listed, not filed again.
 Refusals (stdout, exit 1 unless noted):
   publish=refused reason=gate4 hint=approve gate4 first: ferrule gate approve <slug> gate4
-      The parent card has no `gate4` date. Fix: approve gate 4 first.
+      The run card has no `gate4` date. Fix: approve gate 4 first.
   publish=refused reason=threads threads=<n> hint=resolve the open threads: ferrule guide show feedback
       <n> review threads are unresolved. Fix: `ferrule guide show feedback`.
   publish=refused reason=collide ids=<ids> hint=renumber the colliding IDs on the branch, push, publish again

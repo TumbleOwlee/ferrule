@@ -183,7 +183,7 @@ fn it_guides_run_the_live_check_before_the_branch_review() {
     says(
         "stage-review",
         &[
-            "With `live-repo` on the parent card:\n  1. The implementer commits the last code stage first.\n  2. `ferrule pr push demo`\n  3. The card stays `inreview`.\n  4. `ferrule run live-check demo start`\n  5. the live check\n  6. `ferrule run live-check demo end`\n  7. Then the branch review.",
+            "With `live-repo` on the run card:\n  1. The implementer commits the last code stage first.\n  2. `ferrule pr push demo`\n  3. The card stays `inreview`.\n  4. `ferrule run live-check demo start`\n  5. the live check\n  6. `ferrule run live-check demo end`\n  7. Then the branch review.",
             "`live-check=refused reason=open-stage` → commit and push the stage it names first.",
         ],
     );

@@ -47,7 +47,7 @@
 - **Every push is `ferrule pr push {slug}`.** Push is never the implementer's.
   - It refuses (`push=refused reason=…`) unless the worktree's head is a stage's verified commit or the run's recorded merge head. The line's `hint=` names the fix, and `ferrule pr push --help` lists every reason.
   - A verified commit (`ferrule stage verify`) exists, is on the run's branch and is the card's last `commit=`.
-  - It runs only the push-level steps, pushes and logs `pushed=<sha>` on the parent card.
+  - It runs only the push-level steps, pushes and logs `pushed=<sha>` on the run card.
   - It prints `checks=fast`, or `checks=none` when no step names the push level: nothing was checked before the push.
   - It updates the draft PR. **The first push opens it** (`pr-body=opened pr=<n>`, `pr` recorded, `pr=draft` logged).
 - A pushed commit is verified. The user reviews there (`ferrule guide show feedback`).

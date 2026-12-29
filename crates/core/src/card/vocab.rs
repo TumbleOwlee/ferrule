@@ -919,7 +919,7 @@ pub fn table_for(event: Option<&str>, kind: Option<Scope>) -> Option<String> {
         any = true;
         let scope = match e.scope {
             Stage => "stage",
-            Parent => "parent",
+            Parent => "run",
             Both => "both",
         };
         let values = match e.values {

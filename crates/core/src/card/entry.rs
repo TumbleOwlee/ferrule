@@ -11,7 +11,7 @@ use crate::run::gate::Gate;
 use crate::run::testproof::Skipped;
 use crate::run::tier::{Promotion, ReviewPoint, Tier};
 
-/// What a `stop` line on the parent stops for. `Approval(Gate::Stage)` is
+/// What a `stop` line on the run card stops for. `Approval(Gate::Stage)` is
 /// stored as `stop kind=stage`, every other gate as
 /// `stop kind=approval gate=<gate>`.
 #[derive(Debug, Clone, PartialEq, Eq)]

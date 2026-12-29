@@ -749,3 +749,33 @@ fn it_guides_name_the_line_of_each_step() {
         assert!(text.contains(line), "{step:?}: {topic} lacks {line}");
     }
 }
+
+/// No shipped text and no spec calls the card of a run the parent card.
+#[test]
+fn it_texts_say_run_card() {
+    fn read(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                read(&path, found);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+            if text.contains("parent card") || text.contains("parent-card") {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+    for dir in [
+        "docs/specs",
+        "crates/core/guide",
+        "crates/core/install",
+        "crates/app/src",
+        "crates/core/src",
+    ] {
+        read(&root.join(dir), &mut found);
+    }
+    assert!(found.is_empty(), "{found:?}");
+}

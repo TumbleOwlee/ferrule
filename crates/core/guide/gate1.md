@@ -12,7 +12,7 @@
 
 1. Run `ferrule run preflight` first.
    - `preflight=refused` → stop and relay its `hint=` to the user. No card is made.
-2. Then run `ferrule run init {slug} [--issue <n>]`, before you spawn `fe-author`. It makes the parent card and `{run_dir}/`.
+2. Then run `ferrule run init {slug} [--issue <n>]`, before you spawn `fe-author`. It makes the run card and `{run_dir}/`.
    - With a named issue it also writes the issue's body (`request.md`).
    - When ferrule wrote that issue, it also writes the brief it carries (`issue-spec.md`).
    - `init=done … kind=slice milestone=<m> slice=<k>` (without milestones: `kind=slice epic=<e>`) → the issue is a slice: read `ferrule guide show epic` first.

@@ -262,7 +262,7 @@ fn finish(text: &str) -> Result<String, Error> {
     Ok(out)
 }
 
-/// The run's artifacts and parent card.
+/// The run's artifacts and run card.
 struct Ctx<'a> {
     r: &'a Reader<'a>,
     run: RunRecord<'a>,

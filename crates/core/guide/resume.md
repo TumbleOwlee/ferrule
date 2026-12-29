@@ -69,7 +69,7 @@ What a host row means follows. In these rows a Jira issue stands as its bare key
 1. Report differences first.
 2. Agree → resume. Disagree → stop and report.
 
-- A `replan from=` line with no later `replan=approved` or `replan=pre-authorized` on the parent card → the re-plan is pending. Rerun `ferrule guide show replan` from step 2 with a fresh planner. `plan.prev.md` is already the snapshot.
+- A `replan from=` line with no later `replan=approved` or `replan=pre-authorized` on the run card → the re-plan is pending. Rerun `ferrule guide show replan` from step 2 with a fresh planner. `plan.prev.md` is already the snapshot.
 - Clean reconcile → resume only no-approval work, and halt at the first gate needing the user. No-approval work is: respawn the implementer for approved stages, CI wait and `ferrule guide show cleanup` after `pr=ready`.
 - Recorded `gate1`/`arch`/`gate2` approvals stay valid, and the early-stop pre-authorization too:
   - `arch` set, no `gate2` → plan, then `ferrule gate next` decides gate 2's stop or notice.

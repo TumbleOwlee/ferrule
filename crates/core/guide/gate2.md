@@ -43,7 +43,7 @@ The plan's `Stop` column says which stages stop for approval beyond the `ferrule
 2. It adds the worktree `{worktree}` on a new branch off `{main}`. `--branch` names it. The default is `feat/{slug}`.
 3. In one board transaction:
    - It records `branch`, `gate2`, `live-repo` when given, and `gate1` while it is pending.
-   - It moves the parent → `inprogress`.
+   - It moves the run card → `inprogress`.
    - It creates one stage card per row of `plan.md`'s `## Shared` stage table (`s0` only when the plan has one). Stage ids match plan ids.
    - Each card takes `title`, `files` and `blocked-by` from the table.
    - It gets `stop: yes` for every stage `plan.summary.md`'s `Stop` column marks and every stage `stops=` names (the user's ticks at the stop).

@@ -1,7 +1,7 @@
 //! A stop's whole message, rendered from the run's files and cards: the
 //! approval prompt, the question batch or the notice line. The
 //! orchestrator relays it verbatim and composes nothing itself. Approval
-//! and question stops are logged on the parent card.
+//! and question stops are logged on the run card.
 
 #![allow(
     clippy::redundant_closure_for_method_calls,
@@ -318,7 +318,7 @@ impl Run<'_> {
         self.run_files().path(a)
     }
 
-    /// The value of the parent's newest `name` line.
+    /// The value of the run card's newest `name` line.
     fn value(&self, name: Name) -> rusqlite::Result<Option<String>> {
         self.run
             .read(|r| r.reader().last_value(self.run.slug, name))

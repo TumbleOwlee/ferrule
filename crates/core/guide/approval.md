@@ -34,12 +34,12 @@ Notices (`auto`, `gate2-notice`, `replan-notice`) are one line. No answer is awa
 ### Recording
 
 Approved → first run `ferrule gate approve {slug} <gate> [--<flag> …]`, with gate ∈ `gate1`, `arch`, `epic`, `gate2`, `stage`, `replan`, `gate4`. It does this:
-- It records the gate's date on the parent card. Approved again → the date is kept (`action=recorded`).
+- It records the gate's date on the run card. Approved again → the date is kept (`action=recorded`).
 - It does what that gate's topic says approval does.
 - It logs `spec-rev=` and `arch-rev=` for the files the stop showed, and `decisions-seen=` for `decisions.md`. So the next stop shows only the files that moved and confirms only the decisions written since.
 
 It refuses and writes nothing:
 - A gate approved before the one it follows (`reason=order missing=<gate>`).
-- A parent card in a state the gate is not approved in (`reason=state`).
+- A run card in a state the gate is not approved in (`reason=state`).
 
 `ferrule gate approve --help` has the table of gates.

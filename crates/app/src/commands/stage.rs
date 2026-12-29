@@ -210,7 +210,7 @@ const REPLAN_AFTER_LONG_HELP: &str = "\
 Output:
   replan=started from=s<n>         Logged on the card, plan.md saved as
                                    plan.prev.md. <n> is the lowest stage
-                                   without a commit. The parent's gate4
+                                   without a commit. The run card's gate4
                                    date is removed: it is approved anew
   replan=approved from=s<n> stages=<n>
                                    The uncommitted stage cards from s<n> on
@@ -218,7 +218,7 @@ Output:
                                    stages (a committed one stays). Each
                                    `spec-delta <id> added origin=<o>` line of
                                    the dropped stages is logged again on the
-                                   parent, so the ids stay retired.
+                                   run card, so the ids stay retired.
                                    stages=0: the re-plan adds no stage
   pr-body=pushed|unchanged         After approve: the PR's body synced
   pr-body=refused reason=stage-ref stage-ref=s<n> hint=<fix>
@@ -232,7 +232,7 @@ Output:
 Refusals:
   replan=refused reason=card       No such run. Check the slug with
                                    `ferrule board list`
-  replan=refused reason=move       start: the parent cannot move to inprogress
+  replan=refused reason=move       start: the run card cannot move to inprogress
   replan=refused reason=no-replan  approve without a start after the last approval
   replan=refused reason=no-plan    approve: plan.md is missing
   replan=refused reason=no-stages  approve: the plan leaves the run with no

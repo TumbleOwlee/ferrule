@@ -16,7 +16,7 @@ The review already ran as the last code stage's review point (`ferrule guide sho
    - Findings → the same implementer fixes, then a fresh branch review, never a follow-up pass here.
    - Findings that need a user decision → relay them as questions. Never fix them unasked.
    - `next=minors` → the implementer fixes the minors (`ferrule guide show verify`), with no re-review, before `fe-author` writes `pr.md`. Then comes the step `then=` names.
-5. On the `pr` path, run `ferrule pr push {slug}` before `fe-author` writes `pr.md`. It runs fast checks and records `pushed=<sha>` on the parent card.
+5. On the `pr` path, run `ferrule pr push {slug}` before `fe-author` writes `pr.md`. It runs fast checks and records `pushed=<sha>` on the run card.
 
 ### Outcome
 
@@ -39,4 +39,4 @@ The review already ran as the last code stage's review point (`ferrule guide sho
 ### Board
 
 - The reviewer appends to `{run_dir}/review.md`, keyed to stage id, and rewrites `review.verdict.md`.
-- Move the parent card → `inreview` when the review starts.
+- Move the run card → `inreview` when the review starts.
