@@ -2642,3 +2642,66 @@ fn it_architect_guide_asks_for_one_constraint_per_configured_model() {
         }
     }
 }
+
+/// GA-R-239, GA-R-240 — the branch review checks a fixed list of code smells,
+/// and no other review does.
+#[test]
+fn it_reviewer_guide_checks_smells_in_the_branch_scope_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let axes = ok(
+        root,
+        &[
+            "guide",
+            "reviewer",
+            "--slug",
+            "demo",
+            "--section",
+            "Axes, reported separately",
+        ],
+    );
+    for p in [
+        "**Smells** — scope `branch` only, never `plan`, `stage` or `batch`.",
+        "- long function:",
+        "- deep nesting:",
+        "- duplicated logic:",
+        "- long parameter list:",
+        "- feature envy:",
+        "- scattered change:",
+        "- mixed module:",
+        "- primitive obsession:",
+        "- dead code:",
+        "- speculative code:",
+    ] {
+        assert!(axes.contains(p), "missing {p}\n{axes}");
+    }
+}
+
+/// GA-R-241, GA-R-242, GA-R-243, S7 — a small smell is a minor, and one that
+/// needs restructuring is a follow-up that gate 4 proposes.
+#[test]
+fn it_reviewer_guide_splits_small_and_restructuring_smells() {
+    says(
+        "reviewer",
+        &[
+            "A smell needs restructuring when its removal changes more than one file or a signature another file uses.",
+            "Such a smell is no finding: write one `follow-up — ` line (`## Output`), also when the branch added it.",
+            "Any other smell is a minor.",
+        ],
+    );
+    says("author-late", &["the `follow-up — ` lines of `review.md`"]);
+}
+
+/// GA-R-239, GA-E-066 — `/fe-review` reads the review axes, names the proposed
+/// follow-ups to the developer and files none.
+#[test]
+fn it_fe_review_names_follow_ups_and_files_none() {
+    let skill = include_str!("../../core/install/claude/skills/fe-review.md");
+    for p in [
+        "--section 'Axes, reported separately' --section 'Test quality'",
+        "Name each `follow-up — ` line of `review.md` to the developer as a proposed follow-up. File no issue for it.",
+    ] {
+        assert!(skill.contains(p), "missing {p}\n{skill}");
+    }
+}
