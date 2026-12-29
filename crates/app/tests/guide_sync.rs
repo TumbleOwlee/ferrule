@@ -23,7 +23,7 @@ const REFUSED: &[&str] = &["git add -A", "git commit", "git checkout"];
 
 const AGENTS: &[&[&str]] = &[
     &["author", "author-late"],
-    &["architect", "architect-epic"],
+    &["architect", "architect-epic", "architect-draft"],
     &["planner", "planner-replan"],
     &["implementer", "implementer-resume"],
     &["reviewer", "reviewer-plan"],
@@ -435,14 +435,16 @@ fn it_job_guides_share_no_text_with_their_main_guide() {
     let read = |n: &str| fs::read_to_string(core().join(format!("guide/{n}.md"))).unwrap();
     let mut problems = Vec::new();
     for family in AGENTS {
-        let [main, job] = family else { continue };
+        let [main, jobs @ ..] = *family else { continue };
         let main_text = read(main);
-        for line in read(job).lines() {
-            if line.chars().count() >= 40
-                && !line.starts_with("<!-- include:")
-                && main_text.lines().any(|l| l == line)
-            {
-                problems.push(format!("{job} repeats a line of {main}: {line}"));
+        for job in jobs {
+            for line in read(job).lines() {
+                if line.chars().count() >= 40
+                    && !line.starts_with("<!-- include:")
+                    && main_text.lines().any(|l| l == line)
+                {
+                    problems.push(format!("{job} repeats a line of {main}: {line}"));
+                }
             }
         }
     }

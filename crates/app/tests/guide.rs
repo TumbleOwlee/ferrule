@@ -1451,6 +1451,7 @@ fn it_job_guides_cite_no_other_guide() {
         "architect-epic",
         "planner-replan",
         "reviewer-plan",
+        "architect-draft",
     ] {
         let text = ok(root, &["guide", topic, "--slug", "demo"]);
         assert!(!text.contains("ferrule guide show "), "{topic}: {text}");
@@ -2080,6 +2081,7 @@ fn it_guides_state_the_rules_for_text_people_read() {
         "author-late",
         "architect",
         "architect-epic",
+        "architect-draft",
         "planner",
         "planner-replan",
         "implementer",
@@ -2415,5 +2417,102 @@ fn it_prober_saves_the_causes_untested_before_probing() {
             "Replace each cause's `untested` mark with its result as soon as you have it.",
             "- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>",
         ],
+    );
+}
+
+/// GA-R-249 — the architecture step drafts on the models `[design] models`
+/// lists, `opus` and `fable` by default.
+#[test]
+fn it_architecture_guide_names_the_configured_models() {
+    let show = |config: Option<&str>| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_card(root, "demo", "open", &[]);
+        if let Some(config) = config {
+            std::fs::write(root.join(".ferrule/ferrule.toml"), config).unwrap();
+        }
+        ok(root, &["guide", "show", "architecture", "--slug", "demo"])
+    };
+    let set = show(Some("[design]\nmodels = [\"a\", \"b\", \"c\"]\n"));
+    assert!(
+        set.contains("one `fe-architect` per model of `a, b, c`"),
+        "{set}"
+    );
+    let default = show(None);
+    assert!(
+        default.contains("one `fe-architect` per model of `opus, fable`"),
+        "{default}"
+    );
+}
+
+/// GA-R-238, GA-R-251, S4 — the architect offers competing designs for a
+/// major new interface and drafts them only when the user accepts.
+#[test]
+fn it_architect_guide_offers_competing_designs_for_a_major_interface() {
+    for name in ["architect", "architect-epic"] {
+        says(
+            name,
+            &[
+                "A new interface is **major** when it is public surface or has at least two callers or implementations, and you see at least two workable shapes for it.",
+                "For a major one, offer competing designs as a question of the batch:",
+                "options: a) draft competing designs, b) go on with your own design",
+                "Nothing is drafted unless the user picks a).",
+            ],
+        );
+    }
+}
+
+/// GA-E-064, S4 — a design whose model is unavailable is left out, and the
+/// comparison says so.
+#[test]
+fn it_competing_designs_leave_out_an_unavailable_model() {
+    says(
+        "architecture",
+        &[
+            "A model that is unavailable is left out, never replaced.",
+            "the `design-<k>.md` paths and the models left out.",
+        ],
+    );
+    says(
+        "architect",
+        &["A model that was unavailable has no file: say so there."],
+    );
+}
+
+/// S4 — a draft agent writes one design file under its own constraint.
+#[test]
+fn it_architect_draft_guide_writes_one_design() {
+    says(
+        "architect-draft",
+        &[
+            "Read by `fe-architect` when spawned with `mode=draft`.",
+            "Never look at their files.",
+            "Write no other file.",
+            "/design-<k>.md`:",
+            "status=draft file=",
+        ],
+    );
+}
+
+/// GA-R-249 — a run that never opens the architecture step, an epic run,
+/// reaches the drafts from the relayed question.
+#[test]
+fn it_question_guide_sends_accepted_designs_to_the_drafts() {
+    says(
+        "question",
+        &["An answer that accepts competing designs → `ferrule guide show architecture`"],
+    );
+}
+
+/// S4 — a run without a `spec-diff.md` briefs each draft with the goal.
+#[test]
+fn it_competing_designs_brief_the_goal_of_a_non_behavior_run() {
+    says(
+        "architecture",
+        &["/spec-diff.md` (non-behavior change: the goal verbatim) and the k-th constraint"],
+    );
+    says(
+        "architect-draft",
+        &["/spec-diff.md` (non-behavior change: the goal verbatim), your number `k`"],
     );
 }

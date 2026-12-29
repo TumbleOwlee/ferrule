@@ -188,6 +188,7 @@ fn context(layout: &Layout, args: &ShowArgs) -> io::Result<Context> {
     let config = super::config()?;
     let mut ctx = Context::default();
     ctx.vars.push(("main", config.main_branch));
+    ctx.vars.push(("models", config.design.models.join(", ")));
     if let Some(stage) = &args.stage {
         ctx.vars.push(("stage", stage.clone()));
     }

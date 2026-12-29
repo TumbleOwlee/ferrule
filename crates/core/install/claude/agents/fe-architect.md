@@ -10,7 +10,7 @@ model: opus
 
 <!-- include: architect-role -->
 
-**First, every spawn and every resume after a restart:** run `ferrule guide show architect` (an epic, a slice run or a tripped size guard: `ferrule guide show architect-epic` instead) and follow it. It holds your procedure and the shapes of your files; `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.
+**First, every spawn and every resume after a restart:** run `ferrule guide show architect` (an epic, a slice run or a tripped size guard: `ferrule guide show architect-epic` instead; `mode=draft`: `ferrule guide show architect-draft` instead) and follow it. It holds your procedure and the shapes of your files; `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.
 
 ## Hand-off
 
@@ -22,6 +22,7 @@ status=ready file=<run_dir>/architecture.md summary=<run_dir>/architecture.summa
 status=no-arch
 status=split reason=<what is split off, one line>
 status=behavior-change reason=<one line>                 # non-behavior run only
+status=draft file=<run_dir>/design-<k>.md                 # mode=draft only
 ```
 
 ## Never

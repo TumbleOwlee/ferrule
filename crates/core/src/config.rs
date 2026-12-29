@@ -2,6 +2,7 @@
 //! command. Every key has a default, so a project without the file works.
 //! An unknown key is refused.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -36,6 +37,8 @@ pub struct Config {
     pub hook: Hook,
     /// `[guard]`: the session guard's settings.
     pub guard: Guard,
+    /// `[design]`: the models of competing designs.
+    pub design: Design,
     /// `[thresholds]`: the limits commands enforce.
     pub thresholds: Thresholds,
     /// `[test]`: the commands that run single tests.
@@ -65,6 +68,7 @@ impl Default for Config {
             viewer: Viewer::default(),
             hook: Hook::default(),
             guard: Guard::default(),
+            design: Design::default(),
             thresholds: Thresholds::default(),
             test: TestCommands::default(),
         }
@@ -179,6 +183,18 @@ fn duration<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
         .ok_or_else(|| serde::de::Error::custom(format!("expected <n>s, <n>m or <n>h, got {s}")))
 }
 
+fn models<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let models = Vec::<String>::deserialize(d)?;
+    let distinct: HashSet<&String> = models.iter().collect();
+    if (2..=3).contains(&models.len()) && distinct.len() == models.len() {
+        Ok(models)
+    } else {
+        Err(serde::de::Error::custom(
+            "[design] models must list two or three different models",
+        ))
+    }
+}
+
 /// One `[[test.command]]` table.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -285,6 +301,23 @@ impl Default for Guard {
             allow: Vec::new(),
             cat_max_lines: ReadLimits::DEFAULT.lines,
             cat_max_words: ReadLimits::DEFAULT.words,
+        }
+    }
+}
+
+/// How competing designs are drafted.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Design {
+    /// The models that draft, one design each.
+    #[serde(deserialize_with = "models")]
+    pub models: Vec<String>,
+}
+
+impl Default for Design {
+    fn default() -> Self {
+        Design {
+            models: vec!["opus".to_owned(), "fable".to_owned()],
         }
     }
 }
@@ -607,5 +640,33 @@ ci_wait = "45m"
             )
             .is_err()
         );
+    }
+
+    /// GA-R-250 — `[design] models` defaults to two models and lists two or
+    /// three different ones.
+    #[test]
+    fn ut_design_models_must_be_two_or_three_different() {
+        let parse =
+            |models: &str| toml::from_str::<Config>(&format!("[design]\nmodels = {models}\n"));
+        assert_eq!(Config::default().design.models, ["opus", "fable"]);
+        let empty: Config = toml::from_str("[design]\n").unwrap();
+        assert_eq!(empty.design.models, ["opus", "fable"]);
+        assert_eq!(parse(r#"["a", "b"]"#).unwrap().design.models, ["a", "b"]);
+        assert_eq!(
+            parse(r#"["a", "b", "c"]"#).unwrap().design.models,
+            ["a", "b", "c"]
+        );
+        for bad in [
+            "[]",
+            r#"["a"]"#,
+            r#"["a", "b", "c", "d"]"#,
+            r#"["a", "b", "a"]"#,
+        ] {
+            let err = parse(bad).expect_err(bad).to_string();
+            assert!(
+                err.contains("[design] models must list two or three different models"),
+                "{bad}: {err}"
+            );
+        }
     }
 }

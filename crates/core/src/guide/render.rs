@@ -11,7 +11,7 @@ pub struct Context {
     /// The parent card's fields and log tokens, `key=value` each.
     pub done: Vec<String>,
     /// Placeholder values: `slug`, `stage`, `card`, `run_dir`, `worktree`,
-    /// `branch`, `issue`, `pr`, `main`.
+    /// `branch`, `issue`, `pr`, `main`, `models`.
     pub vars: Vec<(&'static str, String)>,
 }
 
@@ -32,7 +32,7 @@ impl Context {
 
 /// The placeholders [`render`] fills. Any other `{name}` is left alone.
 pub const VARS: &[&str] = &[
-    "slug", "stage", "card", "run_dir", "worktree", "branch", "issue", "pr", "main",
+    "slug", "stage", "card", "run_dir", "worktree", "branch", "issue", "pr", "main", "models",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

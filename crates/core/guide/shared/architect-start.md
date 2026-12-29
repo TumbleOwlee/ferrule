@@ -20,6 +20,15 @@ Never ask stage order, test layout or file-level steps — the planner's.
 
 A question that only trying can settle may offer a small throwaway prototype as one option. Small means: one question, one start command, no new dependency, at most about 200 lines. Anything larger is not offered. Record the answer it brings as a `(user)` line in `decisions.md`.
 
+## Competing designs
+
+A new interface is **major** when it is public surface or has at least two callers or implementations, and you see at least two workable shapes for it. For a major one, offer competing designs as a question of the batch:
+- name the interface and its callers
+- give three constraints, one per possible draft, for example the fewest entry points, the simplest call for the most common caller, and the most room for extension
+- options: a) draft competing designs, b) go on with your own design
+
+Nothing is drafted unless the user picks a). You are then resumed with the `design-<k>.md` files. Compare them in the next `question.md`: what each does best, what it costs, which one you recommend. A model that was unavailable has no file: say so there. Go on with the design the user picks.
+
 ## Questions
 
 Title line of `question.md`: `# {slug} — questions (architecture)`.

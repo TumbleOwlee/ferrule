@@ -54,6 +54,7 @@ flowchart LR
 | Gate 4: PR | `fe-author` | The final PR text and follow-up issues |
 
 - **Prototypes.** The author or the architect may offer a small throwaway prototype when a question is easier to answer by trying. `fe-prober` builds it, and it is deleted after your answer.
+- **Competing designs.** For a major new interface the architect offers two or three designs, each drafted by another model. You pick one.
 - **Design checks.** `fe-checker` checks the architecture before you see it, once for comprehension and once for the wider picture. Findings go back to the architect, for at most 3 check runs.
 - **Gate 2 approval.** Your approval files the tracking issue and creates the worktree.
 - **End of a run.** A run ends when the PR is ready and CI is green. Merging stays with you.
@@ -366,7 +367,7 @@ Run `ferrule guide check` after a change.
 | Syntax | Effect |
 |---|---|
 | `<!-- done: <token> -->` | Marks a block as done once the run's card carries the token, such as `pr=ready` or `gate2` |
-| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}` | Filled in from the run. An unknown value prints as `<slug>` |
+| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}`, `{models}` | Filled in from the run. An unknown value prints as `<slug>` |
 
 A topic refers to a part of another one as `ferrule guide show <topic> --section '<heading>'`.
 
@@ -423,6 +424,9 @@ command = ["glow"]           # the file path is appended
 allow = ["gh api"]           # raw calls to allow again
 cat_max_lines = 200          # most lines one cat may read
 cat_max_words = 1500         # most words one cat may read
+
+[design]
+models = ["opus", "fable"]   # two or three models that draft competing designs
 
 [hook.readonly]
 mutating = ["cargo add"]     # commands the read-only guards also refuse

@@ -92,6 +92,7 @@ topics! {
     AuthorLate "author-late",
     Architect "architect",
     ArchitectEpic "architect-epic",
+    ArchitectDraft "architect-draft",
     Planner "planner",
     PlannerReplan "planner-replan",
     Implementer "implementer",
@@ -126,6 +127,7 @@ impl Topic {
                 | Topic::AuthorLate
                 | Topic::Architect
                 | Topic::ArchitectEpic
+                | Topic::ArchitectDraft
                 | Topic::Planner
                 | Topic::PlannerReplan
                 | Topic::Implementer
