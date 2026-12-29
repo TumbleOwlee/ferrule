@@ -1,6 +1,11 @@
 ## Text for people
 
-Binds every text a person reads: README and other docs, `docs/specs/`, issue, PR, comments and replies, epic text, summaries, verdicts, questions, help and error texts. Agent-only files (`plan.md`, card lines, status lines) are exempt. A shape or separator a template fixes stays as given; these rules bind the words you fill in.
+These rules bind every text a person reads:
+- README and other docs, `docs/specs/`
+- issue, PR, comments and replies, epic text
+- summaries, verdicts, questions, help and error texts
+
+Agent-only files (`plan.md`, card lines, status lines) are exempt. A shape or separator a template fixes stays as given. These rules bind the words you fill in.
 
 - **Reader first:** the reader has not seen the run. Start with what they need: what it is, or what changes for them. Explain or avoid a term they cannot know.
 - **Sentences:** one statement each, active voice, subject and verb, at most about 20 words. Never join statements with `;` or a dash aside: write two sentences or a list. No nested parentheses.

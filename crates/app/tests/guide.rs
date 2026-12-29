@@ -1100,7 +1100,7 @@ fn it_reviewer_follow_up_names_the_plan_checks_topic() {
 /// GA-R-034, GA-R-035 — the implementer and its review get the same ID citation rule.
 #[test]
 fn it_implementer_and_reviewer_state_the_id_citation_rule() {
-    const RULE: &str = "test's doc comment lists every requirement or edge-case ID its assertions directly verify, and only those, before the summary (`/// AB-R-012, AB-R-157 — …`)";
+    const RULE: &str = "test's doc comment lists every requirement or edge-case ID its assertions directly verify, and only those. The IDs stand before the summary (`/// AB-R-012, AB-R-157 — …`).";
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
@@ -1697,7 +1697,7 @@ fn it_guides_bind_only_the_public_surface_of_sketches() {
         "{planner}"
     );
     let architect = rendered(root, "architect");
-    assert!(architect.contains("Only what `## Public surface` lists binds the plan and the code; the rest of a sketch guides them"), "{architect}");
+    assert!(architect.contains("Only what `## Public surface` lists binds the plan and the code. The rest of a sketch guides them."), "{architect}");
 }
 
 /// GA-R-134 — no guide topic names a `delta` review scope, stop or gate.
@@ -2288,8 +2288,8 @@ fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
             "Before the fix: <the failing command and its output, in a fenced block>",
             "After the fix: <the same test and its passing output, in a fenced block>",
             "belongs to the PR of a bug fix",
-            "- `not-reproduced` — before: `not reproduced`.",
-            "- `skipped` — before: `not diagnosed`.",
+            "- `not-reproduced` → before: `not reproduced`.",
+            "- `skipped` → before: `not diagnosed`.",
             "Write no secret value (password, token, key) into the output you quote.",
         ],
     );
@@ -2763,7 +2763,7 @@ fn it_author_guide_proposes_terms_and_asks_about_misuse() {
     says(
         "author",
         &[
-            "- **terms** — a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
+            "- **terms**: a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
             "- **New terms**: each project term the brief introduces gets a row under `## Other spec changes`",
             "`GLOSSARY.md › Terms › `| <Term> | <meaning, one or two sentences> | <words to avoid, or —> |` ``",
             "The user approves it with the brief.",
