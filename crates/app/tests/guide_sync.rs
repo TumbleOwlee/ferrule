@@ -717,6 +717,16 @@ fn it_guides_name_the_line_of_each_step() {
         (Step::Review, "stage-review", "review="),
         (Step::StopDecision, "stage-review", "stop="),
         (Step::StageApproval, "stage-review", "approved=stage"),
+        (Step::Axes, "reviewer", "axes=<axis>,…"),
+        (Step::LiveCheck, "gate3", "live-check=closed"),
+        (Step::BranchReview, "gate3", "review="),
+        (Step::Gauntlet, "gate3", "gauntlet="),
+        (
+            Step::SpecSync,
+            "author-late",
+            "synced from the branch at <sha>:",
+        ),
+        (Step::FollowUps, "author-late", "follow-ups=<n>"),
     ];
     for step in Step::ALL {
         assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");

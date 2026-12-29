@@ -114,6 +114,11 @@ At stage, a run with step checks needs reviewed=s<n>, the stage the reviewer
 read, for a batch its closing stage.
 The planner's ready after a plan review with minors carries minors=<n>, the
 number it fixed.
+At stage and gate3, a run with step checks needs axes=<axis>,…, the axes the
+review checked: spec, standards, tests, docs, architecture with an
+architecture.md, and smells at gate3.
+At gate4, its ready needs follow-ups=<n>, the number of follow-up-<k>.md
+drafts.
 Example: ferrule gate next <slug> gate2 status=ready file=plan.md
          ferrule gate next <slug> stage reviewed=s2 status=clean minors=0
 

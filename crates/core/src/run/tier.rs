@@ -340,6 +340,21 @@ pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Sta
     })
 }
 
+/// Whether the worktree changes `docs/specs` since the commit `base`,
+/// untracked files included. `None` when git cannot compare with `base`.
+#[must_use]
+pub fn specs_changed_since(wt: &Path, base: &str) -> Option<bool> {
+    let tracked = git::out(wt, &["diff", "--name-only", base, "--", "docs/specs"])?;
+    Some(!tracked.trim().is_empty() || untracked_specs(wt))
+}
+
+fn untracked_specs(wt: &Path) -> bool {
+    git::out(wt, &["ls-files", "-z", "--others", "--exclude-standard"])
+        .unwrap_or_default()
+        .split('\0')
+        .any(|p| p.starts_with("docs/specs/"))
+}
+
 /// Whether the worktree changes `docs/specs` since `base` (`HEAD` when
 /// `None`), untracked files included, never for stage 0, which lands the
 /// brief's spec text.
@@ -348,22 +363,7 @@ pub fn spec_changed(wt: &Path, stage: u32, base: Option<&str>) -> bool {
     if stage == 0 {
         return false;
     }
-    let tracked = git::out(
-        wt,
-        &[
-            "diff",
-            "--name-only",
-            base.unwrap_or("HEAD"),
-            "--",
-            "docs/specs",
-        ],
-    )
-    .is_some_and(|o| !o.trim().is_empty());
-    tracked
-        || git::out(wt, &["ls-files", "-z", "--others", "--exclude-standard"])
-            .unwrap_or_default()
-            .split('\0')
-            .any(|p| p.starts_with("docs/specs/"))
+    specs_changed_since(wt, base.unwrap_or("HEAD")).unwrap_or_else(|| untracked_specs(wt))
 }
 
 /// Changed lines between `base` and the commit `to`.
@@ -493,6 +493,35 @@ mod tests {
         }
         assert_eq!(Tier::parse("never"), None);
         assert_eq!(Risk::parse("none"), None);
+    }
+
+    /// GA-R-273 — a commit git does not know gives no answer, a known one
+    /// does.
+    #[test]
+    fn ut_specs_changed_since_an_unknown_commit_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "i",
+            ],
+        ] {
+            assert!(crate::git::ok(wt, args), "{args:?}");
+        }
+        assert_eq!(specs_changed_since(wt, "0123abc"), None);
+        assert_eq!(specs_changed_since(wt, "HEAD"), Some(false));
+        std::fs::create_dir_all(wt.join("docs/specs")).unwrap();
+        std::fs::write(wt.join("docs/specs/a.md"), "x").unwrap();
+        assert_eq!(specs_changed_since(wt, "HEAD"), Some(true));
     }
 
     /// Pins that a changed review point is logged, also with the same tier.

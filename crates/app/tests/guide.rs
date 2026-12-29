@@ -2954,3 +2954,84 @@ fn it_an_override_replaces_a_kept_heading() {
         "{appended}"
     );
 }
+
+/// The output of a review status line at `at` in a run with step checks.
+fn review_next(root: &Path, at: &str, words: &str) -> String {
+    let mut args = vec!["gate", "next", "r", at];
+    args.extend(words.split(' '));
+    ferrule(root, root, &args)
+}
+
+/// GA-R-257, GA-R-270, GA-E-074, GA-E-075 — a review status line names
+/// every axis it checked: `architecture` only with an `architecture.md`,
+/// `smells` only for the branch review.
+#[test]
+fn it_a_review_names_the_axes_it_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    ok(root, &["run", "init", "r"]);
+    seed_card(root, "r.s1", "inreview", &["tier=own"]);
+    let show = || ok(root, &["board", "show", "r"]);
+    let refused = |at: &str, words: &str| {
+        let before = show();
+        let out = review_next(root, at, words);
+        assert!(
+            out.starts_with("run-next=refused reason=step step=axes hint="),
+            "{at} {words}: {out}"
+        );
+        assert!(out.ends_with("\nexit=1"), "{out}");
+        assert_eq!(show(), before, "{at} {words}");
+    };
+    let passes = |at: &str, words: &str| {
+        let out = review_next(root, at, words);
+        assert!(out.ends_with("exit=0"), "{at} {words}: {out}");
+    };
+    let clean = "reviewed=s1 status=clean minors=0";
+    let findings = "reviewed=s1 status=findings count=2";
+    let stage = "axes=spec,standards,tests,docs";
+
+    refused("stage", clean);
+    refused("stage", findings);
+    for missing in ["spec", "standards", "tests", "docs"] {
+        let axes: Vec<&str> = ["spec", "standards", "tests", "docs"]
+            .into_iter()
+            .filter(|a| *a != missing)
+            .collect();
+        refused("stage", &format!("{clean} axes={}", axes.join(",")));
+    }
+    passes("stage", &format!("{findings} {stage}"));
+    passes("stage", &format!("{clean} {stage}"));
+
+    refused("gate3", &format!("status=clean minors=0 {stage}"));
+    refused("gate3", &format!("status=findings count=1 {stage}"));
+    passes("gate3", &format!("status=clean minors=0 {stage},smells"));
+
+    std::fs::write(root.join(".ferrule/runs/r/architecture.md"), "# r\n").unwrap();
+    refused("stage", &format!("{clean} {stage}"));
+    passes("stage", &format!("{clean} {stage},architecture"));
+    refused("gate3", &format!("status=clean minors=0 {stage},smells"));
+    passes(
+        "gate3",
+        &format!("status=clean minors=0 {stage},architecture,smells"),
+    );
+}
+
+/// GA-R-270, GA-E-074, GA-E-075 — the reviewer guide puts on the status
+/// line every axis checked in the scope so far, across the passes of one
+/// review.
+#[test]
+fn it_reviewer_guide_names_the_axes_of_all_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = ok(root, &["guide", "show", "reviewer"]);
+    for phrase in [
+        "axes=<axis>,…",
+        "every axis checked in this scope so far",
+        "`recheck` or settling pass",
+        "A fresh reviewer checks every axis itself.",
+        "`architecture` only with an `architecture.md`",
+        "`smells` only for scope `branch`",
+    ] {
+        assert!(text.contains(phrase), "lacks {phrase}: {text}");
+    }
+}

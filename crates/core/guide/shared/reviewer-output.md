@@ -59,13 +59,20 @@ Needs user
 Your final message is one line:
 
 ```
-status=clean file={run_dir}/review.md summary={run_dir}/review.verdict.md minors=<n>
-status=findings file={run_dir}/review.md summary={run_dir}/review.verdict.md count=<blockers+majors> blockers=<n> user=<Needs user items> minors=<n> stage=[s2,s4]
+status=clean file={run_dir}/review.md summary={run_dir}/review.verdict.md minors=<n> axes=<axis>,…
+status=findings file={run_dir}/review.md summary={run_dir}/review.verdict.md count=<blockers+majors> blockers=<n> user=<Needs user items> minors=<n> axes=<axis>,… stage=[s2,s4]
 status=blocked reason=<empty diff | unresolvable base ref | …>
 ```
 
 - `blockers=<n>` (the blockers alone) goes on the status line of `stage` and `batch` scopes.
 - The status line carries `minors=<n>` (the lines under `Minors`, 0 for none) on `stage`, `batch` and `branch` scopes.
 - The `plan` and `plan from s<n>` scopes put `minors=<n>` on their `clean` and `count=0` status lines too.
+- `axes=<axis>,…` goes on the status line of `stage`, `batch` and `branch` scopes only:
+  - The names are `spec`, `architecture`, `standards`, `tests`, `docs` and `smells`.
+  - `architecture` only with an `architecture.md`.
+  - `smells` only for scope `branch`.
+  - List every axis checked in this scope so far, in this pass and in the earlier passes of the same review.
+  - So a follow-up, `recheck` or settling pass repeats the axes of its first pass.
+  - A fresh reviewer checks every axis itself.
 - A finding that needs a user decision (scope question, spec ambiguity, semver call, a meaningful spec change, an architecture deviation) is flagged as `Needs user` with `user=<n>` on the status line, not resolved.
 - Only `Needs user` findings → `status=findings count=0 user=<n>`.

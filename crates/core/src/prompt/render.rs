@@ -324,6 +324,23 @@ impl Run<'_> {
             .read(|r| r.reader().last_value(self.run.slug, name))
     }
 
+    /// The step the full gauntlet failed on at the head of the run's branch.
+    fn failed_gauntlet(&self) -> rusqlite::Result<Option<String>> {
+        self.run.read(|r| {
+            let events = r.events(&[Name::Gauntlet])?;
+            Ok(
+                steps::gauntlet_on_head(r, &events)?.and_then(|e| match e.typed() {
+                    Typed::Gauntlet {
+                        result: Verdict::Fail,
+                        step,
+                        ..
+                    } => step.map(str::to_owned),
+                    _ => None,
+                }),
+            )
+        })
+    }
+
     fn needs_user(&self) -> bool {
         self.run_files().needs_user()
     }
@@ -608,25 +625,19 @@ fn quoted(
     reorder(lines, issue)
 }
 
-/// Refuses a gate 2 or re-plan stop or notice while a step before it is
-/// missing.
-fn check_plan_stop(
-    db: &Board,
-    layout: &Layout,
-    slug: &str,
-    request: &Request,
-) -> Result<(), Error> {
-    if !matches!(
-        request,
+/// Refuses a gate 2, re-plan or gate 4 stop or notice while a step before
+/// it is missing.
+fn check_stop(db: &Board, layout: &Layout, slug: &str, request: &Request) -> Result<(), Error> {
+    let point = match request {
         Request::Gate2 { .. }
-            | Request::Gate2Notice { .. }
-            | Request::Replan { .. }
-            | Request::ReplanNotice { .. }
-    ) {
-        return Ok(());
-    }
+        | Request::Gate2Notice { .. }
+        | Request::Replan { .. }
+        | Request::ReplanNotice { .. } => Point::PlanStop,
+        Request::Gate4 { .. } => Point::Gate4Stop,
+        _ => return Ok(()),
+    };
     let config = Config::load(&layout.root).unwrap_or_default();
-    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, Point::PlanStop))?;
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, point))?;
     skipped.map_or(Ok(()), |s| Err(Error::Skipped(s)))
 }
 
@@ -644,7 +655,7 @@ pub fn render(
     if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
-    check_plan_stop(db, layout, slug, request)?;
+    check_stop(db, layout, slug, request)?;
     let mut run = Run {
         run: RunHandle::new(db, layout, slug, now),
         metadata,
@@ -725,6 +736,11 @@ pub fn render(
         out.push(format!(
             "Minors fixed after the review, not re-reviewed: {n}"
         ));
+    }
+    if matches!(request, Request::Gate4 { .. })
+        && let Some(step) = run.failed_gauntlet()?
+    {
+        out.push(format!("Gauntlet: failed step={step}"));
     }
     out.push("Approving will:".to_owned());
     out.extend(approval.will);

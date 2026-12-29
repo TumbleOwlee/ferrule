@@ -55,7 +55,10 @@ Resumed for a split: the brief carries the reason and the entry it narrows.
    - scenarios kept
    - `## Deferred` removed
 3. Bump the rev.
-4. Add `- rev N (<date>) — synced from the branch: <IDs that differ from the filed text> (fe-author)`.
+4. Add `- rev N (<date>) — synced from the branch at <sha>: <IDs that differ from the filed text> (fe-author)`.
+   - `<sha>` is the head of the run's branch: `git -C {worktree} rev-parse --short HEAD`.
+   - No ID differs → write `none` and still add the line.
+   - `ferrule gate next` refuses your `ready` while `docs/specs/` differs from `<sha>`.
 5. Add one dated line per ID changed since filing, `- rev N (<date>) — <ID>: <what changed, plain words> (<user | review | impl>)`.
    - Origin = the last `spec-delta <ID> … origin=` of `ferrule board events {slug} --event spec-delta`.
    - A change with no card line (an architect or planner edit after filing) → `review`.
@@ -69,6 +72,7 @@ Resumed for a split: the brief carries the reason and the entry it narrows.
 2. Write `pr.md` in the shape below. Line 1 = `issue.md`'s line 1.
 3. Write the follow-ups (`## Gate 4 — follow-ups`).
 4. Answer `status=ready file={run_dir}/pr.md follow-ups=<n>`.
+   - `ferrule gate next` compares `follow-ups=<n>` with the number of `follow-up-<k>.md` drafts.
 
 The prose:
 - The orchestrator prepends the status line and appends scenarios, requirements, spec changes, architecture, decisions and the closing line. Write none of them.

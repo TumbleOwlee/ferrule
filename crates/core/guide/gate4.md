@@ -22,6 +22,7 @@
 - **One stop**:
   1. On the author's `ready`, run `ferrule gate next {slug} gate4 …`.
   2. Run `ferrule prompt render {slug} gate4`. It shows `pr.md`, every `follow-up-<k>.md` and the branch verdict. After a pre-authorized re-plan it also shows the plan summary.
+  - A failed full gauntlet on the head still reaches the stop. It shows `Gauntlet: failed step=<step>`.
   - `re-plan: <why>` → `ferrule guide show replan`.
   - Option 1 narrows the follow-ups. None given → all are filed.
   - `stop` holds for a manual run. Never pre-empt it.

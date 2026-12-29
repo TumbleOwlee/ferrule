@@ -10,6 +10,8 @@ The review already ran as the last code stage's review point (`ferrule guide sho
    - `live-check=refused reason=open-stage` → commit and push the stage it names first.
 2. Spawn a fresh `fe-reviewer`, scope `branch`, and for each pass a fresh reviewer. Give it the base ref, the run directory, the worktree path and all stage ids.
 3. Run `ferrule ci gauntlet {slug}` (the full level) on the branch. It logs `gauntlet=`. Forward both status lines.
+   - A commit, rebase or merge after this run → run it again before gate 4.
+   - An uncommitted change → no `gauntlet=` is logged. Commit first.
 4. Pass the status line to `ferrule gate next {slug} gate3 …`. It logs `review=<n>-open`, then `review=clean [minors=<n>]` or `review=<n>-resolved [minors=<n>]`. The PR status line reads it.
    - Findings → the same implementer fixes, then a fresh branch review, never a follow-up pass here.
    - Findings that need a user decision → relay them as questions. Never fix them unasked.
@@ -20,6 +22,18 @@ The review already ran as the last code stage's review point (`ferrule guide sho
 
 - **A `Needs user` item left** → it rides gate 4's stop, answered by its letter. An answer that changes code → fix, gauntlet, a fresh branch review, gate 4 again.
 - **Clean** → no stop.
+
+### Lines the gate 4 stop needs
+
+`ferrule prompt render {slug} gate4` needs each line that applies:
+
+| Line on the parent card | Needed when |
+|---|---|
+| `live-check=closed` | `live-repo` is set |
+| `review=` | always, from a branch review since the last re-plan |
+| `gauntlet=` | `ferrule.toml` names a gauntlet step, and the line names the branch's head |
+
+- Minor findings in the last branch review → also `minors-fixed=<n>` on a stage card.
 
 ### Board
 

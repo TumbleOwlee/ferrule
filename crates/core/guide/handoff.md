@@ -10,13 +10,13 @@ status=<token> [file=<path>] [summary=<path>] [stage=s<n>] [issue=<n>] [reason=<
 
 | Agent | `status` tokens | `file` | `summary` |
 |---|---|---|---|
-| fe-author | `question` (`count=` decisions) · `ready` (`count=` `R`+`E` entries at gate 1. `size=epic reason=` when the brief is too big for one run) · `no-diff` (`count=0`) · `reuse` (`issue=`) · `new`. The last two come with `file=` `issue.md` | `{run_dir}/spec-diff.md`, `question.md`, `issue.md`, `issue-comment.md`, `split-issue.md`, `pr.md` | none: `ferrule prompt lines` quotes each file |
+| fe-author | `question` (`count=` decisions) · `ready` (`count=` `R`+`E` entries at gate 1. `size=epic reason=` when the brief is too big for one run) · `no-diff` (`count=0`) · `reuse` (`issue=`) · `new`. The last two come with `file=` `issue.md`. At gate 4 `ready` carries `follow-ups=` | `{run_dir}/spec-diff.md`, `question.md`, `issue.md`, `issue-comment.md`, `split-issue.md`, `pr.md` | none: `ferrule prompt lines` quotes each file |
 | fe-architect | `question` (`count=` decisions) · `ready` (`count=` new + changed components. `slices=` path when it wrote an epic. `fixed=` and `needs-user=` finding IDs when answering a design-check pass-back) · `no-arch` · `split` (`reason=`) · `behavior-change` (`reason=`, non-behavior run) · `draft` (`mode=draft`, one competing design) | `{run_dir}/architecture.md`, `question.md`, `slices.md` (epic), `design-<k>.md`. Edits `spec-diff.md` | `{run_dir}/architecture.summary.md` |
 | fe-checker | `done` (`count=` findings) | `{run_dir}/check-comprehension.md`, `check-zoom-out.md` | none: the stop quotes them |
 | fe-prober | `ready` (`reproduced=` yes or no) · `question` (`count=1`) · `blocked` (`reason=`, a prototype over its limits) | `{run_dir}/diagnosis.md`, `question.md` | none: the next stop quotes the cause |
 | fe-planner | `question` (`count=` decisions) · `arch-gap` (`reason=`) · `split` (`reason=`) · `behavior-change` (`reason=`, non-behavior run) · `ready` (`count=` stages, `spec=` `spec-diff.md` revs it wrote. `minors=` fixed, after a review with minors) | `{run_dir}/plan.md`, `question.md`. Edits `spec-diff.md` | `{run_dir}/plan.summary.md` |
 | fe-implementer | `inreview` (`delta=`) · `committed` (`sha=`, `delta=`) · `rebased` · `merged` (`stage=`, a conflict resolved) · `question` (`count=` decisions) · `blocked` (`reason=`). `delta=` counts spec changes | stage card (`stage=`), `question.md` | none: the card is the summary |
-| fe-reviewer | `clean` · `findings` (`count=` blockers+majors, `user=` `Needs user` items, `stage=` list) · `blocked` | `{run_dir}/review.md` | `{run_dir}/review.verdict.md` |
+| fe-reviewer | `clean` · `findings` (`count=` blockers+majors, `user=` `Needs user` items, `stage=` list) · `blocked`. At `stage`, `batch` and `branch` scopes also `axes=` | `{run_dir}/review.md` | `{run_dir}/review.verdict.md` |
 
 ### Files
 

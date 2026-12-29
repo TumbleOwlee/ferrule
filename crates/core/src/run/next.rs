@@ -80,11 +80,15 @@ pub struct Status {
     /// `reviewed=`: the stage a stage review read, `s<n>`, for a batch its
     /// closing stage.
     pub reviewed: Option<String>,
+    /// `follow-ups=`: how many follow-up drafts the PR text names.
+    pub follow_ups: Option<String>,
+    /// `axes=`: the axes a review checked.
+    pub axes: Option<String>,
 }
 
 impl Status {
-    /// Reads `status=`, `count=`, `issue=`, `ci=`, `minors=`, `size=` from any number of
-    /// whitespace-separated words. Other tokens are ignored.
+    /// Reads the keys of [`Status`] from any number of whitespace-separated
+    /// words. Other tokens are ignored.
     #[must_use]
     pub fn parse(words: &[String]) -> Self {
         let mut s = Status::default();
@@ -98,6 +102,8 @@ impl Status {
                     "minors" => &mut s.minors,
                     "size" => &mut s.size,
                     "reviewed" => &mut s.reviewed,
+                    "follow-ups" => &mut s.follow_ups,
+                    "axes" => &mut s.axes,
                     _ => continue,
                 };
                 *slot = Some(v.to_owned());
@@ -380,9 +386,18 @@ fn number(v: Option<&str>) -> u64 {
     v.and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// Refuses an author's or planner's `ready` while a step before it is
-/// missing.
-fn check_ready(
+/// The newest line of a branch review, which is any review line whose scope
+/// is neither a stage nor a batch.
+pub(crate) fn last_branch_review(events: &[Event]) -> Option<&Event> {
+    events.iter().rfind(|e| is_branch_review(e))
+}
+
+fn is_branch_review(e: &Event) -> bool {
+    matches!(e.typed(), Typed::Review { .. }) && !matches!(e.arg("scope"), Some("stage" | "batch"))
+}
+
+/// Refuses an agent's answer while a step before it is missing.
+fn check_steps(
     db: &Board,
     layout: &Layout,
     slug: &str,
@@ -398,6 +413,13 @@ fn check_ready(
         (At::Gate2 | At::Replan, "ready") => Point::AgentReady {
             asker: Asker::Planner,
             minors: status.minors.as_deref(),
+        },
+        (At::Stage | At::Gate3, "findings" | "clean") => Point::Reviewed {
+            branch: at == At::Gate3,
+            axes: status.axes.as_deref(),
+        },
+        (At::Gate4, "ready") => Point::PrText {
+            follow_ups: status.follow_ups.as_deref(),
         },
         _ => return Ok(()),
     };
@@ -468,7 +490,7 @@ pub fn next(
     if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
-    check_ready(db, layout, slug, at, &word, status)?;
+    check_steps(db, layout, slug, at, &word, status)?;
     let reviewed = reviewed_stage(db, layout, slug, at, &word, status)?;
     let events = db.read(|r| r.events(slug, &[]))?;
     let window: &[Event] = if at == At::Gate2 {
@@ -970,7 +992,7 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
     let mut first: Option<String> = None;
     let reviews = window
         .iter()
-        .filter(|e| !matches!(e.arg("scope"), Some("stage" | "batch")))
+        .filter(|e| is_branch_review(e))
         .filter_map(|e| match e.typed() {
             Typed::Review { result, .. } => Some(result),
             _ => None,

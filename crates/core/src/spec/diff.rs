@@ -75,6 +75,8 @@ pub struct SpecDiff {
     pub other: Vec<String>,
     /// `## Deferred` lines, verbatim.
     pub deferred: Vec<String>,
+    /// The commit of the newest `synced from the branch at <sha>:` line.
+    pub synced_at: Option<String>,
 }
 
 /// The `n`th blank-separated word of a line (0-based). A heading keeps its
@@ -102,6 +104,19 @@ fn was_suffix(line: &str) -> Option<&str> {
         && !tail[1..].is_empty()
         && tail[1..].bytes().all(|b| b.is_ascii_digit());
     shape.then_some(tail)
+}
+
+/// What follows `synced from the branch` on the revision line the sync of
+/// the specs adds.
+fn sync_line(line: &str) -> Option<&str> {
+    let line = line.strip_prefix("- rev ")?;
+    Some(line.split_once(") — synced from the branch")?.1)
+}
+
+/// The commit of a sync line's ` at <sha>:`.
+fn sync_commit(rest: &str) -> Option<&str> {
+    let (sha, _) = rest.strip_prefix(" at ")?.split_once(':')?;
+    (!sha.is_empty() && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sha)
 }
 
 /// `- rev <n> (<date>) — <items> (<who>)`, with `who` one of user, review,
@@ -216,6 +231,9 @@ impl SpecDiff {
                 _ if sec == Section::Summary => {
                     if let Some(rev) = revision(line) {
                         diff.revisions.push(rev);
+                    }
+                    if let Some(rest) = sync_line(line) {
+                        diff.synced_at = sync_commit(rest).map(str::to_owned);
                     }
                 }
                 _ if sec == Section::Other => {
@@ -529,6 +547,23 @@ mod tests {
         assert!(mentions("row (R1)", "R1"));
         assert!(!mentions("row (R12)", "R1"));
         assert!(!mentions("row MB-R1", "R1"));
+    }
+
+    /// GA-R-273 — the newest sync line gives its commit, one without a
+    /// commit gives none.
+    #[test]
+    fn ut_sync_line_yields_its_commit() {
+        let at = |lines: &str| SpecDiff::parse(&format!("## Summary\n{lines}")).synced_at;
+        let line = |sha: &str| {
+            format!("- rev 2 (2026-10-05) — synced from the branch{sha}: GA-R-001 (fe-author)\n")
+        };
+        assert_eq!(at(&line(" at 1a2b3c")), Some("1a2b3c".to_owned()));
+        assert_eq!(
+            at(&(line(" at 1a2b3c") + &line(" at 4d5e6f"))),
+            Some("4d5e6f".to_owned())
+        );
+        assert_eq!(at(&(line(" at 1a2b3c") + &line(""))), None);
+        assert_eq!(at("- rev 1 (2026-10-05) — filed (user)\n"), None);
     }
 
     #[test]

@@ -6,9 +6,12 @@ mod golden;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use golden::{Run, seed_card, seed_log};
+use golden::{Run, seed_card, seed_log, seed_set};
 
 const NOW: &str = "2026-10-05T09:00";
+
+/// The `axes=` of a review that checked every axis.
+const AXES: &str = "axes=spec,standards,tests,docs,smells";
 
 fn ferrule(root: &Path, args: &[&str]) -> String {
     Run::new(args)
@@ -84,7 +87,7 @@ fn it_a_step_refusal_names_the_step() {
     let dir = started();
     assert_eq!(
         ferrule(dir.path(), &REPRODUCE),
-        "card-set=refused reason=step step=causes hint=resume fe-prober: list the causes in diagnosis.md, then `ferrule run causes r` logs causes=<n> on the run card\nexit=1"
+        "card-set=refused reason=step step=causes hint=resume fe-prober: list the causes in diagnosis.md, then `ferrule run causes r` logs causes=<n> on the run card, and it tests them before the bug counts as reproduced\nexit=1"
     );
 }
 
@@ -391,7 +394,9 @@ fn tiered(root: &Path, stage: &str) -> String {
 }
 
 fn reviewed(root: &Path, at: &str, status: &[&str]) {
-    goes_through(&next(root, at, status));
+    let mut status = status.to_vec();
+    status.push(AXES);
+    goes_through(&next(root, at, &status));
 }
 
 /// GA-R-257, GA-R-264, GA-R-275 — a stage without a `tier=` line is not
@@ -416,7 +421,7 @@ fn it_done_needs_a_settled_review() {
     reviewed(
         root,
         "stage",
-        &["reviewed=s1", "status=findings", "count=1"],
+        &["reviewed=s1", "status=findings", "count=1", AXES],
     );
     waits(root, 1, "review");
     reviewed(root, "stage", &["reviewed=s1", "status=clean", "minors=0"]);
@@ -675,7 +680,7 @@ fn it_a_stage_review_without_its_stage_is_refused() {
     let root = dir.path();
     let hint = "`ferrule gate next r stage reviewed=s<n> <status line>`";
     for named in [&[][..], &["reviewed=s9"], &["reviewed=1"], &["reviewed=sx"]] {
-        let mut status = vec!["status=clean", "minors=0"];
+        let mut status = vec!["status=clean", "minors=0", AXES];
         status.extend(named);
         let before = card(root);
         let out = next(root, "stage", &status);
@@ -781,4 +786,249 @@ fn it_a_run_without_the_steps_field_is_never_refused() {
     let root = dir.path();
     seed_card(root, "r", "open", &[]);
     assert_eq!(ferrule(root, &REPRODUCE), "exit=0");
+}
+
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A new commit of run `r`'s worktree. Its short sha.
+fn commit(root: &Path) -> String {
+    git(root, &["commit", "-q", "--allow-empty", "-m", "c"]);
+    git(root, &["rev-parse", "--short", "HEAD"])
+}
+
+/// A started run `r` whose worktree is the project, with one commit.
+fn finishing() -> tempfile::TempDir {
+    let dir = started();
+    let root = dir.path();
+    git(root, &["init", "-q"]);
+    commit(root);
+    let worktree = format!("worktree={}", root.display());
+    seed_set(root, "r", &[&worktree]);
+    dir
+}
+
+fn gate4(root: &Path) -> String {
+    ferrule(root, &["prompt", "render", "r", "gate4"])
+}
+
+/// The gate 4 stop is refused for `step` and nothing is logged.
+fn holds(root: &Path, step: &str) {
+    let want = format!("render=refused reason=step step={step} hint=");
+    refused(root, &want, || gate4(root));
+}
+
+/// GA-R-257, GA-R-271 — with a `live-repo`, gate 4 waits for a
+/// closed live check.
+#[test]
+fn it_gate_4_needs_a_closed_live_check() {
+    let dir = finishing();
+    let root = dir.path();
+    logged(root, "r", "review=clean");
+    goes_through(&gate4(root));
+
+    seed_set(root, "r", &["live-repo=/tmp/live"]);
+    holds(root, "live-check");
+    // The review that was logged did not read what the check brings.
+    let hint = gate4(root);
+    assert!(
+        hint.contains("live-check=closed, then spawn a fresh fe-reviewer, scope `branch`")
+            && hint.contains("`ferrule gate next r gate3 <status line>`"),
+        "{hint}"
+    );
+    for action in ["start", "end"] {
+        goes_through(&ferrule(root, &["run", "live-check", "r", action]));
+    }
+    reviewed(root, "gate3", &["status=clean", "minors=0"]);
+    goes_through(&gate4(root));
+    logged(root, "r", "live-check=open");
+    holds(root, "live-check");
+}
+
+/// GA-R-257, GA-R-279 — gate 4 waits for a settled branch review since the
+/// last re-plan started.
+#[test]
+fn it_gate_4_needs_a_settled_branch_review() {
+    let dir = finishing();
+    let root = dir.path();
+    holds(root, "branch-review");
+    logged(root, "r", "review=clean scope=stage stage=s1");
+    logged(root, "r", "review=clean scope=batch stage=s2");
+    holds(root, "branch-review");
+    logged(root, "r", "review=2-open scope=branch");
+    holds(root, "branch-review");
+    logged(root, "r", "review=2-resolved");
+    goes_through(&gate4(root));
+    logged(root, "r", "replan from=s2");
+    holds(root, "branch-review");
+    logged(root, "r", "review=clean");
+    goes_through(&gate4(root));
+}
+
+/// GA-R-257, GA-R-280 — gate 4 waits for the fix of the last branch
+/// review's minors, logged on any stage card after that review.
+#[test]
+fn it_gate_4_needs_the_branch_minors_fixed() {
+    let dir = finishing();
+    let root = dir.path();
+    seed_card(root, "r.s1", "done", &["tier=own"]);
+    seed_card(root, "r.s2", "done", &["tier=own"]);
+    logged(root, "r.s1", "minors-fixed=2");
+    logged(root, "r", "review=clean minors=2");
+    holds(root, "minors");
+    // The fix comes after the author's text, so the hint leads back to it.
+    let hint = gate4(root);
+    let steps = [
+        "`ferrule pr push r`",
+        "resume fe-author to sync spec-diff.md and write pr.md again",
+        "`ferrule gate next r gate4 <status line>`",
+    ];
+    assert!(steps.iter().all(|step| hint.contains(step)), "{hint}");
+    // The rest of that hint, as it is written.
+    goes_through(&ferrule(root, &["board", "log", "r.s1", "minors-fixed=2"]));
+    let head = commit(root);
+    synced(root, &format!(" at {head}"));
+    goes_through(&next(root, "gate4", &PR_TEXT));
+    goes_through(&gate4(root));
+    logged(root, "r", "review=clean minors=1");
+    holds(root, "minors");
+    logged(root, "r", "review=clean");
+    goes_through(&gate4(root));
+}
+
+/// Gives the project a gauntlet step.
+fn gauntlet_step(root: &Path) {
+    let dir = root.join(".ferrule");
+    std::fs::write(
+        dir.join("ferrule.toml"),
+        "[[gauntlet.step]]\nname = \"check\"\ncmd = [\"true\"]\n",
+    )
+    .unwrap();
+}
+
+/// GA-R-257, GA-R-272, GA-E-070 — with a gauntlet step configured, gate 4
+/// waits for a `gauntlet=` line that names the head.
+#[test]
+fn it_gate_4_needs_a_full_gauntlet_on_the_head() {
+    let dir = finishing();
+    let root = dir.path();
+    logged(root, "r", "review=clean");
+    goes_through(&gate4(root));
+
+    gauntlet_step(root);
+    holds(root, "gauntlet");
+    logged(root, "r", "gauntlet=pass cov=90 sha=0000000");
+    holds(root, "gauntlet");
+    let hint = gate4(root);
+    assert!(
+        hint.contains("a change no review has read a fresh branch review first")
+            && hint.contains("`ferrule gate next r gate4 <status line>`"),
+        "{hint}"
+    );
+    let head = commit(root);
+    logged(root, "r", &format!("gauntlet=pass cov=90 sha={head}"));
+    goes_through(&gate4(root));
+    let head = commit(root);
+    holds(root, "gauntlet");
+    logged(root, "r", &format!("gauntlet=fail sha={head} step=check"));
+    goes_through(&gate4(root));
+    let full = git(root, &["rev-parse", "HEAD"]);
+    logged(root, "r", &format!("gauntlet=pass cov=90 sha={full}"));
+    goes_through(&gate4(root));
+}
+
+/// GA-R-278 — the stop names the step the full gauntlet failed on at the
+/// head.
+#[test]
+fn it_gate_4_names_a_failed_gauntlet_step() {
+    let dir = finishing();
+    let root = dir.path();
+    gauntlet_step(root);
+    logged(root, "r", "review=clean");
+    let head = commit(root);
+    logged(root, "r", &format!("gauntlet=fail sha={head} step=check"));
+    let out = gate4(root);
+    goes_through(&out);
+    assert!(
+        out.contains("\nGauntlet: failed step=check\nApproving will:\n"),
+        "{out}"
+    );
+    logged(root, "r", &format!("gauntlet=pass cov=90 sha={head}"));
+    let out = gate4(root);
+    assert!(!out.contains("Gauntlet:"), "{out}");
+}
+
+const PR_TEXT: [&str; 2] = ["status=ready", "follow-ups=0"];
+
+/// The author's `ready` at gate 4 is refused for `step` and nothing is
+/// logged.
+fn unfinished(root: &Path, step: &str, status: &[&str]) {
+    let want = format!("run-next=refused reason=step step={step} hint=");
+    refused(root, &want, || next(root, "gate4", status));
+}
+
+/// Writes `spec-diff.md` with a sync line that names `sha`.
+fn synced(root: &Path, sha: &str) {
+    run_file(
+        root,
+        "spec-diff.md",
+        &format!(
+            "## Summary\n- rev 2 (2026-10-05) — synced from the branch{sha}: none (fe-author)\n"
+        ),
+    );
+}
+
+/// GA-R-257, GA-R-273, GA-E-072 — with a `spec-diff.md`, the PR text waits
+/// for a sync of the specs as the branch has them.
+#[test]
+fn it_the_pr_text_needs_a_current_spec_sync() {
+    let dir = finishing();
+    let root = dir.path();
+    goes_through(&next(root, "gate4", &PR_TEXT));
+    goes_through(&next(root, "gate4", &["status=question"]));
+
+    synced(root, "");
+    goes_through(&next(root, "gate4", &["status=question"]));
+    unfinished(root, "spec-sync", &PR_TEXT);
+    let hint = next(root, "gate4", &PR_TEXT);
+    assert!(
+        hint.contains("fe-implementer commit any change under docs/specs/")
+            && hint.contains("a change no review has read a fresh branch review first"),
+        "{hint}"
+    );
+    synced(root, " at 0123abc");
+    unfinished(root, "spec-sync", &PR_TEXT);
+    let head = commit(root);
+    synced(root, &format!(" at {head}"));
+    goes_through(&next(root, "gate4", &PR_TEXT));
+
+    std::fs::create_dir_all(root.join("docs/specs")).unwrap();
+    std::fs::write(root.join("docs/specs/a.md"), "x").unwrap();
+    unfinished(root, "spec-sync", &PR_TEXT);
+    git(root, &["add", "docs/specs"]);
+    let head = commit(root);
+    unfinished(root, "spec-sync", &PR_TEXT);
+    synced(root, &format!(" at {head}"));
+    goes_through(&next(root, "gate4", &PR_TEXT));
+}
+
+/// GA-R-257, GA-R-274 — the PR text waits for a `follow-ups=` that matches
+/// the drafts.
+#[test]
+fn it_the_pr_text_names_its_follow_ups() {
+    let dir = finishing();
+    let root = dir.path();
+    unfinished(root, "follow-ups", &["status=ready"]);
+    unfinished(root, "follow-ups", &["status=ready", "follow-ups=1"]);
+    run_file(root, "follow-up-1.md", "title\n");
+    unfinished(root, "follow-ups", &PR_TEXT);
+    goes_through(&next(root, "gate4", &["status=ready", "follow-ups=1"]));
 }
