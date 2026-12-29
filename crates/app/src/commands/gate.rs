@@ -65,6 +65,10 @@ Refusals:
                                    card records
   approve=refused reason=no-plan   gate2: plan.md is missing from the run dir
   approve=refused reason=no-stages gate2: plan.md has no `## Shared` stage table
+  approve=refused reason=stage-order stage=s<n> hint=<fix>
+                                   gate2: s<n> is the first stage in the
+                                   table whose number is not higher than
+                                   the one above it. Nothing is written
   approve=refused reason=usage     gate2: --issue is neither `new` nor a number
   approve=refused reason=tier stage=s<n> risk=<host-writes|persisted-state|public-surface> hint=<fix>
                                    gate2: a stage with a risk got the skipped

@@ -56,6 +56,7 @@ It prints `approve=done gate=gate2 issue=<n> worktree=… stages=<count>`.
   - A `--branch` other than the card's `branch` → refused (`reason=branch`).
 - `approve=refused reason=tier` (a skipped stage with a risk, or a Risk word that is no risk) → resume the planner or change the tier with `--tiers`.
 - `approve=refused reason=no-stages` → the planner's table is missing or malformed: resume the planner.
+- `approve=refused reason=stage-order` → a stage's number is not higher than the one above it in the table: resume the planner with the hint.
 - Every `approve=refused` line ends in `hint=<fix>`.
 
 A `split=noted` line on the run card without its issue → `ferrule guide show split` steps 3 to 5, once per waiting split.

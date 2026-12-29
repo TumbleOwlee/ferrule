@@ -383,6 +383,7 @@ The `## Shared` section of `plan.md` starts with the stage table. `ferrule gate 
 | s1    | Add backoff | src/client.rs, tests/client.rs | s0         | batched | —          |
 ```
 
+- `Stage` numbers rise from row to row, and gaps are fine. Both `ferrule gate approve <slug> gate2` and `ferrule stage replan <slug> approve` refuse a table that breaks this.
 - `Tier` is how the stage is reviewed: `own`, `batched` or `skipped`.
 - `Risk` lists `host-writes`, `persisted-state` or `public-surface`. A stage with a risk cannot be skipped.
 - Without these two columns, every stage has the tier `own` and no risk.

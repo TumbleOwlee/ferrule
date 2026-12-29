@@ -1343,6 +1343,13 @@ fn it_replan_approve_is_refused_twice() {
 
 /// A project whose run `demo` has passed gate 2.
 fn gate2_approved() -> Project {
+    let p = before_gate2();
+    p.ok(&["gate", "approve", "demo", "gate2"]);
+    p
+}
+
+/// A project whose run `demo` waits for gate 2.
+fn before_gate2() -> Project {
     let p = Project::new();
     p.ok(&["run", "init", "demo"]);
     p.artifacts();
@@ -1358,7 +1365,6 @@ fn gate2_approved() -> Project {
         "",
     );
     adopted_issue(&p.gh, "12");
-    p.ok(&["gate", "approve", "demo", "gate2"]);
     p
 }
 
@@ -1380,6 +1386,148 @@ fn plan_without_rows() -> String {
         "| s0 | Land spec | docs/specs/modbus/requirements.md | — |\n| s1 | Add backoff | src/client.rs | s0 |\n| s2 | Show status | src/tab.rs, src/view.rs | s1 |\n",
         "",
     )
+}
+
+/// `PLAN` with `rows` as its stage rows.
+fn plan_of(rows: &[&str]) -> String {
+    let mut head = "|---|---|---|---|\n".to_owned();
+    for row in rows {
+        head.push_str(row);
+        head.push('\n');
+    }
+    plan_without_rows().replace("|---|---|---|---|\n", &head)
+}
+
+const ROW_S0: &str = "| s0 | Land spec | docs/specs/modbus/requirements.md | — |";
+
+/// GA-R-291, GA-R-293 — gate 2 names the first stage out of order and writes
+/// nothing.
+#[test]
+fn it_gate2_refuses_unordered_stage_numbers() {
+    let p = before_gate2();
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        plan_of(&[
+            ROW_S0,
+            "| s2 | Show status | src/tab.rs | s0 |",
+            "| s1 | Add backoff | src/client.rs | s2 |",
+        ]),
+    )
+    .unwrap();
+    let before = p.ok(&["board", "show", "demo"]);
+    assert_eq!(
+        p.ferrule(&["gate", "approve", "demo", "gate2"]).text(),
+        "approve=refused reason=stage-order stage=s1 hint=s1 stands below s2 in plan.md's stage \
+         table; renumber the stages without a commit so that each number is higher than the one \
+         above\nexit=1"
+    );
+    assert_eq!(p.ok(&["board", "show", "demo"]), before);
+    assert_eq!(
+        p.ferrule(&["board", "show", "demo.s0"]).text(),
+        NO_SUCH_CARD
+    );
+    assert!(!p.worktree().exists());
+}
+
+/// GA-R-292, GA-R-293 — a re-plan out of order changes no card and stays open
+/// until its numbers rise.
+#[test]
+fn it_replan_refuses_unordered_stage_numbers_until_renumbered() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s1"
+    );
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        plan_of(&[
+            ROW_S0,
+            "| s3 | Add jitter | src/jitter.rs | s0 |",
+            "| s1 | Add backoff | src/client.rs | s3 |",
+            "| s2 | Show status | src/tab.rs | s1 |",
+        ]),
+    )
+    .unwrap();
+    let cards = ["demo", "demo.s1", "demo.s2"];
+    let before = cards.map(|c| p.ok(&["board", "show", c]));
+    assert_eq!(
+        p.ferrule(&["stage", "replan", "demo", "approve"]).text(),
+        "replan=refused reason=stage-order stage=s1 hint=s1 stands below s3 in plan.md's stage \
+         table; renumber the stages without a commit so that each number is higher than the one \
+         above\nexit=1"
+    );
+    assert_eq!(cards.map(|c| p.ok(&["board", "show", c])), before);
+    assert_eq!(
+        p.ferrule(&["board", "show", "demo.s3"]).text(),
+        NO_SUCH_CARD
+    );
+
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        plan_of(&[
+            ROW_S0,
+            "| s1 | Add jitter | src/jitter.rs | s0 |",
+            "| s2 | Add backoff | src/client.rs | s1 |",
+            "| s3 | Show status | src/tab.rs | s2 |",
+        ]),
+    )
+    .unwrap();
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "approve"]),
+        "replan=approved from=s1 stages=3"
+    );
+    let out = p.ok(&["run", "reconcile", "demo", "--local"]);
+    assert!(out.lines().last().unwrap().ends_with("next=s1"), "{out}");
+    let out = p.ok(&["prompt", "render", "demo", "auto", "--stage", "s1"]);
+    assert!(out.contains("next: s2 ("), "{out}");
+}
+
+/// GA-E-080 — both approvals take stage numbers with gaps.
+#[test]
+fn it_approvals_accept_gaps_in_the_stage_numbers() {
+    let p = before_gate2();
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        plan_of(&[
+            ROW_S0,
+            "| s2 | Add backoff | src/client.rs | s0 |",
+            "| s5 | Show status | src/tab.rs | s2 |",
+        ]),
+    )
+    .unwrap();
+    let out = p.ok(&["gate", "approve", "demo", "gate2"]);
+    assert!(out.contains("stages=3"), "{out}");
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "start"]),
+        "replan=started from=s0"
+    );
+    assert_eq!(
+        p.ok(&["stage", "replan", "demo", "approve"]),
+        "replan=approved from=s0 stages=3"
+    );
+}
+
+/// GA-E-081 — a run whose cards were approved out of order goes on by number.
+#[test]
+fn it_a_run_approved_out_of_order_keeps_number_order() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    std::fs::write(
+        p.run_dir().join("plan.md"),
+        plan_of(&[
+            ROW_S0,
+            "| s2 | Show status | src/tab.rs | s0 |",
+            "| s1 | Add backoff | src/client.rs | s2 |",
+        ]),
+    )
+    .unwrap();
+    let out = p.ok(&["prompt", "render", "demo", "auto", "--stage", "s0"]);
+    assert!(out.contains("next: s1 ("), "{out}");
+    let out = p.ok(&["run", "reconcile", "demo", "--local"]);
+    assert!(out.lines().last().unwrap().ends_with("next=s1"), "{out}");
+    let out = p.ok(&["prompt", "render", "demo", "auto", "--stage", "s2"]);
+    assert!(out.contains("next: gate 4 ("), "{out}");
 }
 
 const NO_SUCH_CARD: &str =
