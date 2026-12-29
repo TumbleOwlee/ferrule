@@ -24,7 +24,7 @@ use crate::config::Config;
 use crate::hook::attribution;
 use crate::issue::filing::{self, EpicId};
 use crate::project::Layout;
-use crate::refusal::{Exit, Refusal};
+use crate::refusal::Refusal;
 use crate::remote::{Hosts, ItemRef, PrStatus};
 use crate::store::Board;
 use crate::{git, remote, spec};
@@ -434,9 +434,9 @@ pub enum Sync {
     Pushed,
     /// The body is the same. Nothing was sent.
     Unchanged,
-    /// The body names a stage or an agent: the token. The PR keeps its
-    /// previous body.
-    Refused(String),
+    /// The body's text was refused: `body::Error::refusal("pr-body")`.
+    /// Every hint ends with "; the PR keeps its previous body".
+    Refused(Refusal),
 }
 
 impl std::fmt::Display for Sync {
@@ -444,13 +444,7 @@ impl std::fmt::Display for Sync {
         match self {
             Sync::Pushed => f.write_str("pr-body=pushed"),
             Sync::Unchanged => f.write_str("pr-body=unchanged"),
-            Sync::Refused(t) => write!(
-                f,
-                "{}",
-                Refusal::new("pr-body", "stage-ref")
-                    .field("stage-ref", t)
-                    .hint("reword the text naming it; the PR keeps its previous body")
-            ),
+            Sync::Refused(r) => write!(f, "{r}; the PR keeps its previous body"),
         }
     }
 }
@@ -702,9 +696,10 @@ mod tests {
             run_on(&mut db, &layout, &config, &fakes)
                 .publish(None)
                 .unwrap()
+                .err()
         };
-        assert_eq!(publish("yes"), Err(PublishRefused::Threads(1)));
-        assert_eq!(publish(""), Err(PublishRefused::Gate4));
+        assert_eq!(publish("yes"), Some(PublishRefused::Threads(1)));
+        assert_eq!(publish(""), Some(PublishRefused::Gate4));
     }
 
     /// Pins that an empty `branch` or `pr` field reads as none when pushing
@@ -740,7 +735,7 @@ mod tests {
         }
         std::fs::write(
             layout.run_dir("r").join("pr.md"),
-            format!("# Retry clients\n\n{prose}\n"),
+            format!("# Retry clients\n\n{prose}\n\n## Merge risk\n- roll back: easy\n"),
         )
         .unwrap();
         if ready {
@@ -826,7 +821,7 @@ mod tests {
         assert!(s.body.contains("Retries with backoff."));
     }
 
-    /// GW-R-093 — a full body naming a stage is refused, never replaced by
+    /// GW-R-080, GW-R-093 — a full body naming a stage is refused, never replaced by
     /// the draft body.
     #[test]
     fn ut_sync_body_refuses_a_full_body_naming_a_stage() {
@@ -834,7 +829,12 @@ mod tests {
         let config = Config::default();
         let fakes = hosts(&host, &FakeTracker::default());
         let mut run = run_on(&mut db, &layout, &config, &fakes);
-        assert!(matches!(run.sync_body().unwrap(), Some(Sync::Refused(_))));
+        assert_eq!(
+            run.sync_body().unwrap().unwrap().to_string(),
+            "pr-body=refused reason=stage-ref stage-ref=s2 \
+             hint=reword the source text so it names no stage or agent; \
+             the PR keeps its previous body"
+        );
         assert_eq!(host.0.borrow().body, "stale");
         assert!(!host.calls().iter().any(|c| c.starts_with("edit")));
     }

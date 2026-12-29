@@ -92,12 +92,15 @@ Refusals:
       The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...).
       Only backticked spans holding `.` or `/` are exempt. Exit 3. Fix: have
       the agent that wrote the source file reword it, never edit the body.
+  body=refused reason=no-merge-risk hint=add a `## Merge risk` section to pr.md: how to roll the change back and what it could break
+      `full` only: pr.md has no `## Merge risk` section, or an empty one.
+      Exit 3. Fix: have `fe-author` add it.
   body=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent. Exit 1. Fix: run the step that
       writes it.
   (no line, nothing printed)
       The body would be empty. Exit 1.
-Exit codes: 0 ok, 1 refused, 3 content (stage-ref), 4 internal error.
+Exit codes: 0 ok, 1 refused, 3 content (stage-ref, no-merge-risk), 4 internal error.
 See: ferrule guide show gate4";
 
 const PR_OPEN_AFTER_LONG_HELP: &str = "\
@@ -141,10 +144,13 @@ Output:
       push logs `pushed=<sha>` on the card.
       The PR's body was updated. `pr-body=unchanged` when it already
       matched.
-  push=done sha=<sha> checks=fast|none pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it; the PR keeps its previous body
+  push=done sha=<sha> checks=fast|none pr-body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent; the PR keeps its previous body
       Pushed (exit 0), but the body names a stage or an agent: the
       token sits in a card's `spec-delta` why or a `decisions.md` line.
       Fix: have the agent that wrote it reword it, then push again.
+  push=done sha=<sha> checks=fast|none pr-body=refused reason=no-merge-risk hint=add a `## Merge risk` section to pr.md: how to roll the change back and what it could break; the PR keeps its previous body
+      Pushed (exit 0), but pr.md of a published PR has no `## Merge risk`
+      section. Fix: have `fe-author` add it, then push again.
   push=done sha=<sha> checks=fast|none [cached] pr-body=opened pr=<n>
       The first push: it also opened draft PR <n> and recorded it (or
       adopted the branch's open PR, as `pr open` does).
@@ -228,12 +234,14 @@ Refusals (stdout, exit 1 unless noted):
       The ID check could not run: `git fetch origin <main>` failed or the
       branch has no merge base with it. Publishing refuses rather than skip
       the check. Fix: ask the user.
-  publish=refused reason=stage-ref stage-ref=<token> hint=reword the text naming it, then publish again
-      The full body names a stage or an agent. Exit 3. Fix: reword the text.
   publish=refused reason=card hint=check the slug with `ferrule board list`
       No card for the slug.
   publish=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
-      As in `pr body full`. Exit 3.
+      The full body names a stage or an agent. Exit 3. Fix: have the agent
+      that wrote the source file reword it, then publish again.
+  publish=refused reason=no-merge-risk hint=add a `## Merge risk` section to pr.md: how to roll the change back and what it could break
+      pr.md has no `## Merge risk` section, or an empty one. Exit 3. Fix:
+      have `fe-author` add it, then publish again.
   publish=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
       The CI host cannot edit or ready the PR, or the tracker cannot file
       the follow-ups. Fix: do it on the host by hand.

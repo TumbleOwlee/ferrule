@@ -540,7 +540,7 @@ fn it_attribution_in_a_message_file_is_refused() {
 #[test]
 fn it_unreadable_payload_blocks() {
     let p = tempfile::tempdir().unwrap();
-    for hook in ["shell", "reviewer", "checker", "attribution"] {
+    for hook in ["shell", "reviewer", "checker", "prober", "attribution"] {
         for payload in [
             &b"not json"[..],
             b"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"ls \xff\"}}",
@@ -1376,4 +1376,50 @@ fn it_gh_help_opens_only_unreplaced_commands() {
             ("gh pr view --help", "deny"),
         ],
     );
+}
+
+/// GA-R-247 — a Write or Edit call passes only in a scratch checkout and on a
+/// run's diagnosis.md and question.md.
+#[test]
+fn it_prober_guard_allows_only_scratch_and_its_run_files() {
+    let p = tempfile::tempdir().unwrap();
+    let at = |rel: &str| Some(format!("{}/{rel}", p.path().display()));
+    let decide = |tool: &str, path: &Option<String>| {
+        let input = path
+            .as_ref()
+            .map_or_else(|| json!({}), |f| json!({"file_path": f}));
+        let payload = json!({"tool_name": tool, "tool_input": input, "cwd": p.path()});
+        let out = run_hook("prober", p.path(), payload.to_string().as_bytes());
+        assert_eq!(out.status.code(), Some(0), "{tool} {path:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for tool in ["Write", "Edit"] {
+        for path in [
+            at(".ferrule/scratch/demo/src/x.rs"),
+            at(".ferrule/runs/demo/diagnosis.md"),
+            at(".ferrule/runs/demo/question.md"),
+        ] {
+            assert_eq!(decide(tool, &path), "", "{tool} {path:?}");
+        }
+        for path in [
+            at("src/lib.rs"),
+            at(".ferrule/runs/demo/plan.md"),
+            at(".ferrule/scratch/demo/../../../src/x.rs"),
+            Some(".ferrule/scratch/demo/x.rs".to_owned()),
+            None,
+        ] {
+            let got = decide(tool, &path);
+            assert!(
+                got.contains(r#""permissionDecision":"deny""#),
+                "{tool} {path:?}: {got}"
+            );
+        }
+    }
+}
+
+/// GA-E-063 — the limit does not cover shell commands.
+#[test]
+fn it_prober_guard_passes_shell_commands() {
+    let p = tempfile::tempdir().unwrap();
+    assert_eq!(hook("prober", p.path(), "echo x > src/lib.rs"), Got::Allow);
 }

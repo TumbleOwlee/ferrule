@@ -69,6 +69,9 @@ fragments! {
     ReviewerOutput "reviewer-output",
     CheckerOutput "checker-output",
     DesignChecks "design-checks",
+    ModuleRules "module-rules",
+    TestQuality "test-quality",
+    Glossary "glossary",
 }
 
 /// The fragment an include line `<!-- include: <name> -->` names.

@@ -32,6 +32,10 @@ Today confirming the setup dialog to load a file applies the dialog's range inpu
 - user regenerated all screenshots with `images/capture.py`; the new-module dialog shows no range inputs
 - not run: a demo re-check of the live error box after the rework, which `ut_error_box_tracks_inputs_live` pins
 
+## Merge risk
+- roll back: easy, revert the PR
+- could break: nothing known
+
 ## Scenarios covered
 All 6 scenarios of #398: S1 Change read ranges on a running client · S2 A malformed range is refused · S3 Leaving the dialog without saving · S4 Loading a module keeps the device file's ranges · S5 Editing a module keeps its ranges · S6 No module settings on a monitor tab
 

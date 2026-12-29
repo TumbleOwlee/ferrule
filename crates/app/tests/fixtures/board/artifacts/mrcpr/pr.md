@@ -29,3 +29,7 @@ Today confirming the setup dialog to load a file applies the dialog's range inpu
   - the error box refreshed only on confirm, which became the MB-R-301 live-box change
 - user regenerated all screenshots with `images/capture.py`; the new-module dialog shows no range inputs
 - not run: a demo re-check of the live error box after the rework, which `ut_error_box_tracks_inputs_live` pins
+
+## Merge risk
+- roll back: easy, revert the PR
+- could break: nothing known

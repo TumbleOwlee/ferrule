@@ -30,6 +30,7 @@ run status
 run diff
 run log
 run plan-diff
+run scratch
 run export
 gate
 gate approve
@@ -96,6 +97,7 @@ hook shell
 hook attribution
 hook reviewer
 hook checker
+hook prober
 hook session-start
 hook git
 ";

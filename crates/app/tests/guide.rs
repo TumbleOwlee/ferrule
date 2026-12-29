@@ -1451,6 +1451,7 @@ fn it_job_guides_cite_no_other_guide() {
         "architect-epic",
         "planner-replan",
         "reviewer-plan",
+        "architect-draft",
     ] {
         let text = ok(root, &["guide", topic, "--slug", "demo"]);
         assert!(!text.contains("ferrule guide show "), "{topic}: {text}");
@@ -1707,7 +1708,7 @@ fn it_no_guide_names_delta() {
 }
 
 /// GA-R-163, GA-E-028 — the comprehension check reads the two documents, or
-/// `architecture.md` alone, and nothing else.
+/// `architecture.md` alone, plus the marked findings and `GLOSSARY.md`.
 #[test]
 fn it_comprehension_guide_reads_only_the_two_documents() {
     says(
@@ -1715,6 +1716,7 @@ fn it_comprehension_guide_reads_only_the_two_documents() {
         &[
             "Read only the two documents your brief names",
             "`architecture.md` alone",
+            "The `Needs user:` list and `GLOSSARY.md` are read in that run too.",
         ],
     );
 }
@@ -2080,6 +2082,7 @@ fn it_guides_state_the_rules_for_text_people_read() {
         "author-late",
         "architect",
         "architect-epic",
+        "architect-draft",
         "planner",
         "planner-replan",
         "implementer",
@@ -2140,8 +2143,697 @@ fn it_handoff_guide_lists_every_agent_status_and_position() {
             "| fe-planner |",
             "| fe-implementer |",
             "| fe-reviewer |",
+            "| fe-prober | `ready` (`reproduced=` yes or no) · `question`",
             "`rebased` · `merged`",
             "<gate1|checks|gate2|replan|stage|gate3|gate4|ci>",
         ],
+    );
+}
+
+/// GA-R-217, GA-E-059 — a bug fix is diagnosed before the author is spawned,
+/// unless the user skips it. `/fe-request` never diagnoses.
+#[test]
+fn it_gate1_guide_diagnoses_a_bug_before_the_author() {
+    says(
+        "gate1",
+        &[
+            "**Bug:** a `/fe-feature` run whose goal or named issue describes wrong behavior",
+            "reads `ferrule guide show diagnosis` once the card exists, before `fe-author` is spawned.",
+            "`/fe-request` skips this.",
+        ],
+    );
+    says(
+        "diagnosis",
+        &[
+            "describes a bug gets a diagnosis before `fe-author` is spawned.",
+            "The user said to skip it → `ferrule board set demo diagnosis=skipped`",
+            "A `/fe-request` run never diagnoses.",
+            "`ferrule run scratch demo`",
+        ],
+    );
+}
+
+/// GA-R-218, GA-R-219, GA-R-220, GA-E-060 — the prober reproduces with one
+/// command it ran, reduces it and lists causes before testing any.
+#[test]
+fn it_prober_diagnosis_guide_reproduces_reduces_and_lists_causes() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Find one command that fails on the symptom the user described, and run it.",
+            "let the command repeat the trigger until it fails reliably.",
+            "Stop when dropping any remaining part makes the bug disappear.",
+            "Write 3 to 5 possible causes into `diagnosis.md`, each with a prediction a test can refute, before you test any of them.",
+        ],
+    );
+}
+
+/// GA-R-221, GA-E-061 — `diagnosis.md` states the cause and the place for the
+/// regression test, or why no test can reach the bug.
+#[test]
+fn it_diagnosis_file_states_cause_and_regression_test() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Cause: <one line, or \"unknown\" with the likeliest cause when not reproduced>",
+            "## Regression test\n<file and public interface, or why no test can reach the bug>",
+            "When no test can, say so and why.",
+        ],
+    );
+}
+
+/// GA-R-222 — the first question or approval stop shows the diagnosis, which
+/// has no stop of its own.
+#[test]
+fn it_first_stop_shows_the_diagnosis() {
+    for name in ["author", "architect", "planner"] {
+        says(
+            name,
+            &[
+                "no stop has shown the diagnosis yet: the line after the title line is `Diagnosis: <its Cause: text> · ",
+            ],
+        );
+    }
+    says(
+        "author",
+        &["Append the cause to `decisions.md` as one line"],
+    );
+    says("diagnosis", &["has no stop of its own"]);
+}
+
+/// GA-R-223 — an unreproduced bug shows what was tried and offers three answers.
+#[test]
+fn it_unreproduced_bug_offers_three_answers() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Tried:\n- <command or step> — <what it showed>",
+            "- a) supply more information",
+            "- b) continue without a reproduction",
+            "- c) end the run",
+        ],
+    );
+    says(
+        "diagnosis",
+        &[
+            "- more information → resume the same agent with it",
+            "- continue without a reproduction → ",
+            "- end the run → `ferrule guide show cleanup`, `## Abandon`",
+        ],
+    );
+}
+
+/// GA-R-248 — the diagnosis guide records the outcome on the run card.
+#[test]
+fn it_diagnosis_guide_records_the_outcome_on_the_run_card() {
+    says(
+        "diagnosis",
+        &[
+            "`status=ready reproduced=yes` → `ferrule board set demo diagnosis=reproduced`.",
+            "`reproduced=no` → `ferrule board set demo diagnosis=not-reproduced`.",
+        ],
+    );
+}
+
+/// GW-R-165, GW-R-166 — the PR text states how to roll back and what could break.
+#[test]
+fn it_author_late_guide_states_the_merge_risk() {
+    says(
+        "author-late",
+        &[
+            "## Merge risk\n- roll back: <easy: revert the PR | needs more: what else must be undone>",
+            "- could break: <what, and for whom> | nothing known",
+            "`## Merge risk` is always present, for a harmless change too",
+        ],
+    );
+}
+
+/// GW-R-167, GW-E-065 — the PR of a bug fix shows the output before and after.
+#[test]
+fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
+    says(
+        "author-late",
+        &[
+            "Before the fix: <the failing command and its output, in a fenced block>",
+            "After the fix: <the same test and its passing output, in a fenced block>",
+            "belongs to the PR of a bug fix",
+            "- `not-reproduced` — before: `not reproduced`.",
+            "- `skipped` — before: `not diagnosed`.",
+            "Write no secret value (password, token, key) into the output you quote.",
+        ],
+    );
+}
+
+/// GA-R-244, GA-R-252, GA-E-062 — the author and the architect offer a prototype as one
+/// option, and only a small one.
+#[test]
+fn it_author_and_architect_guides_offer_only_small_prototypes() {
+    says(
+        "author",
+        &[
+            "offer it as one option, `<letter>) try a small throwaway prototype first`.",
+            "starts with one command, adds no dependency and needs at most about 200 lines.",
+            "A question only a larger prototype could settle gets no such option.",
+        ],
+    );
+    says(
+        "architect",
+        &[
+            "may offer a small throwaway prototype as one option.",
+            "Anything larger is not offered.",
+        ],
+    );
+}
+
+/// GA-R-244, GA-R-245, GA-R-246 — a chosen prototype is built, deleted once
+/// answered, and its answer is recorded as a decision.
+#[test]
+fn it_prototype_guide_deletes_it_and_relays_the_answer() {
+    says(
+        "prototype",
+        &[
+            "The user picked a prototype as the answer",
+            "`ferrule run scratch demo --remove`",
+            "Relay the answer with the other answers to the agent that asked.",
+            "It records the answer in `decisions.md`.",
+        ],
+    );
+    says(
+        "author",
+        &["append it to `decisions.md` as a `(user)` line."],
+    );
+    says(
+        "question",
+        &["An answer that picks a prototype → `ferrule guide show prototype`"],
+    );
+}
+
+/// GA-R-252, GA-E-065 — the prototype stays within its limits, or is given up
+/// and its question asked again without the option.
+#[test]
+fn it_prober_prototype_guide_states_the_limits() {
+    says(
+        "prober-prototype",
+        &[
+            "- it answers one question",
+            "- one command starts it",
+            "- it adds no dependency to the project",
+            "- it has at most about 200 lines",
+            "`status=blocked reason=<which limit, and why>`",
+        ],
+    );
+    says(
+        "prototype",
+        &[
+            "relay the answers you held back to the asking agent, with the reason",
+            "it asks the question again without the prototype option.",
+        ],
+    );
+}
+
+/// A resumed run keeps the scratch checkout of an unfinished prototype.
+#[test]
+fn it_resume_guide_keeps_an_unfinished_scratch_checkout() {
+    says(
+        "resume",
+        &[
+            "starts `prototype for`: the prototype was interrupted.",
+            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 2).",
+        ],
+    );
+}
+
+/// GA-R-236, GA-R-237 — the architect and the zoom-out check state the
+/// deletion test and the second implementation.
+#[test]
+fn it_architect_and_zoom_out_state_the_module_rules() {
+    for name in ["architect", "architect-epic", "check-zoom-out"] {
+        says(
+            name,
+            &[
+                "When its complexity vanishes with it, the module was a pass-through.",
+                "An interface with one implementation is unproven. An interface with two is justified.",
+            ],
+        );
+    }
+}
+
+/// GA-R-253 — the zoom-out check reports a pass-through module and an unproven
+/// interface as findings.
+#[test]
+fn it_zoom_out_reports_pass_throughs_and_unproven_interfaces() {
+    says(
+        "check-zoom-out",
+        &[
+            "/decisions.md`, then the project's code",
+            "A pass-through module and an unproven interface (`## Module rules`) are findings too",
+        ],
+    );
+}
+
+/// GA-R-254 — the architect leaves out a pass-through module and an unproven
+/// interface, or records why the design needs it.
+#[test]
+fn it_architect_leaves_out_or_justifies_a_pass_through() {
+    for name in ["architect", "architect-epic"] {
+        says(
+            name,
+            &[
+                "Leave out a pass-through module and an unproven interface (`## Module rules`)",
+                "append a `[design]` line to `decisions.md` that says why the design needs it.",
+            ],
+        );
+    }
+}
+
+/// GA-R-220 — the causes are saved as untested before any is probed, and each
+/// result replaces the mark.
+#[test]
+fn it_prober_saves_the_causes_untested_before_probing() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Save the file with every cause marked `untested`.",
+            "Probe no cause before it is saved: steps 1 and 2 only reproduce and reduce.",
+            "Replace each cause's `untested` mark with its result as soon as you have it.",
+            "- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>",
+        ],
+    );
+}
+
+/// GA-R-249 — the architecture step drafts on the models `[design] models`
+/// lists, `opus` and `fable` by default.
+#[test]
+fn it_architecture_guide_names_the_configured_models() {
+    let show = |config: Option<&str>| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_card(root, "demo", "open", &[]);
+        if let Some(config) = config {
+            std::fs::write(root.join(".ferrule/ferrule.toml"), config).unwrap();
+        }
+        ok(root, &["guide", "show", "architecture", "--slug", "demo"])
+    };
+    let set = show(Some("[design]\nmodels = [\"a\", \"b\", \"c\"]\n"));
+    assert!(
+        set.contains("one `fe-architect` per model of `a, b, c`"),
+        "{set}"
+    );
+    let default = show(None);
+    assert!(
+        default.contains("one `fe-architect` per model of `opus, fable`"),
+        "{default}"
+    );
+}
+
+/// GA-R-238, GA-R-251, S4 — the architect offers competing designs for a
+/// major new interface and drafts them only when the user accepts.
+#[test]
+fn it_architect_guide_offers_competing_designs_for_a_major_interface() {
+    for name in ["architect", "architect-epic"] {
+        says(
+            name,
+            &[
+                "A new interface is **major** when it is public surface or has at least two callers or implementations, and you see at least two workable shapes for it.",
+                "For a major one, offer competing designs as a question of the batch:",
+                "options: a) draft competing designs, b) go on with your own design",
+                "Nothing is drafted unless the user picks a).",
+            ],
+        );
+    }
+}
+
+/// GA-E-064, S4 — a design whose model is unavailable is left out, and the
+/// comparison says so.
+#[test]
+fn it_competing_designs_leave_out_an_unavailable_model() {
+    says(
+        "architecture",
+        &[
+            "A model that is unavailable is left out, never replaced.",
+            "the `design-<k>.md` paths and the models left out.",
+        ],
+    );
+    says(
+        "architect",
+        &["A model that was unavailable has no file: say so there."],
+    );
+}
+
+/// S4 — a draft agent writes one design file under its own constraint.
+#[test]
+fn it_architect_draft_guide_writes_one_design() {
+    says(
+        "architect-draft",
+        &[
+            "Read by `fe-architect` when spawned with `mode=draft`.",
+            "Never look at their files.",
+            "Write no other file.",
+            "/design-<k>.md`:",
+            "status=draft file=",
+        ],
+    );
+}
+
+/// GA-R-249 — a run that never opens the architecture step, an epic run,
+/// reaches the drafts from the relayed question.
+#[test]
+fn it_question_guide_sends_accepted_designs_to_the_drafts() {
+    says(
+        "question",
+        &["An answer that accepts competing designs → `ferrule guide show architecture`"],
+    );
+}
+
+/// S4 — a run without a `spec-diff.md` briefs each draft with the goal.
+#[test]
+fn it_competing_designs_brief_the_goal_of_a_non_behavior_run() {
+    says(
+        "architecture",
+        &["/spec-diff.md` (non-behavior change: the goal verbatim) and the k-th constraint"],
+    );
+    says(
+        "architect-draft",
+        &["/spec-diff.md` (non-behavior change: the goal verbatim), your number `k`"],
+    );
+}
+
+/// GA-R-226, GA-R-227, GA-R-228, GA-R-229 — the planner, implementer and
+/// reviewer guides state the same test quality rules.
+#[test]
+fn it_planner_implementer_and_reviewer_state_the_test_quality_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let rules = |topic: &str| {
+        ok(
+            root,
+            &[
+                "guide",
+                topic,
+                "--slug",
+                "demo",
+                "--section",
+                "Test quality",
+            ],
+        )
+    };
+    let planner = rules("planner");
+    for p in [
+        "A test goes through the public interface its callers use, never through a private helper.",
+        "come from the spec or a known literal, never from a computation like the one under test.",
+        "stand only at system boundaries, such as a network, a clock or another program.",
+        "A mock behaves as the real dependency does, its failures included.",
+    ] {
+        assert!(planner.contains(p), "missing {p}\n{planner}");
+    }
+    for topic in ["planner-replan", "implementer", "reviewer"] {
+        assert_eq!(rules(topic), planner, "{topic}");
+    }
+}
+
+/// GA-R-230, GA-R-231 — the reviewer rates a self-computed expected value a
+/// major and every other breach of the test rules a minor.
+#[test]
+fn it_reviewer_guide_rates_breaches_of_the_test_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let axes = ok(
+        root,
+        &[
+            "guide",
+            "reviewer",
+            "--slug",
+            "demo",
+            "--section",
+            "Axes, reported separately",
+        ],
+    );
+    for p in [
+        "**Tests** — every test the diff adds or changes follows `## Test quality`.",
+        "A test that computes its expected value the way the code does is a major: it cannot fail.",
+        "Every other breach is a minor.",
+    ] {
+        assert!(axes.contains(p), "missing {p}\n{axes}");
+    }
+}
+
+/// GA-R-232 — the plan names the interface each test goes through.
+#[test]
+fn it_planner_guide_names_the_interface_of_each_test() {
+    says(
+        "planner",
+        &[
+            "ID→test table that names for each test the interface it goes through (scenarios included:",
+        ],
+    );
+}
+
+/// GA-R-233, GA-R-234 — the planner cuts stages end to end and a wide rename
+/// into add, move and delete.
+#[test]
+fn it_planner_guide_states_the_stage_cut() {
+    says(
+        "planner",
+        &[
+            "Prefer stages that each work from end to end, from the interface down to the data and with their tests, over stages that each build one layer.",
+            "add the new form, move the callers, delete the old form. The project builds after each.",
+        ],
+    );
+}
+
+/// GA-R-235 — the plan review checks the stage cut.
+#[test]
+fn it_plan_review_checks_the_stage_cut() {
+    says(
+        "reviewer-plan",
+        &[
+            "a stage that builds only one layer, where an end-to-end cut was possible, is a finding",
+            "a wide rename adds the new form, moves the callers and deletes the old form, in that order",
+            "every test names the interface it goes through",
+        ],
+    );
+}
+
+/// GA-R-249 — the architect's offer names one constraint per configured model,
+/// so it states as many drafts as are spawned.
+#[test]
+fn it_architect_guide_asks_for_one_constraint_per_configured_model() {
+    let show = |topic: &str, config: Option<&str>| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_card(root, "demo", "open", &[]);
+        if let Some(config) = config {
+            std::fs::write(root.join(".ferrule/ferrule.toml"), config).unwrap();
+        }
+        ok(root, &["guide", "show", topic, "--slug", "demo"])
+    };
+    for topic in ["architect", "architect-epic"] {
+        for (config, models) in [
+            (None, "opus, fable"),
+            (
+                Some("[design]\nmodels = [\"a\", \"b\", \"c\"]\n"),
+                "a, b, c",
+            ),
+        ] {
+            let text = show(topic, config);
+            let want = format!("give one constraint per model of `{models}`, so one draft each");
+            assert!(text.contains(&want), "{topic}: missing {want}\n{text}");
+        }
+    }
+}
+
+/// GA-R-239, GA-R-240 — the branch review checks a fixed list of code smells,
+/// and no other review does.
+#[test]
+fn it_reviewer_guide_checks_smells_in_the_branch_scope_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let axes = ok(
+        root,
+        &[
+            "guide",
+            "reviewer",
+            "--slug",
+            "demo",
+            "--section",
+            "Axes, reported separately",
+        ],
+    );
+    for p in [
+        "**Smells** — scope `branch` only, never `plan`, `stage` or `batch`.",
+        "- long function:",
+        "- deep nesting:",
+        "- duplicated logic:",
+        "- long parameter list:",
+        "- feature envy:",
+        "- scattered change:",
+        "- mixed module:",
+        "- primitive obsession:",
+        "- dead code:",
+        "- speculative code:",
+    ] {
+        assert!(axes.contains(p), "missing {p}\n{axes}");
+    }
+}
+
+/// GA-R-241, GA-R-242, GA-R-243, S7 — a small smell is a minor, and one that
+/// needs restructuring is a follow-up that gate 4 proposes.
+#[test]
+fn it_reviewer_guide_splits_small_and_restructuring_smells() {
+    says(
+        "reviewer",
+        &[
+            "A smell needs restructuring when its removal changes more than one file or a signature another file uses.",
+            "Such a smell is no finding: write one `follow-up — ` line (`## Output`), also when the branch added it.",
+            "Any other smell is a minor.",
+        ],
+    );
+    says("author-late", &["the `follow-up — ` lines of `review.md`"]);
+}
+
+/// GA-R-239, GA-E-066 — `/fe-review` reads the review axes, names the proposed
+/// follow-ups to the developer and files none.
+#[test]
+fn it_fe_review_names_follow_ups_and_files_none() {
+    let skill = include_str!("../../core/install/claude/skills/fe-review.md");
+    for p in [
+        "--section 'Axes, reported separately' --section 'Test quality'",
+        "Name each `follow-up — ` line of `review.md` to the developer as a proposed follow-up. File no issue for it.",
+    ] {
+        assert!(skill.contains(p), "missing {p}\n{skill}");
+    }
+}
+
+/// The text of a file at the repository root.
+fn root_file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// SP-R-004 — the glossary has one row per term, with a meaning and the words to
+/// avoid, and `ONBOARDING.md` links it instead of holding its own table.
+#[test]
+fn it_glossary_holds_one_row_per_term() {
+    let glossary = root_file("GLOSSARY.md");
+    let mut lines = glossary.lines().filter(|l| l.starts_with('|'));
+    assert_eq!(
+        lines.next(),
+        Some("| Term | Meaning | Avoid |"),
+        "{glossary}"
+    );
+    assert_eq!(lines.next(), Some("|---|---|---|"), "{glossary}");
+    let mut terms = std::collections::BTreeSet::new();
+    for line in lines {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        assert_eq!(cells.len(), 3, "{line}");
+        assert!(cells.iter().all(|c| !c.is_empty()), "{line}");
+        assert!(terms.insert(cells[0].to_lowercase()), "twice: {line}");
+    }
+    assert!(!terms.is_empty(), "{glossary}");
+
+    let onboarding = root_file("ONBOARDING.md");
+    let Some((_, rest)) = onboarding.split_once("\n## Terms\n") else {
+        panic!("no `## Terms`\n{onboarding}");
+    };
+    let terms = rest.split("\n## ").next().unwrap_or_default();
+    assert!(terms.contains("[GLOSSARY.md](GLOSSARY.md)"), "{terms}");
+    assert!(!terms.lines().any(|l| l.starts_with('|')), "{terms}");
+}
+
+/// SP-R-005, SP-R-007, S5 — the author proposes a glossary row for each new term
+/// and asks when a request uses a term against its entry.
+#[test]
+fn it_author_guide_proposes_terms_and_asks_about_misuse() {
+    says(
+        "author",
+        &[
+            "- **terms** — a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
+            "- **New terms**: each project term the brief introduces gets a row under `## Other spec changes`",
+            "`GLOSSARY.md › Terms › `| <Term> | <meaning, one or two sentences> | <words to avoid, or —> |` ``",
+            "The user approves it with the brief.",
+        ],
+    );
+}
+
+/// SP-R-006, SP-E-002, S5 — `s0` lands an approved glossary row with the spec,
+/// and creates the file in a project that has none.
+#[test]
+fn it_planner_guide_lands_glossary_rows_and_creates_the_file() {
+    says(
+        "planner",
+        &[
+            "A row for `GLOSSARY.md` lands there too, in its table.",
+            "Without the file, `s0` creates it with the header `| Term | Meaning | Avoid |`.",
+        ],
+    );
+    says(
+        "implementer",
+        &["copy the approved text where the plan says, a glossary row into `GLOSSARY.md` included"],
+    );
+}
+
+/// SP-R-008, GA-R-163 — the author, the architect and the comprehension check
+/// use the terms of `GLOSSARY.md`, and the check reads it.
+#[test]
+fn it_author_architect_and_comprehension_check_use_the_glossary() {
+    let rule =
+        "`GLOSSARY.md` at the project root defines the project's terms. Read it when it exists.";
+    let meaning = "Use its terms in the meaning it gives, and never a word its `Avoid` column lists for them.";
+    for name in [
+        "author",
+        "architect",
+        "architect-epic",
+        "check-comprehension",
+    ] {
+        says(name, &["## Glossary", rule, meaning]);
+    }
+    says(
+        "check-comprehension",
+        &[
+            "the `Needs user:` list of `check-loop.md` and the project's `GLOSSARY.md`.",
+            "A term `GLOSSARY.md` defines counts as defined.",
+        ],
+    );
+}
+
+/// SP-R-009 — `/fe-bootstrap` drafts the glossary and the user approves it.
+#[test]
+fn it_bootstrap_drafts_the_glossary() {
+    let skill = include_str!("../../core/install/claude/skills/fe-bootstrap.md");
+    for p in [
+        "each approved by the user",
+        "GLOSSARY.md",
+        "4. **`GLOSSARY.md`** — one table, `Term`, `Meaning`, `Avoid`:",
+        "Ask the user where two words mean the same thing.",
+    ] {
+        assert!(skill.contains(p), "missing {p}\n{skill}");
+    }
+    let description = skill.lines().find(|l| l.starts_with("description:"));
+    assert!(
+        description.is_some_and(|d| d.contains("GLOSSARY.md")),
+        "{description:?}"
+    );
+}
+
+/// S4 — one answer that picks a prototype and accepts competing designs runs the
+/// drafts first, because the prototype overwrites the `question.md` they read.
+#[test]
+fn it_competing_designs_finish_before_a_prototype_of_the_same_answer() {
+    says(
+        "question",
+        &[
+            "An answer that does both: spawn the drafts first, although no answer is relayed yet.",
+            "Read the topic `prototype` only once every spawned draft has answered `status=draft`",
+            "its prober overwrites the `question.md` the drafts read.",
+        ],
+    );
+    says(
+        "architecture",
+        &["A prototype picked in the same answer runs after the drafts and before this resume."],
     );
 }

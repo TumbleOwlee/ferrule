@@ -12,6 +12,14 @@
 
 <!-- include: architect-spec-edits -->
 
+## Glossary
+
+<!-- include: glossary -->
+
+## Module rules
+
+<!-- include: module-rules -->
+
 ## Decision lines
 
 <!-- include: decisions -->

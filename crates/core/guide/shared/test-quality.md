@@ -1,0 +1,3 @@
+- **Expected values** come from the spec or a known literal, never from a computation like the one under test.
+- **Interface.** A test goes through the public interface its callers use, never through a private helper.
+- **Mocks** stand only at system boundaries, such as a network, a clock or another program. A mock behaves as the real dependency does, its failures included.

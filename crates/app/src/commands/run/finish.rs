@@ -1,4 +1,4 @@
-//! Ending a run: `run cleanup`, `run metrics` and `run export`.
+//! Ending a run: `run cleanup`, `run metrics`, `run export` and `run scratch`.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -9,6 +9,8 @@ use ferrule_core::refusal::Refusal;
 use ferrule_core::remote;
 use ferrule_core::run::abandon;
 use ferrule_core::run::archive::{self, Error as ArchiveError};
+use ferrule_core::run::inspect;
+use ferrule_core::run::scratch;
 
 use crate::commands::board::store;
 use crate::commands::{exit, internal, layout, refuse};
@@ -188,6 +190,31 @@ pub(super) fn export(
         }
         Ok(None) => refuse(out, &no_archive()),
         Err(ArchiveError::Io(e)) => Err(e),
+        Err(e) => Err(internal(e)),
+    }
+}
+
+pub(super) fn scratch(slug: &str, remove: bool, out: &mut impl Write) -> io::Result<u8> {
+    let layout = layout();
+    if remove {
+        return match scratch::remove(&layout, slug) {
+            Ok(()) => {
+                writeln!(out, "scratch=removed")?;
+                Ok(exit::OK)
+            }
+            Err(e) => refuse(out, &scratch::failed(&e)),
+        };
+    }
+    let Some(s) = store()? else {
+        return refuse(out, &Refusal::card("scratch"));
+    };
+    let config = crate::commands::config()?;
+    match s.read(|r| scratch::create(r, &layout, slug, &config.main_branch)) {
+        Ok(path) => {
+            writeln!(out, "scratch=done path={}", path.display())?;
+            Ok(exit::OK)
+        }
+        Err(inspect::Error::Refused(r)) => refuse(out, &r),
         Err(e) => Err(internal(e)),
     }
 }

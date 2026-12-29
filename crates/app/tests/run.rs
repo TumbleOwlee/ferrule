@@ -2760,3 +2760,109 @@ $ run metrics
 ss start=2026-10-05T09:00 end=2026-10-05T09:00 first-red=- stages=3 stops=0 question=0 approval=0 stage=0 blocked=0 replans=0 overturned=0 reads=0 comprehension=0/0/0/0 zoom-out=0/0/0/0 kind=plain reviews=plan:0,stage:0,batch:0,branch:4 time=brief:-,arch:-,plan:-,stages:0,branch:0,pr:0 ci=0
 exit=0
 ";
+
+fn scratch_of(root: &Path, slug: &str) -> PathBuf {
+    root.join(".ferrule/scratch").join(slug)
+}
+
+/// RU-R-100 — the added checkout is on no branch, at the main branch's commit.
+#[test]
+fn it_run_scratch_adds_a_detached_checkout_of_main() {
+    let s = Scratch::new(1);
+    s.commit_in_worktree("a.txt", "a\n", "stage");
+    let path = scratch_of(&s.root, "ss");
+    let got = s.say(&["run", "scratch", "ss"]);
+    let printed = got.strip_prefix("scratch=done path=").expect(&got);
+    assert_eq!(
+        Path::new(printed).canonicalize().unwrap(),
+        path.canonicalize().unwrap()
+    );
+    assert_eq!(
+        git(&path, &["rev-parse", "HEAD"]),
+        git(&s.root, &["rev-parse", "main"])
+    );
+    assert_eq!(git(&path, &["branch", "--show-current"]), "");
+}
+
+/// RU-E-055 — a second call keeps the checkout with its files and prints its path.
+#[test]
+fn it_run_scratch_keeps_an_existing_checkout() {
+    let s = Scratch::new(1);
+    let first = s.say(&["run", "scratch", "ss"]);
+    let file = scratch_of(&s.root, "ss").join("note.txt");
+    std::fs::write(&file, "n\n").unwrap();
+    assert_eq!(s.say(&["run", "scratch", "ss"]), first);
+    assert!(first.starts_with("scratch=done path="), "{first}");
+    assert!(file.is_file());
+}
+
+/// RU-R-101 — `--remove` deletes the checkout with its untracked and changed files.
+#[test]
+fn it_run_scratch_remove_deletes_everything_in_it() {
+    let s = Scratch::new(1);
+    s.say(&["run", "scratch", "ss"]);
+    let path = scratch_of(&s.root, "ss");
+    std::fs::write(path.join("new.txt"), "n\n").unwrap();
+    std::fs::write(path.join(".gitignore"), "changed\n").unwrap();
+    assert_eq!(
+        s.say(&["run", "scratch", "ss", "--remove"]),
+        "scratch=removed"
+    );
+    assert!(!path.exists());
+    let list = git(&s.root, &["worktree", "list"]);
+    assert!(!list.contains("scratch"), "{list}");
+}
+
+/// RU-E-056 — `--remove` succeeds when there is no checkout.
+#[test]
+fn it_run_scratch_remove_without_a_checkout_succeeds() {
+    let s = Scratch::new(1);
+    assert_eq!(
+        s.say(&["run", "scratch", "ss", "--remove"]),
+        "scratch=removed"
+    );
+}
+
+/// RU-R-102 — cleanup deletes the scratch checkout.
+#[test]
+fn it_cleanup_deletes_the_scratch_checkout() {
+    let s = pushed_run();
+    seed_log(&s.root, NOW, "demo", &["ci=0"]);
+    s.say(&["run", "scratch", "demo"]);
+    let path = scratch_of(&s.root, "demo");
+    std::fs::write(path.join("new.txt"), "n\n").unwrap();
+    let got = s.say(&["run", "cleanup", "demo"]);
+    assert!(got.starts_with("cleanup=done archive=1"), "{got}");
+    assert!(!path.exists());
+}
+
+/// RU-R-103 — a confirmed abandon deletes the scratch checkout.
+#[test]
+fn it_abandon_deletes_the_scratch_checkout() {
+    let s = pushed_run();
+    let gh = FakeGh::new();
+    serve_pr(&gh, "OPEN");
+    serve_close(&gh);
+    s.say(&["run", "scratch", "demo"]);
+    let path = scratch_of(&s.root, "demo");
+    std::fs::write(path.join("new.txt"), "n\n").unwrap();
+    let got = say_on(&s, &gh, &["run", "abandon", "demo", "--confirm"]);
+    assert!(got.starts_with("abandon=done archive=1"), "{got}");
+    assert!(!path.exists());
+}
+
+#[test]
+fn it_run_scratch_refuses_an_unknown_run_and_a_git_failure() {
+    let s = Scratch::new(1);
+    let unknown = s.say(&["run", "scratch", "nope"]);
+    assert!(
+        unknown.starts_with("scratch=refused reason=card"),
+        "{unknown}"
+    );
+    s.config("main_branch = \"gone\"\n");
+    let git_failed = s.say(&["run", "scratch", "ss"]);
+    assert!(
+        git_failed.starts_with("scratch=refused reason=worktree detail="),
+        "{git_failed}"
+    );
+}

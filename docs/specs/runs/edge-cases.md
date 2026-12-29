@@ -131,3 +131,15 @@
 **RU-E-052** — The `pr=` line of a `ferrule pr feedback reply` that stops part way counts as `fixed` and `declined` only the threads whose reply is done.
 
 **RU-E-053** — The `pr=` line of a `ferrule pr feedback reply` that stops part way counts as `open` every thread of the file that is not counted as `fixed`.
+
+## Retrospective
+
+**RU-E-054** — In a project without archived runs, `/fe-retro` says so and proposes nothing.
+
+**RU-E-057** — A started proposal that changes `.ferrule/ferrule.toml` asks the user to make that edit, because no agent may write the file.
+
+## Scratch checkout
+
+**RU-E-055** — `ferrule run scratch <slug>` keeps a scratch checkout that already exists and prints its path.
+
+**RU-E-056** — `ferrule run scratch <slug> --remove` succeeds when there is no scratch checkout.

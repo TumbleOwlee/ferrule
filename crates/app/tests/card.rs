@@ -516,7 +516,7 @@ fn it_new_and_set_validate_fields() {
     seed_set(p, "r", &["gate2=2026-10-03", "pr=7"]);
     assert_eq!(
         run(&["board", "set", "r", "split=[5]", "color=red"]),
-        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, upstream, artifacts, worktree, named-issue, milestone, slice, live-repo\nexit=2"
+        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, upstream, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis\nexit=2"
     );
     assert_eq!(run(&["board", "field", "r", "issue"]), "exit=0");
     assert_eq!(run(&["board", "set", "r", "split="]), "exit=0");
@@ -1440,5 +1440,17 @@ fn it_board_set_cannot_clear_a_stage_worktree() {
     assert_eq!(
         ferrule(p, &["board", "set", "r.s1", "worktree="]).text(),
         format!("card-set=reject reason=key key=worktree {STAGE_HINT}\nexit=2")
+    );
+}
+
+/// GA-R-248 — the run card records the diagnosis.
+#[test]
+fn it_run_card_takes_the_diagnosis_field() {
+    let p = project();
+    let out = ferrule(p.path(), &["board", "set", "demo", "diagnosis=reproduced"]).text();
+    assert!(out.ends_with("exit=0"), "{out}");
+    assert_eq!(
+        ferrule(p.path(), &["board", "field", "demo", "diagnosis"]).text(),
+        "reproduced\nexit=0"
     );
 }

@@ -70,7 +70,9 @@ topics! {
     Handoff "handoff",
     Approval "approval",
     Question "question",
+    Prototype "prototype",
     Gate1 "gate1",
+    Diagnosis "diagnosis",
     Architecture "architecture",
     Epic "epic",
     Gate2 "gate2",
@@ -90,6 +92,7 @@ topics! {
     AuthorLate "author-late",
     Architect "architect",
     ArchitectEpic "architect-epic",
+    ArchitectDraft "architect-draft",
     Planner "planner",
     PlannerReplan "planner-replan",
     Implementer "implementer",
@@ -98,6 +101,8 @@ topics! {
     ReviewerPlan "reviewer-plan",
     CheckComprehension "check-comprehension",
     CheckZoomOut "check-zoom-out",
+    ProberDiagnosis "prober-diagnosis",
+    ProberPrototype "prober-prototype",
 }
 
 impl Topic {
@@ -122,6 +127,7 @@ impl Topic {
                 | Topic::AuthorLate
                 | Topic::Architect
                 | Topic::ArchitectEpic
+                | Topic::ArchitectDraft
                 | Topic::Planner
                 | Topic::PlannerReplan
                 | Topic::Implementer
@@ -130,6 +136,8 @@ impl Topic {
                 | Topic::ReviewerPlan
                 | Topic::CheckComprehension
                 | Topic::CheckZoomOut
+                | Topic::ProberDiagnosis
+                | Topic::ProberPrototype
         )
     }
 }

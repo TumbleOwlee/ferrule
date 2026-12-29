@@ -26,7 +26,27 @@ Scope `plan` or `plan from s<n>`: `ferrule guide show reviewer-plan` replaces th
 
 <!-- include: id-citation -->
 
+**Tests** — every test the diff adds or changes follows `## Test quality`. A test that computes its expected value the way the code does is a major: it cannot fail. Every other breach is a minor.
+
 **Docs currency** — top-level docs the diff's behavior touches still match: README.md (flags, config keys, protocols/modes, setup), ARCHITECTURE.md (crate graph, data flow, concurrency), PRD.md (scope), CONTRIBUTING.md (workflow). Scoped to what this change affects, not a full audit. Stale doc = finding. Text for people the diff adds or changes, `docs/specs/` and help texts included, follows `## Text for people`; a violation is a minor, naming the passage and its fix.
+
+**Smells** — scope `branch` only, never `plan`, `stage` or `batch`. Check the branch's diff for this list. Only a smell the branch adds or makes worse counts, and a rule of `AGENTS.md` wins over the list.
+- long function: does several jobs that could each have a name
+- deep nesting: four or more levels of control flow
+- duplicated logic: the same rule written twice
+- long parameter list: more than about five, or a flag that switches the behavior
+- feature envy: a function works on another type's data more than on its own
+- scattered change: one rule needs edits in several modules
+- mixed module: a module changes for unrelated reasons
+- primitive obsession: a bare string or number where the project has a type
+- dead code: nothing reaches it
+- speculative code: a parameter, option or hook nothing uses
+
+A smell needs restructuring when its removal changes more than one file or a signature another file uses. Such a smell is no finding: write one `follow-up — ` line (`## Output`), also when the branch added it. Any other smell is a minor.
+
+## Test quality
+
+<!-- include: test-quality -->
 
 ## Spec changes
 

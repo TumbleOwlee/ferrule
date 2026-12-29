@@ -241,6 +241,21 @@ Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show resume";
 
+/// Shown after `ferrule run scratch --help`.
+const SCRATCH_AFTER_LONG_HELP: &str = "\
+Output:
+  scratch=done path=<path>         The checkout is there, on no branch. An
+                                   existing one is kept as it is
+  scratch=removed                  With --remove: it was deleted with
+                                   everything in it, or there was none
+Refusals:
+  scratch=refused reason=card      No such run. Check the slug with
+                                   `ferrule board list`
+  scratch=refused reason=worktree  Git could not add or remove it. Carries
+                                   ` detail=\"<error>\"`
+Refusals end in ` hint=<fix>`.
+Exit codes: 0 ok, 1 refused, 4 internal error.";
+
 /// Shown after `ferrule run cleanup --help`.
 const CLEANUP_AFTER_LONG_HELP: &str = "\
 Output:
@@ -248,15 +263,17 @@ Output:
                                    and run files are archived as <id>
                                    (`ferrule run export` writes it back), in
                                    one transaction. Then the worktree, local
-                                   branch and run directory are removed
+                                   branch, run directory and scratch checkout
+                                   are removed
   cleanup=done archive=<id> issue=<n>
                                    The run references issue <n>: the one it
                                    filed, else the one `run init --issue` named
   cleanup=done archive=none        Nothing was left to archive
   cleanup=done archive=<id> resumed
                                    An earlier cleanup archived the run but
-                                   failed removing the worktree, branch or
-                                   run directory. This one finished those
+                                   failed removing the worktree, branch, run
+                                   directory or scratch checkout. This one
+                                   finished those
 Refusals before the archive is written (nothing is changed):
   cleanup=refused reason=card                 No such run
   cleanup=refused reason=detached-head        The worktree is on no branch
@@ -283,7 +300,8 @@ ci-waived line also lets through a run with no ci= (its metrics line records
 ci=-). A ci= logged after a waiver decides again.
 Refusals after it (the run is archived, rerun to finish):
   cleanup=refused reason=worktree-remove-failed
-                                              git could not remove the worktree.
+                                              git could not remove the worktree
+                                              or scratch checkout.
                                               Ask the user (the shell guard
                                               refuses `git worktree remove`)
   cleanup=refused reason=branch-delete-failed The local branch could not be
@@ -306,19 +324,21 @@ Output:
                                      remove-worktree <path>
                                    then `hint=on the user's word only:
                                    ferrule run abandon <slug> --confirm`. A run
-                                   with no PR or no remote branch lists neither
+                                   with no PR or no remote branch lists neither.
+                                   The scratch checkout is deleted too and is
+                                   not listed
   abandon=done archive=<id>        With --confirm: the PR got a comment and was
                                    closed, the remote branch was deleted, the
                                    cards and run files were archived as <id> as
-                                   abandoned, and the worktree and local branch
-                                   were removed
+                                   abandoned, and the worktree, scratch checkout
+                                   and local branch were removed
   abandon=done archive=<id> issue=<n>
                                    The run references issue <n>, left open and
                                    unchanged
   abandon=done archive=<id> resumed
                                    An earlier abandon archived the run but failed
-                                   removing the worktree or branch. This one
-                                   finished those
+                                   removing the worktree, scratch checkout or
+                                   branch. This one finished those
   abandon=already archive=<id>     The run is fully abandoned. Nothing changed
 The user's word: give --confirm only when the user said to abandon the run.
 Without it nothing changes.
@@ -340,8 +360,9 @@ Refusals after a step was done (rerun, only the steps still missing are done):
                                                  Close it by hand
   abandon=refused reason=remote-delete-failed    The remote branch could not be
                                                  deleted. Ask the user
-  abandon=refused reason=worktree-remove-failed  The worktree could not be
-                                                 removed. Ask the user
+  abandon=refused reason=worktree-remove-failed  The worktree or scratch checkout
+                                                 could not be removed. Ask the
+                                                 user
   abandon=refused reason=branch-delete-failed    The local branch could not be
                                                  deleted. Ask the user
 The last four carry ` detail=\"<error>\"`. Refusals end in ` hint=<fix>`.
@@ -538,7 +559,8 @@ pub enum RunCommand {
     ///
     /// Without --confirm, lists what it would do and changes nothing. With
     /// it, comments on and closes the PR, deletes the remote and local
-    /// branches, removes the worktree and archives the cards as abandoned.
+    /// branches, removes the worktree and the scratch checkout and archives
+    /// the cards as abandoned.
     /// The issue stays open. Give --confirm only on the user's word.
     #[command(after_long_help = ABANDON_AFTER_LONG_HELP)]
     Abandon {
@@ -551,8 +573,8 @@ pub enum RunCommand {
     },
     /// Clean up a finished run.
     ///
-    /// Removes the worktree and the local branch and archives the cards and
-    /// files. Refuses while the worktree holds unpushed work, while CI is
+    /// Removes the worktree, the scratch checkout and the local branch and
+    /// archives the cards and files. Refuses while the worktree holds unpushed work, while CI is
     /// not green (a request run, an epic and a feature run without a PR whose issue
     /// is not open need no CI result), or while a feature run without a PR has an
     /// issue that is open or cannot be read.
@@ -619,6 +641,15 @@ pub enum RunCommand {
         /// The run's slug.
         slug: Slug,
     },
+    /// Add a throwaway checkout of the main branch, or delete it.
+    #[command(after_long_help = SCRATCH_AFTER_LONG_HELP)]
+    Scratch {
+        /// The run's slug.
+        slug: Slug,
+        /// Delete the checkout instead.
+        #[arg(long)]
+        remove: bool,
+    },
     /// Write an archived run back out as files.
     #[command(after_long_help = EXPORT_AFTER_LONG_HELP)]
     Export {
@@ -657,6 +688,7 @@ pub fn run(command: &RunCommand, out: &mut impl Write) -> io::Result<u8> {
         RunCommand::Rebuild { issue, pr } => start::rebuild(issue, pr, out),
         RunCommand::Abandon { slug, confirm } => finish::abandon(slug, *confirm, out),
         RunCommand::Cleanup { slug } => finish::cleanup(slug, out),
+        RunCommand::Scratch { slug, remove } => finish::scratch(slug, *remove, out),
         RunCommand::Export { slug, archive, to } => {
             finish::export(slug, *archive, to.as_deref(), out)
         }

@@ -8,7 +8,7 @@ description: Independent second-developer review of an open PR against its ticke
 
 **Concise, compact, facts only.**
 
-Criteria and output shape: `ferrule guide show reviewer --section 'Axes, reported separately' --section 'Spec changes' --section Output`; this skill supplies gate 3's *inputs* for a reviewer outside the implementing session.
+Criteria and output shape: `ferrule guide show reviewer --section 'Axes, reported separately' --section 'Test quality' --section 'Spec changes' --section Output`; this skill supplies gate 3's *inputs* for a reviewer outside the implementing session.
 
 ## Gather inputs — no shared session
 
@@ -24,7 +24,7 @@ A fresh session may review inline with the same axes and rigor; a session that i
 
 ## Output
 
-Point the developer at `review.verdict.md` (`ferrule prompt show <file>`), the full `review.md` on request. Then `ferrule run cleanup <slug>`.
+Point the developer at `review.verdict.md` (`ferrule prompt show <file>`), the full `review.md` on request. Name each `follow-up — ` line of `review.md` to the developer as a proposed follow-up. File no issue for it. Then `ferrule run cleanup <slug>`.
 
 ## Stop condition
 

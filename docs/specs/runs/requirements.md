@@ -215,3 +215,29 @@
 **RU-R-093** — A command that cannot write a file of the run's directory ends with an internal error (exit 4) that names the file.
 
 **RU-R-094** — When the checks that `ferrule pr push` runs before it pushes cannot run because of a local error, it ends with an internal error (exit 4) that names the checks.
+
+## Retrospective
+
+**RU-R-095** — `/fe-retro` reads the archived runs of the project with their metrics and prints proposed changes, each with the runs it rests on.
+
+**RU-R-096** — `/fe-retro` proposes changes only to the project's own files: its format, lint, test and CI checks, `AGENTS.md` and its guide overrides.
+
+**RU-R-097** — `/fe-retro` proposes an automated check instead of a new rule wherever a check can catch the mistake.
+
+**RU-R-098** — After printing, `/fe-retro` asks for each proposal whether to create an issue, drop it or start a run for it right away.
+
+**RU-R-099** — `/fe-retro` changes no project file itself.
+
+**RU-R-104** — The `/fe-retro` proposals that the user starts right away go into one run together.
+
+**RU-R-105** — `/fe-retro` reads the newest 10 archived runs, `/fe-request` runs aside, unless the user names another number.
+
+## Scratch checkout
+
+**RU-R-100** — `ferrule run scratch <slug>` adds a checkout of the main branch, on no branch, in `.ferrule/scratch/<slug>/`.
+
+**RU-R-101** — `ferrule run scratch <slug> --remove` deletes the run's scratch checkout with everything in it.
+
+**RU-R-102** — `ferrule run cleanup` deletes the run's scratch checkout.
+
+**RU-R-103** — A confirmed `ferrule run abandon` deletes the run's scratch checkout.

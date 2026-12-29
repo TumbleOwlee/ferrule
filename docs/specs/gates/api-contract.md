@@ -83,6 +83,8 @@
   - `Fixed: comprehension <n>, zoom-out <n>`
   - `Needs user:`, a list of `- <C|Z> <finding>`
   - `ferrule gate ready` and `ferrule gate next … checks` write it. `ferrule gate approve` removes it. A `ready` without a pending pass-back resets it. An abandon archives it.
+- `diagnosis.md` — the cause of a bug, its reproduction and the place of its regression test (GA-R-221)
+- `design-<k>.md` — one competing design each (GA-R-238)
 
 ## Reviewer status line
 
@@ -115,3 +117,11 @@
 ## ferrule hook checker
 
 - a `PreToolUse` guard that refuses every Bash write but a rewrite of the run's two check result files (GA-R-151)
+
+## ferrule hook prober
+
+- a `PreToolUse` guard that refuses Write and Edit calls outside `.ferrule/scratch/` and a run's `diagnosis.md` and `question.md` (GA-R-247)
+
+## ferrule.toml [design]
+
+- `models = [<model>, …]` — two or three different models, default `["opus", "fable"]`. Any other list refuses `ferrule.toml` when it loads (GA-R-249, GA-R-250)

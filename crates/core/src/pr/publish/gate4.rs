@@ -2,8 +2,7 @@
 //! waited for.
 
 use super::{
-    Action, Error, Exit, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec,
-    split_title,
+    Action, Error, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec, split_title,
 };
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
@@ -20,12 +19,12 @@ pub enum PublishRefused {
     Collide(Vec<String>),
     /// Main could not be fetched, or the branch shares no history with it.
     CollisionsUnknown,
-    /// The full body names a stage or an agent.
-    StageRef(String),
+    /// The full body's text was refused: `body::Error::refusal("publish")`.
+    Body(Refusal),
 }
 
 impl PublishRefused {
-    /// The `publish=refused` line. A stage reference exits 3.
+    /// The `publish=refused` line. A refused body text exits 3.
     #[must_use]
     pub fn refusal(&self) -> Refusal {
         match self {
@@ -42,10 +41,7 @@ impl PublishRefused {
                     "main could not be fetched or shares no history with the branch; \
                  ask the user to fix the remote, then publish again",
                 ),
-            PublishRefused::StageRef(t) => Refusal::new("publish", "stage-ref")
-                .field("stage-ref", t)
-                .hint("reword the text naming it, then publish again")
-                .exit(Exit::Content),
+            PublishRefused::Body(r) => r.clone(),
         }
     }
 }
@@ -102,8 +98,10 @@ impl Run<'_> {
             )
         }) {
             Ok(r) => r,
-            Err(body::Error::StageRef(t)) => return Ok(Err(PublishRefused::StageRef(t))),
-            Err(e) => return Err(e.into()),
+            Err(e) => match e.text_refusal("publish") {
+                Some(r) => return Ok(Err(PublishRefused::Body(r))),
+                None => return Err(e.into()),
+            },
         };
         let (title, body) = split_title(&rendered);
         let logged = self.published()?;

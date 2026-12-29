@@ -882,9 +882,100 @@ fn it_body_sync_after_publish_keeps_the_full_body() {
     same(&p);
 }
 
-/// GW-E-026 — a replan approved after publish keeps the full body.
+/// Takes the merge risk section out of the run's `pr.md`.
+fn drop_merge_risk(p: &Project) {
+    let pr = p.run_dir().join("pr.md");
+    let text = std::fs::read_to_string(&pr).unwrap();
+    let kept = text.split("## Merge risk").next().unwrap();
+    std::fs::write(&pr, kept).unwrap();
+}
+
+const NO_MERGE_RISK: &str = "pr-body=refused reason=no-merge-risk hint=add a `## Merge risk` \
+     section to pr.md: how to roll the change back and what it could break; \
+     the PR keeps its previous body";
+
+/// GW-R-168 — publish refuses a `pr.md` without a merge risk before it marks
+/// the PR ready.
 #[test]
-fn it_replan_after_publish_keeps_the_full_body() {
+fn it_publish_refuses_a_pr_without_merge_risk() {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    seed_set(
+        &p.root,
+        "demo",
+        &["pr=34", "branch=feat/demo", "gate4=2026-10-05"],
+    );
+    git(
+        &p.root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feat/demo",
+            p.worktree().to_str().unwrap(),
+        ],
+    );
+    serve(&p.gh, &graphql("34"), NO_THREADS);
+    drop_merge_risk(&p);
+    assert_eq!(
+        p.ferrule(&["pr", "publish", "demo"]).text(),
+        "publish=refused reason=no-merge-risk hint=add a `## Merge risk` section \
+         to pr.md: how to roll the change back and what it could break\nexit=3"
+    );
+    assert!(!p.gh.log().contains("pr ready"), "{}", p.gh.log());
+}
+
+/// GW-E-066 — a card move, a push and a feedback route succeed without a
+/// merge risk, and the PR keeps its body.
+#[test]
+fn it_body_syncs_keep_the_old_body_without_merge_risk() {
+    let p = Project::new();
+    through_gate2(&p);
+    first_stage(&p);
+    publish_and_ci(&p);
+    let gh = &p.gh;
+    let before = gh.body();
+    drop_merge_risk(&p);
+
+    assert_eq!(
+        p.ok(&["board", "move", "demo.s1", "inprogress"]),
+        NO_MERGE_RISK
+    );
+    assert_eq!(gh.body(), before);
+
+    let path = p.worktree().join("src/client.rs");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "s1\n").unwrap();
+    git(&p.worktree(), &["add", "."]);
+    git(&p.worktree(), &["commit", "-qm", "s1"]);
+    let sha = git(&p.worktree(), &["rev-parse", "--short", "HEAD"]);
+    p.ok(&["board", "move", "demo.s1", "inreview"]);
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo.s1",
+        &[&format!("commit={sha}")],
+    );
+    let pushed = p.ok(&["pr", "push", "demo"]);
+    assert!(pushed.ends_with(NO_MERGE_RISK), "{pushed}");
+    assert_eq!(gh.body(), before);
+
+    serve(
+        gh,
+        &graphql("34"),
+        &threads("docs/specs/modbus/requirements.md"),
+    );
+    assert_eq!(
+        p.ok(&["pr", "feedback", "route", "demo"]),
+        format!("pr=34 threads=1 stages=s0\n{NO_MERGE_RISK}")
+    );
+    assert_eq!(gh.body(), before);
+}
+
+/// A published run with a replan started and its new plan written.
+fn published_replan() -> Project {
     let p = Project::new();
     p.ok(&["run", "init", "demo"]);
     p.artifacts();
@@ -924,10 +1015,28 @@ fn it_replan_after_publish_keeps_the_full_body() {
         PLAN.replace("| s1 | Add backoff | src/client.rs | s0 |\n| s2 | Show status | src/tab.rs, src/view.rs | s1 |", "| s1 | Retry loop | src/retry.rs | s0 |"),
     )
     .unwrap();
+    p
+}
+
+/// GW-E-026 — a replan approved after publish keeps the full body.
+#[test]
+fn it_replan_after_publish_keeps_the_full_body() {
+    let p = published_replan();
     let approved = p.ok(&["stage", "replan", "demo", "approve", "--stops", "s1"]);
     assert!(approved.contains("pr-body=pushed"), "{approved}");
     assert!(!p.gh.body().starts_with("Draft"), "{}", p.gh.body());
     assert_eq!(p.gh.body().trim_end(), full_body(&p).trim_end());
+}
+
+/// GW-E-066 — a replan approval succeeds without a merge risk, and the PR
+/// keeps its body.
+#[test]
+fn it_replan_keeps_the_old_body_without_merge_risk() {
+    let p = published_replan();
+    drop_merge_risk(&p);
+    let approved = p.ok(&["stage", "replan", "demo", "approve", "--stops", "s1"]);
+    assert!(approved.contains(NO_MERGE_RISK), "{approved}");
+    assert!(!p.gh.log().contains("pr edit 34"), "{}", p.gh.log());
 }
 
 #[test]
@@ -989,7 +1098,7 @@ fn it_publish_refuses_threads_and_stage_refs() {
     assert_eq!(
         p.ferrule(&["pr", "publish", "demo"]).text(),
         "publish=refused reason=stage-ref stage-ref=s2 \
-         hint=reword the text naming it, then publish again\nexit=3"
+         hint=reword the source text so it names no stage or agent\nexit=3"
     );
 }
 

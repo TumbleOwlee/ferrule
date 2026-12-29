@@ -123,3 +123,9 @@
 **GW-E-027** — A PR marked ready outside ferrule before `ferrule pr publish` has run keeps receiving the draft body from every body sync.
 
 **GW-E-028** — A PR returned to draft outside ferrule after `ferrule pr publish` has run keeps receiving the full body from every body sync.
+
+## Merge risk
+
+**GW-E-065** — The PR of a bug fix without a reproduction says "not reproduced", or "not diagnosed" after a skipped diagnosis, in place of the output before the fix.
+
+**GW-E-066** — When `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` or `ferrule stage replan <slug> approve` meets the refusal of GW-R-168 on a published PR, that command succeeds and the PR keeps its previous body.

@@ -223,6 +223,9 @@ Output:
   pr-body=pushed|unchanged         After approve: the PR's body synced
   pr-body=refused reason=stage-ref stage-ref=s<n> hint=<fix>
                                    The body names stage s<n> that has no card
+  pr-body=refused reason=no-merge-risk hint=<fix>
+                                   pr.md of a published PR has no `## Merge risk`
+                                   section. The PR keeps its body
   pr-body=failed                   The sync failed (details on stderr)
 Refusals:
   replan=refused reason=card       No such run. Check the slug with

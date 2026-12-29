@@ -45,6 +45,7 @@ flowchart LR
 
 | Step | Agent | Result |
 |---|---|---|
+| Diagnosis, for a bug | `fe-prober` | The command that shows the bug, its cause and the place for the regression test |
 | Gate 1: brief | `fe-author` | Scenarios, requirements and edge cases, worked out with you in questions |
 | Architecture | `fe-architect`, `fe-checker` | Types, modules, ownership and interactions, with a short summary to approve |
 | Gate 2: plan | `fe-planner` | Stages with their files and dependencies, and fixed spec IDs |
@@ -52,6 +53,8 @@ flowchart LR
 | Gate 3: review | `fe-reviewer` | A review against the spec, the architecture and the repo's standards |
 | Gate 4: PR | `fe-author` | The final PR text and follow-up issues |
 
+- **Prototypes.** The author or the architect may offer a small throwaway prototype when a question is easier to answer by trying. `fe-prober` builds it, and it is deleted after your answer.
+- **Competing designs.** For a major new interface the architect offers two or three designs, each drafted by another model. You pick one.
 - **Design checks.** `fe-checker` checks the architecture before you see it, once for comprehension and once for the wider picture. Findings go back to the architect, for at most 3 check runs.
 - **Gate 2 approval.** Your approval files the tracking issue and creates the worktree.
 - **End of a run.** A run ends when the PR is ready and CI is green. Merging stays with you.
@@ -74,10 +77,11 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 
 | Skill | Use it to |
 |---|---|
-| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, spec areas and gauntlet, once after install |
+| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, spec areas and gauntlet, once after install |
 | `/fe-feature` | Drive one behavior change through the full workflow |
 | `/fe-request` | Turn a requirement into an approved brief and a tracking issue, and stop there |
 | `/fe-review` | Review someone else's open PR against its ticket's spec |
+| `/fe-retro [<n>]` | Propose changes to the project's checks and rules from its past runs. Only you can start it |
 
 ## Quick start
 
@@ -106,9 +110,9 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 | `.ferrule/ferrule.toml` | Project settings, with a gauntlet for the detected stack |
 | `.ferrule/ferrule.lock` | The installed version and a hash of every generated file and block |
 | `.ferrule/ferrule` | The shim the hooks call. It runs `ferrule`, or names the install command when it is missing |
-| `.ferrule/.gitignore` | Ignores the board, run files and worktrees |
+| `.ferrule/.gitignore` | Ignores the board, run files, worktrees and scratch checkouts |
 | `.ferrule/lefthook.yml` | The git hooks, for a project that uses lefthook |
-| `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer and reviewer |
+| `.claude/agents/fe-*.md` | The agents: author, architect, checker, planner, implementer, reviewer and prober |
 | `.claude/skills/fe-*/SKILL.md` | The [entry points](#entry-points) |
 | `.claude/settings.json` | Hooks and permission rules, merged into your file |
 | `AGENTS.md` | A block between `<!-- ferrule:begin -->` and `<!-- ferrule:end -->` |
@@ -174,8 +178,9 @@ Agents run most commands. You are likely to type `board list`, `run status` and 
 | `ferrule run rebase <slug> [--onto <base>]` | Rebase the run's branch and record the new commits |
 | `ferrule run merge <slug> [--base <ref>]` | Merge the base into the run's branch, or record a merge made by hand |
 | `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git |
-| `ferrule run cleanup <slug>` | Remove the worktree and branch, and archive the run |
-| `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches and worktree, and archive the run |
+| `ferrule run scratch <slug> [--remove]` | Add a throwaway checkout of the main branch, or delete it |
+| `ferrule run cleanup <slug>` | Remove the worktree, scratch checkout and branch, and archive the run |
+| `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches, worktree and scratch checkout, and archive the run |
 | `ferrule run metrics [<slug>]` | Print a run's metrics, or those of every recorded run |
 | `ferrule run export <slug> [--archive id] [--to dir]` | Write an archived run back out as files |
 
@@ -294,7 +299,7 @@ Agents run most commands. You are likely to type `board list`, `run status` and 
 | `ferrule pr feedback fetch <n> <out>` | Write the unresolved review threads into a file |
 | `ferrule pr feedback reply <n> <file> [<stage> <sha>]` | Post the replies from that file and resolve the fixed threads |
 
-`pr publish` refuses while review threads are open or while a spec ID collides with one on main.
+`pr publish` refuses while review threads are open, while a spec ID collides with one on main, or while `pr.md` has no merge risk.
 
 ### Hook
 
@@ -306,6 +311,7 @@ Claude Code and git call these. You never type them.
 | `ferrule hook attribution` | Remove attribution trailers from a shell command |
 | `ferrule hook reviewer` | The read-only guard of the reviewer agent |
 | `ferrule hook checker` | The read-only guard of the design-check agent |
+| `ferrule hook prober` | The guard on the Write and Edit calls of the agent that diagnoses and builds prototypes |
 | `ferrule hook session-start` | Name the cards an interrupted run left in progress |
 | `ferrule hook git pre-commit\|commit-msg\|pre-push` | The [git hooks](#git-hooks) |
 
@@ -362,7 +368,7 @@ Run `ferrule guide check` after a change.
 | Syntax | Effect |
 |---|---|
 | `<!-- done: <token> -->` | Marks a block as done once the run's card carries the token, such as `pr=ready` or `gate2` |
-| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}` | Filled in from the run. An unknown value prints as `<slug>` |
+| `{slug}`, `{stage}`, `{card}`, `{run_dir}`, `{worktree}`, `{branch}`, `{issue}`, `{pr}`, `{main}`, `{models}` | Filled in from the run. An unknown value prints as `<slug>` |
 
 A topic refers to a part of another one as `ferrule guide show <topic> --section '<heading>'`.
 
@@ -419,6 +425,9 @@ command = ["glow"]           # the file path is appended
 allow = ["gh api"]           # raw calls to allow again
 cat_max_lines = 200          # most lines one cat may read
 cat_max_words = 1500         # most words one cat may read
+
+[design]
+models = ["opus", "fable"]   # two or three models that draft competing designs
 
 [hook.readonly]
 mutating = ["cargo add"]     # commands the read-only guards also refuse
@@ -486,6 +495,7 @@ A plain `{test}` cannot be combined with the other two. The old form `[test] com
 | `.ferrule/state.dev.db` | A debug build's own copy of an older board |
 | `.ferrule/runs/<slug>/` | A run's files: brief, architecture, plan, reviews and PR text |
 | `.ferrule/worktrees/<slug>/` | A run's git worktree |
+| `.ferrule/scratch/<slug>/` | A throwaway checkout for a diagnosis or a prototype |
 | `.ferrule/guide/<topic>.md` | The project's [overrides](#project-overrides) |
 
 A slug follows these rules:

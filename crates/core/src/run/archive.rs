@@ -592,10 +592,13 @@ fn clear(w: &Writer<'_>, sql: &str, id: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Removes the worktree, deletes the branch and removes the run directory,
-/// each only when it is still there, and clears the archive's pending mark
-/// of every step done, so that a rerun finishes the rest.
+/// Removes the scratch checkout and the worktree, deletes the branch and
+/// removes the run directory, each only when it is still there, and clears
+/// the archive's pending mark of every step done, so that a rerun finishes
+/// the rest.
 fn finish(db: &mut Board, layout: &Layout, slug: &str, todo: &Pending) -> Result<(), Error> {
+    super::scratch::remove(layout, slug)
+        .map_err(|e| Error::Refused(CleanupRefusal::WorktreeRemoveFailed(e)))?;
     if let Some(wt) = &todo.worktree {
         let wt = Path::new(wt);
         if wt.is_dir() {

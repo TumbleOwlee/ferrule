@@ -73,8 +73,10 @@ impl Run<'_> {
             )
         }) {
             Ok(r) => r,
-            Err(body::Error::StageRef(t)) => return Ok(Some(Sync::Refused(t))),
-            Err(e) => return Err(e.into()),
+            Err(e) => match e.text_refusal("pr-body") {
+                Some(r) => return Ok(Some(Sync::Refused(r))),
+                None => return Err(e.into()),
+            },
         };
         let (_, body) = split_title(&rendered);
         let pr = ItemRef::Number(n);

@@ -11,6 +11,7 @@ use ferrule_core::card::board::State;
 use ferrule_core::config::Config;
 use ferrule_core::hook::attribution::{self, Rewrite};
 use ferrule_core::hook::guard;
+use ferrule_core::hook::prober;
 use ferrule_core::hook::readonly;
 use ferrule_core::install;
 use ferrule_core::project;
@@ -184,6 +185,24 @@ Errors (stderr):
 Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
 failing guard refuses the call).";
 
+/// Shown after `ferrule hook prober --help`.
+const PROBER_AFTER_LONG_HELP: &str = "\
+Called by Claude Code's settings (a `PreToolUse` hook on Write and Edit for
+the fe-prober agent), not by hand.
+Reads the hook payload as JSON on stdin: tool_name, tool_input.file_path.
+Output:
+  (nothing)            exit 0. The path is allowed (also any other tool)
+  one JSON line        exit 0. PermissionDecision \"deny\" with the reason
+Refuses:
+  a path outside .ferrule/scratch/ and a run's diagnosis.md and question.md,
+                       and every relative path. Shell commands are not
+                       covered
+Errors (stderr):
+  ferrule hook: unreadable PreToolUse payload (...). Refusing the call
+                       exit 2, which blocks the call
+Exit codes: 0 ok, 2 blocked, unreadable payload or internal error (a
+failing guard refuses the call).";
+
 /// Shown after `ferrule hook session-start --help`.
 const SESSION_START_AFTER_LONG_HELP: &str = "\
 Called by Claude Code's settings (a `SessionStart` hook), not by hand. Reads
@@ -224,6 +243,9 @@ pub enum HookCommand {
     /// check-zoom-out.md.
     #[command(after_long_help = CHECKER_AFTER_LONG_HELP)]
     Checker,
+    /// Keep the prober's Write and Edit calls in its scratch checkout (`PreToolUse`).
+    #[command(after_long_help = PROBER_AFTER_LONG_HELP)]
+    Prober,
     /// Name the runs an interrupted session left (`SessionStart`).
     #[command(after_long_help = SESSION_START_AFTER_LONG_HELP)]
     SessionStart,
@@ -289,6 +311,17 @@ fn pre_tool_use(
             return Ok(exit::USAGE);
         }
     };
+    if matches!(command, HookCommand::Prober) {
+        let verdict = match payload.tool_name.as_str() {
+            "Write" | "Edit" => {
+                let path = payload.tool_input.get("file_path").and_then(Value::as_str);
+                prober::write(path.unwrap_or_default(), &project::main_checkout())
+                    .map(Verdict::Deny)
+            }
+            _ => None,
+        };
+        return answer(verdict, out);
+    }
     if payload.tool_name != "Bash" {
         return Ok(exit::OK);
     }
@@ -310,8 +343,13 @@ fn pre_tool_use(
         HookCommand::Attribution => attribution(cmd, &cwd, &payload.tool_input),
         HookCommand::Reviewer => read_only(cmd, &cwd, "reviewer", readonly::REVIEWER),
         HookCommand::Checker => read_only(cmd, &cwd, "checker", readonly::CHECKER),
-        HookCommand::SessionStart | HookCommand::Git { .. } => None,
+        HookCommand::Prober | HookCommand::SessionStart | HookCommand::Git { .. } => None,
     };
+    answer(verdict, out)
+}
+
+/// Prints what a `PreToolUse` guard decided. Nothing allows the call.
+fn answer(verdict: Option<Verdict>, out: &mut impl Write) -> io::Result<u8> {
     let output = match verdict {
         None => return Ok(exit::OK),
         Some(Verdict::Deny(reason)) => json!({

@@ -67,9 +67,26 @@ Existing IDs only, never a planned one. No issue number anywhere — on a tracke
 - <manual run, what was done and seen>
 - not run: <what and who waived it> | none
 
+## Merge risk
+- roll back: <easy: revert the PR | needs more: what else must be undone>
+- could break: <what, and for whom> | nothing known
+
+## Before and after                                         ← bug fix only
+Before the fix: <the failing command and its output, in a fenced block>
+After the fix: <the same test and its passing output, in a fenced block>
+
 ```
 
 `## Changes` per package module, never per file. `## Tests` lists exceptions only. `not run:` is always present and carries the verdict's `Not checked` line.
+
+`## Merge risk` is always present, for a harmless change too: `ferrule pr body` refuses a `pr.md` without it (`reason=no-merge-risk`).
+
+`## Before and after` belongs to the PR of a bug fix, which has a value in `ferrule board field {slug} diagnosis`:
+- `reproduced` — before: `## Command` and `## Output` of `{run_dir}/diagnosis.md`. After: the regression test's lines in `{run_dir}/gauntlet.log`; when the log does not show the test, run it in the worktree and quote its output.
+- `not-reproduced` — before: `not reproduced`. After: as above.
+- `skipped` — before: `not diagnosed`. After: as above.
+
+Write no secret value (password, token, key) into the output you quote. Replace it by `<secret>`.
 
 ## Gate 4 — follow-ups
 

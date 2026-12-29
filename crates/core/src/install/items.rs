@@ -31,6 +31,10 @@ pub(super) const AGENTS: &[(&str, &str)] = &[
         "checker",
         include_str!("../../install/claude/agents/fe-checker.md"),
     ),
+    (
+        "prober",
+        include_str!("../../install/claude/agents/fe-prober.md"),
+    ),
 ];
 
 const SKILLS: &[(&str, &str)] = &[
@@ -49,6 +53,10 @@ const SKILLS: &[(&str, &str)] = &[
     (
         "bootstrap",
         include_str!("../../install/claude/skills/fe-bootstrap.md"),
+    ),
+    (
+        "retro",
+        include_str!("../../install/claude/skills/fe-retro.md"),
     ),
 ];
 

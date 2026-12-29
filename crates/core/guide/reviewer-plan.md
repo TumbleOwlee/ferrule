@@ -27,6 +27,8 @@ Check `plan.md` against `spec-diff.md`, spec-fidelity axis only:
 - spec edits the planner made since the architecture stop are recorded (`Revisions:`, a `decisions.md` line each)
 - every stage title is imperative, verb first; ≤ 3 words, ≤ 20 characters; letters, digits, hyphens, spaces only; unique within the plan; no stage id; `s0`, when present, is always `Land spec`; and it matches its heading and stage-table row
 - plan.summary.md has one row per stage of the stage table, never a range
+- the stage cut: a stage that builds only one layer, where an end-to-end cut was possible, is a finding; a wide rename adds the new form, moves the callers and deletes the old form, in that order
+- every test names the interface it goes through
 
 ## Re-plan checks
 
