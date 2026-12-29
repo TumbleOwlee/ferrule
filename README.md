@@ -81,6 +81,7 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 | `/fe-feature` | Drive one behavior change through the full workflow |
 | `/fe-request` | Turn a requirement into an approved brief and a tracking issue, and stop there |
 | `/fe-review` | Review someone else's open PR against its ticket's spec |
+| `/fe-retro [<n>]` | Propose changes to the project's checks and rules from its past runs. Only you can start it |
 
 ## Quick start
 

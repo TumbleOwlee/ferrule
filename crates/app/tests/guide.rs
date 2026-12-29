@@ -2819,3 +2819,21 @@ fn it_bootstrap_drafts_the_glossary() {
         "{description:?}"
     );
 }
+
+/// S4 — one answer that picks a prototype and accepts competing designs runs the
+/// drafts first, because the prototype overwrites the `question.md` they read.
+#[test]
+fn it_competing_designs_finish_before_a_prototype_of_the_same_answer() {
+    says(
+        "question",
+        &[
+            "An answer that does both: spawn the drafts first, although no answer is relayed yet.",
+            "Read the topic `prototype` only once every spawned draft has answered `status=draft`",
+            "its prober overwrites the `question.md` the drafts read.",
+        ],
+    );
+    says(
+        "architecture",
+        &["A prototype picked in the same answer runs after the drafts and before this resume."],
+    );
+}

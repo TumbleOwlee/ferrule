@@ -685,3 +685,76 @@ fn it_install_writes_the_prober_agent() {
         assert!(agent.contains(want), "missing {want}\n{agent}");
     }
 }
+
+/// The retro skill as `ferrule setup install` writes it.
+fn retro_skill() -> String {
+    let dir = repo();
+    let root = dir.path();
+    let out = ferrule(root, &["setup", "install"]);
+    assert!(out.ends_with("exit=0"), "{out}");
+    std::fs::read_to_string(root.join(".claude/skills/fe-retro/SKILL.md")).unwrap_or_default()
+}
+
+/// Asserts every phrase stands in the installed retro skill.
+fn retro_says(phrases: &[&str]) {
+    let skill = retro_skill();
+    for p in phrases {
+        assert!(skill.contains(p), "missing {p}\n{skill}");
+    }
+}
+
+/// RU-R-095, S6 — install writes `/fe-retro`, which only the user starts. It
+/// reads the archived runs with their metrics and names the runs of a proposal.
+#[test]
+fn it_install_writes_the_retro_skill() {
+    retro_says(&[
+        "---\nname: fe-retro\n",
+        "disable-model-invocation: true\n",
+        "`ferrule run metrics`",
+        "`ferrule run export <slug> --to <temporary directory>/<slug>`",
+        "Seen in: <slug>, <slug>",
+    ]);
+}
+
+/// RU-R-096, RU-R-097 — a proposal changes only the project's own files, and a
+/// check goes before a rule.
+#[test]
+fn it_retro_skill_proposes_checks_before_rules_for_project_files() {
+    retro_says(&[
+        "Only for the project's own files: its format, lint, test and CI checks, `AGENTS.md`, and its guide overrides in `.ferrule/guide/`.",
+        "No idea for ferrule itself.",
+        "Prefer a check to a rule: when a formatter, linter, test or CI step can catch the mistake, propose that step and no text.",
+    ]);
+}
+
+/// RU-R-098, RU-R-099, RU-R-104, S6 — every proposal is printed and then asked
+/// for, the skill changes no file, and all started proposals go into one run.
+#[test]
+fn it_retro_skill_asks_per_proposal_and_changes_nothing() {
+    retro_says(&[
+        "you change no project file yourself.",
+        "Print every proposal before you ask:",
+        "Then ask for each proposal: a) create an issue, b) drop it, c) start a run right away.",
+        "**Runs**: all proposals to start become the goal of one `/fe-feature` run.",
+    ]);
+}
+
+/// RU-R-105, RU-E-054 — the newest 10 runs without the request runs, or the
+/// user's number, and nothing proposed in a project without archived runs.
+#[test]
+fn it_retro_skill_reads_the_newest_ten_runs() {
+    retro_says(&[
+        "Leave out lines with `kind=request`. Take the newest 10, or the number the user named.",
+        "A slug listed twice is one run: keep its newest line and export it once.",
+        "No line left → say that the project has no archived runs, propose nothing and stop.",
+    ]);
+}
+
+/// RU-E-057 — only the user edits `ferrule.toml`.
+#[test]
+fn it_retro_skill_asks_the_user_to_edit_ferrule_toml() {
+    retro_says(&[
+        "A proposal that changes `.ferrule/ferrule.toml` needs the user: no agent may write that file.",
+        "Give the user the exact lines, and ask them to make that edit.",
+    ]);
+}

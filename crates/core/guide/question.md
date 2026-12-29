@@ -7,3 +7,5 @@ An agent's `status=question` names `{run_dir}/question.md`: `ferrule prompt rend
 An answer that picks a prototype → `ferrule guide show prototype` before any answer is relayed.
 
 An answer that accepts competing designs → `ferrule guide show architecture`: its drafts are spawned before the architect is resumed.
+
+An answer that does both: spawn the drafts first, although no answer is relayed yet. Read the topic `prototype` only once every spawned draft has answered `status=draft`, because its prober overwrites the `question.md` the drafts read.

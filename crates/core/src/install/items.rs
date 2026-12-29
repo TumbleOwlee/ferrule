@@ -54,6 +54,10 @@ const SKILLS: &[(&str, &str)] = &[
         "bootstrap",
         include_str!("../../install/claude/skills/fe-bootstrap.md"),
     ),
+    (
+        "retro",
+        include_str!("../../install/claude/skills/fe-retro.md"),
+    ),
 ];
 
 const SHIM: &str = include_str!("../../install/shim.sh");
