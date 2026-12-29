@@ -136,6 +136,7 @@ const SOURCES: &[(&str, &[&str])] = &[
             "gate next",
             "gate ready",
             "prompt render",
+            "board move",
         ],
     ),
     (
@@ -300,6 +301,10 @@ const IGNORED: &[(&str, &str)] = &[
     (
         "crates/app/src/commands/board.rs:schema=",
         "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/core/src/card/vocab.rs:reviewed=s",
+        "part of the command a refusal's hint prints",
     ),
     (
         "crates/core/src/run/next.rs:arch=skipped",

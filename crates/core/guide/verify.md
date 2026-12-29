@@ -30,6 +30,7 @@ Minors never wait for the user. The verdict lists them as `Minors (fixed before 
 
 - At plan scope, the planner fixes them before gate 2's or the re-plan's stop or notice.
 - At every other scope, that stage's implementer fixes every one with the blockers and majors, before the commit. The minors alone get no re-review.
+  - It then logs `minors-fixed=<n>` on the stage card. The move to `done` needs it.
 - `ferrule gate next` routes them. A clean review with `minors=` above 0 answers `next=minors`, the fix step before the stop.
 - Only `count>0` (blockers + majors) loops, with at most **two** fix-and-review rounds per scope.
 - Findings still open after the second round go to the user as `Needs user` items on the verdict.

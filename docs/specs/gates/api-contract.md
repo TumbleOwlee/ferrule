@@ -96,7 +96,9 @@
 
 ## ferrule gate next
 
-- `ferrule gate next <slug> stage <status line>` takes `clean` and `findings count=<n>` (GA-R-099, GA-R-095)
+- `ferrule gate next <slug> stage reviewed=s<n> <status line>` takes `clean` and `findings count=<n>` (GA-R-099, GA-R-095)
+- `reviewed=s<n>` is the reviewed stage, for a batch its closing stage. A run without step checks may leave it out (GA-R-281, GA-E-078)
+- `run-next=refused reason=reviewed at=stage hint=<fix>` (exit 2) for a missing or unknown `reviewed=` (GA-R-282, GA-R-283)
 - `next=minors then=<stage-stop|stop|pr> [reason=<why>]`, followed by the `run:`/`do:`/`guide:` lines of the step after the fix (GA-R-095, GA-R-096, GA-R-097)
 - `usage: ferrule gate next <slug> <stage|gate3|gate2|replan> status=<word>…` (exit 2) for a clean line without `minors=` (GA-R-100)
 - `next=minors then=issue|replan` at the `gate2` and `replan` positions, followed by the gate's `guide:` line (GA-R-140, GA-R-135)
@@ -116,14 +118,14 @@
 
 - `tier=<tier> review=<stage|batch|none> [promoted=<why>]` on a stage card, logged only by `ferrule stage tier`. `review=` is the review point that `ferrule stage tier` prints (GA-R-072, GA-R-073, GA-R-265, GA-R-266)
 - `gauntlet=pass|fail` on the run card, logged by `ferrule ci gauntlet` at level full (GA-R-090)
-- `review=clean scope=<stage|batch> [stage=s<n>] [minors=<n>]`, `review=clean [stage=s<n>] [minors=<n>]` and `review=<n>-resolved [stage=s<n>] [minors=<n>]` on the run card, logged by `ferrule gate next`. `stage=s<n>` is the stage that is not `done` yet when the review is reported. It is absent when every stage is done (GA-R-101, GA-R-103, GA-R-265, GA-R-268)
+- `review=clean scope=<stage|batch> [stage=s<n>] [minors=<n>]`, `review=clean [stage=s<n>] [minors=<n>]` and `review=<n>-resolved [stage=s<n>] [minors=<n>]` on the run card, logged by `ferrule gate next`. `stage=s<n>` is the stage of `reviewed=` on a stage or batch line. On a branch line it is the highest-numbered stage, and it is absent when that stage is `done` (GA-R-101, GA-R-103, GA-R-265, GA-R-268, GA-R-281, GA-R-284)
 - `plan-review=clean round=<k> [minors=<n>]` and `plan-review=findings count=0 round=<k> [minors=<n>]` on the run card, logged by `ferrule gate next` (GA-R-140, GA-R-135)
 - `review=<n>-open scope=<stage|batch> [stage=s<n>] round=<k>` on the run card, logged by `ferrule gate next` (RU-R-074, GA-R-265, GA-R-268)
 - `spawn agent=architect|planner` on the run card, logged by `ferrule gate next <slug> gate1` when gate 1 passes without a stop. The brief phase ends there (RU-R-075)
 - `design-check scope=<comprehension|zoom-out> findings=<n> changed=<n>` on the run card, logged by `ferrule gate approve <slug> arch|epic`, `ferrule gate change` and `ferrule run abandon <slug> --confirm` (GA-R-165, GA-R-168, GA-R-169)
 - `design-check scope=<comprehension|zoom-out> findings=<n> fixed=<n> round=<k>` on the run card, logged by `ferrule gate ready`. `round=` marks a round event (GA-R-183)
 - `causes=<n>` on the run card, logged by `ferrule run causes` (GA-R-276)
-- `minors-fixed=<n>` on a stage card, logged by the implementer. After a branch review it goes on the card of the stage the implementer worked on last. It replaces the event `minor=`, which no guide names and no command reads (GA-R-268, GA-R-280)
+- `minors-fixed=<n>` on a stage card, logged by the implementer. After a batch review it goes on the card of the closing stage. After a branch review it goes on the card of the stage the implementer worked on last, and any stage card counts (GA-R-285). It replaces the event `minor=`, which no guide names and no command reads (GA-R-268, GA-R-280)
 - `stop kind=question agent=<agent> count=<n> user=<n>`: the number of questions in `question.md` and of `(user)` lines of `decisions.md` when it was shown (GA-R-262)
 
 ## ferrule hook checker

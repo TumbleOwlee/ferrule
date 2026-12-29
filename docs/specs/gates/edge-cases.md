@@ -38,6 +38,8 @@
 
 **GA-E-077** — For a stage that a re-plan replaced, GA-R-265 and GA-R-268 read only the `review=` lines since that re-plan started.
 
+**GA-E-078** — A run that never gets the refusal of GA-R-257 takes a stage status line without `reviewed=`. Its `review=` line names the lowest stage that is not `done`.
+
 ## Plan gate
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.

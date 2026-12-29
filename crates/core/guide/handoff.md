@@ -36,7 +36,7 @@ status=<token> [file=<path>] [summary=<path>] [stage=s<n>] [issue=<n>] [reason=<
 
 ### Status lines
 
-At these points the status line goes to `ferrule gate next {slug} <gate1|checks|gate2|replan|stage|gate3|gate4|ci> <status line>`:
+At these points the status line goes to `ferrule gate next {slug} <gate1|checks|gate2|replan|stage|gate3|gate4|ci> <status line>`. At `stage`, put `reviewed=s<n>` before it (`ferrule guide show stage-review`):
 - gate 1
 - the design checks
 - gate 2

@@ -9,7 +9,7 @@ use crate::remote::ItemRef;
 use crate::run::check;
 use crate::run::gate::Gate;
 use crate::run::testproof::Skipped;
-use crate::run::tier::{Promotion, Tier};
+use crate::run::tier::{Promotion, ReviewPoint, Tier};
 
 /// What a `stop` line on the parent stops for. `Approval(Gate::Stage)` is
 /// stored as `stop kind=stage`, every other gate as
@@ -85,6 +85,8 @@ pub enum Entry {
         tier: Tier,
         /// Why it differs from the planned tier.
         promoted: Option<Promotion>,
+        /// The review point after the stage.
+        point: ReviewPoint,
     },
     /// `stop`: the run stops for the user.
     Stop(StopKind),
@@ -174,6 +176,8 @@ pub enum Entry {
         round: Option<usize>,
         /// The number of minor findings.
         minors: u64,
+        /// The stage still open when it was reported.
+        stage: Option<u32>,
     },
     /// `rebuild`: the board was recreated from the hosts and git.
     Rebuild,
@@ -254,13 +258,20 @@ impl Entry {
             }
             Entry::Auto => valued(Name::Auto.stored(), "yes"),
             Entry::StageStop { rule } => valued(Name::StageStop.stored(), rule),
-            Entry::Tier { tier, promoted } => (
-                [Name::Tier.stored(), tier.as_str()].concat(),
-                promoted
-                    .map(|p| pair("promoted", p.as_str()))
-                    .into_iter()
-                    .collect(),
-            ),
+            Entry::Tier {
+                tier,
+                point,
+                promoted,
+            } => {
+                let review = match point {
+                    ReviewPoint::Stage(_) => "stage",
+                    ReviewPoint::Batch(_) => "batch",
+                    ReviewPoint::None => "none",
+                };
+                let mut args = vec![pair("review", review)];
+                args.extend(promoted.map(|p| pair("promoted", p.as_str())));
+                ([Name::Tier.stored(), tier.as_str()].concat(), args)
+            }
             Entry::Stop(kind) => {
                 let args = match kind {
                     StopKind::Question { agent, count, user } => {
@@ -349,10 +360,12 @@ impl Entry {
             Entry::Review {
                 result,
                 scope,
+                stage,
                 round,
                 minors,
             } => {
                 let mut args: Vec<String> = scope.map(|s| pair("scope", s)).into_iter().collect();
+                args.extend(stage.map(|n| pair("stage", &format!("s{n}"))));
                 if *minors > 0 {
                     args.push(pair("minors", &minors.to_string()));
                 }
@@ -466,6 +479,7 @@ mod tests {
         Entry::Review {
             result,
             scope,
+            stage: None,
             round,
             minors,
         }
@@ -552,16 +566,18 @@ mod tests {
             (
                 Entry::Tier {
                     tier: Tier::Batched,
+                    point: ReviewPoint::None,
                     promoted: None,
                 },
-                "tier=batched",
+                "tier=batched review=none",
             ),
             (
                 Entry::Tier {
                     tier: Tier::Own,
+                    point: ReviewPoint::Stage(2),
                     promoted: Some(Promotion::SpecChange),
                 },
-                "tier=own promoted=spec-change",
+                "tier=own review=stage promoted=spec-change",
             ),
             (Entry::Moved(State::InReview), "moved=inreview"),
         ]

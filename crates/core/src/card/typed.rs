@@ -77,11 +77,13 @@ pub enum Name {
     Tier,
     /// `causes=`
     Causes,
+    /// `minors-fixed=`
+    MinorsFixed,
 }
 
 impl Name {
     /// Every name.
-    pub const ALL: [Name; 34] = [
+    pub const ALL: [Name; 35] = [
         Name::Commit,
         Name::Gauntlet,
         Name::Pushed,
@@ -116,6 +118,7 @@ impl Name {
         Name::Abandoned,
         Name::Tier,
         Name::Causes,
+        Name::MinorsFixed,
     ];
 
     /// The name as stored, `=` included for a valued event.
@@ -156,6 +159,7 @@ impl Name {
             Name::Abandoned => "abandoned",
             Name::Tier => "tier=",
             Name::Causes => "causes=",
+            Name::MinorsFixed => "minors-fixed=",
         }
     }
 
@@ -175,8 +179,8 @@ impl Name {
             Name::TestRed => &["test", "mutation"],
             Name::TestPins => &["test"],
             Name::TestReplaced => &["old", "new"],
-            Name::Tier => &["promoted"],
-            Name::Review => &["scope", "minors", "round"],
+            Name::Tier => &["review", "promoted"],
+            Name::Review => &["scope", "stage", "minors", "round"],
             _ => &[],
         }
     }
@@ -414,6 +418,8 @@ pub enum Typed<'a> {
         result: Review<'a>,
         /// What was reviewed, when it is not the card's own stage.
         scope: Option<&'a str>,
+        /// The stage still open when the review was reported, `s<n>`.
+        stage: Option<&'a str>,
         /// The number of minor findings.
         minors: Option<u64>,
         /// Which review of this scope it is, from 1.
@@ -506,9 +512,13 @@ pub enum Typed<'a> {
         tier: Tier,
         /// Why it differs from the planned tier.
         promoted: Option<&'a str>,
+        /// The review point after the stage: `stage`, `batch` or `none`.
+        review: Option<&'a str>,
     },
     /// The causes of a bug were listed before one was tested, `causes=<n>`.
     Causes(&'a str),
+    /// The minors of a review were fixed, `minors-fixed=<n>`.
+    MinorsFixed(&'a str),
     /// Every other line.
     Other,
 }
@@ -535,6 +545,7 @@ impl Typed<'_> {
             Typed::SpecRev(_) => Name::SpecRev,
             Typed::ArchRev(_) => Name::ArchRev,
             Typed::Causes(_) => Name::Causes,
+            Typed::MinorsFixed(_) => Name::MinorsFixed,
             Typed::DecisionsSeen(_) => Name::DecisionsSeen,
             Typed::SpecKeep => Name::SpecKeep,
             Typed::Review { .. } => Name::Review,
@@ -619,6 +630,7 @@ impl Event {
             Name::Tier => Typed::Tier {
                 tier: Tier::parse(value?)?,
                 promoted: key("promoted"),
+                review: key("review"),
             },
             Name::BlockedStart => Typed::BlockedStart {
                 blockers: self.text.as_deref().unwrap_or(""),
@@ -654,12 +666,14 @@ impl Event {
             Name::SpecRev => Typed::SpecRev(value?),
             Name::ArchRev => Typed::ArchRev(value?),
             Name::Causes => Typed::Causes(value?),
+            Name::MinorsFixed => Typed::MinorsFixed(value?),
             Name::DecisionsSeen => Typed::DecisionsSeen(value?),
             Name::SpecKeep => Typed::SpecKeep,
             Name::Review => Typed::Review {
                 result: Review::parse(value?),
                 scope: key("scope"),
                 minors: key("minors").and_then(|n| n.parse().ok()),
+                stage: key("stage"),
                 round: key("round").and_then(|n| n.parse().ok()),
             },
             Name::PlanReview => Typed::PlanReview(value?),
@@ -708,7 +722,6 @@ mod tests {
         "follow-up",
         "note",
         "moved=",
-        "minor=",
         "minor-moved=",
         "files+=",
         "rebuild",

@@ -346,6 +346,433 @@ fn it_gate_next_checks_its_step_with_an_unreadable_config() {
     goes_through(&next(root, "gate1", &["status=ready"]));
 }
 
+/// A run with one stage card per planned tier, each in review with a
+/// committed and pushed stage.
+fn staged(tiers: &[&str]) -> tempfile::TempDir {
+    let dir = started();
+    let root = dir.path();
+    for (i, tier) in tiers.iter().enumerate() {
+        let card = format!("r.s{}", i + 1);
+        seed_card(root, &card, "inreview", &[&format!("tier={tier}")]);
+        let sha = format!("abc000{}", i + 1);
+        seed_log(root, NOW, &card, &[&format!("commit={sha}")]);
+        seed_log(root, NOW, "r", &[&format!("pushed={sha}")]);
+    }
+    dir
+}
+
+/// Logs `words` on `card` as a ferrule command or an agent would.
+fn logged(root: &Path, card: &str, words: &str) {
+    let words: Vec<&str> = words.split(' ').collect();
+    seed_log(root, NOW, card, &words);
+}
+
+fn done(root: &Path, stage: u32) -> String {
+    ferrule(root, &["board", "move", &format!("r.s{stage}"), "done"])
+}
+
+/// The move of `stage` to done is refused for `step`, and neither its card
+/// nor the run's changes.
+fn waits(root: &Path, stage: u32, step: &str) {
+    let show = || {
+        let id = format!("r.s{stage}");
+        card(root) + &ferrule(root, &["board", "show", &id])
+    };
+    let before = show();
+    let out = done(root, stage);
+    let want = format!("card-move=refused reason=step step={step} stage=s{stage} hint=");
+    assert!(out.starts_with(&want), "{out}");
+    assert!(out.ends_with("\nexit=1"), "{out}");
+    assert_eq!(show(), before, "{out}");
+}
+
+fn tiered(root: &Path, stage: &str) -> String {
+    ferrule(root, &["stage", "tier", "r", stage])
+}
+
+fn reviewed(root: &Path, at: &str, status: &[&str]) {
+    goes_through(&next(root, at, status));
+}
+
+/// GA-R-257, GA-R-264, GA-R-275 — a stage without a `tier=` line is not
+/// done.
+#[test]
+fn it_done_needs_a_tier() {
+    let dir = staged(&["batched", "batched"]);
+    let root = dir.path();
+    waits(root, 1, "tier");
+    goes_through(&tiered(root, "s1"));
+    assert_eq!(done(root, 1), "exit=0");
+}
+
+/// GA-R-257, GA-R-265, GA-R-275 — a stage with a review point is not done
+/// until the last review that names it settles. A stage without one is.
+#[test]
+fn it_done_needs_a_settled_review() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    goes_through(&tiered(root, "s1"));
+    waits(root, 1, "review");
+    reviewed(
+        root,
+        "stage",
+        &["reviewed=s1", "status=findings", "count=1"],
+    );
+    waits(root, 1, "review");
+    reviewed(root, "stage", &["reviewed=s1", "status=clean", "minors=0"]);
+    logged(root, "r.s1", "auto=yes");
+    assert_eq!(done(root, 1), "exit=0");
+    // The branch review is the review of the last stage.
+    goes_through(&tiered(root, "s2"));
+    reviewed(root, "gate3", &["status=findings", "count=1"]);
+    waits(root, 2, "review");
+    reviewed(root, "gate3", &["status=clean", "minors=0"]);
+    logged(root, "r.s2", "auto=yes");
+    assert_eq!(done(root, 2), "exit=0");
+
+    let batch = staged(&["batched", "batched"]);
+    let root = batch.path();
+    goes_through(&tiered(root, "s1"));
+    assert_eq!(done(root, 1), "exit=0");
+    goes_through(&tiered(root, "s2"));
+    logged(root, "r.s2", "auto=yes");
+    waits(root, 2, "review");
+    reviewed(root, "stage", &["reviewed=s2", "status=clean", "minors=0"]);
+    assert_eq!(done(root, 2), "exit=0");
+}
+
+/// GA-R-257, GA-R-266, GA-R-275 — a reviewed stage is not done before its
+/// stop decision.
+#[test]
+fn it_done_needs_a_stop_decision() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    goes_through(&tiered(root, "s1"));
+    reviewed(root, "stage", &["reviewed=s1", "status=clean", "minors=0"]);
+    waits(root, 1, "stop-decision");
+    logged(root, "r.s1", "auto=yes");
+    assert_eq!(done(root, 1), "exit=0");
+}
+
+/// GA-R-257, GA-R-267, GA-R-275 — a stage whose last stop decision stops is
+/// not done before the approval that follows it.
+#[test]
+fn it_a_stopped_stage_needs_its_approval() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    goes_through(&tiered(root, "s1"));
+    reviewed(root, "stage", &["reviewed=s1", "status=clean", "minors=0"]);
+    logged(root, "r", "approved=stage");
+    logged(root, "r.s1", "stop=4");
+    waits(root, 1, "stage-approval");
+    logged(root, "r", "approved=stage");
+    assert_eq!(done(root, 1), "exit=0");
+}
+
+/// GA-R-257, GA-R-268, GA-R-275 — the minors of the last review that names
+/// a stage are fixed before it is done, the branch review's too.
+#[test]
+fn it_done_needs_the_minors_fixed() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    goes_through(&tiered(root, "s1"));
+    logged(root, "r.s1", "auto=yes");
+    logged(root, "r.s1", "minors-fixed=1");
+    reviewed(root, "stage", &["reviewed=s1", "status=clean", "minors=2"]);
+    waits(root, 1, "minors");
+    goes_through(&ferrule(root, &["board", "log", "r.s1", "minors-fixed=2"]));
+    assert_eq!(done(root, 1), "exit=0");
+
+    // The branch review's minors count, also for a stage without a review
+    // point of its own.
+    logged(root, "r.s2", "tier=own review=none");
+    reviewed(root, "gate3", &["status=clean", "minors=1"]);
+    waits(root, 2, "minors");
+    logged(root, "r.s2", "minors-fixed=1");
+    assert_eq!(done(root, 2), "exit=0");
+}
+
+/// GA-E-071 — the open question of the last stage's review waits for gate 4,
+/// no other stop does.
+#[test]
+fn it_an_open_question_of_the_last_stage_waits_for_gate_4() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    for card in ["r.s1", "r.s2"] {
+        logged(root, card, "tier=own review=none");
+    }
+    logged(root, "r.s1", "stop=1");
+    waits(root, 1, "stage-approval");
+    logged(root, "r.s2", "stop=4");
+    waits(root, 2, "stage-approval");
+    logged(root, "r.s2", "stop=1");
+    assert_eq!(done(root, 2), "exit=0");
+}
+
+/// GA-E-076 — a stage without a commit is refused for that, not for a step.
+#[test]
+fn it_a_stage_without_a_commit_keeps_its_refusal() {
+    let dir = started();
+    let root = dir.path();
+    seed_card(root, "r.s1", "inreview", &["tier=own"]);
+    let out = done(root, 1);
+    assert!(out.starts_with("card-move=refused reason=commit "), "{out}");
+}
+
+/// Commits and pushes `stage` as `sha`.
+fn committed(root: &Path, stage: &str, sha: &str) {
+    logged(root, &format!("r.{stage}"), &format!("commit={sha}"));
+    logged(root, "r", &format!("pushed={sha}"));
+}
+
+/// GA-E-077 — a stage a re-plan replaced takes no review, and no minors,
+/// from before that re-plan, also after a later re-plan of later stages.
+#[test]
+fn it_a_replaced_stage_needs_its_own_review() {
+    let dir = started();
+    let root = dir.path();
+    seed_card(root, "r.s1", "inreview", &["tier=own"]);
+    logged(root, "r", "review=clean scope=stage stage=s1 minors=2");
+    logged(root, "r", "replan from=s1");
+    committed(root, "s1", "abc0001");
+    logged(root, "r", "replan from=s3");
+    logged(root, "r.s1", "tier=own review=stage");
+    logged(root, "r.s1", "auto=yes");
+    waits(root, 1, "review");
+    logged(root, "r", "review=clean scope=stage stage=s1");
+    assert_eq!(done(root, 1), "exit=0");
+}
+
+/// GA-R-265, GA-E-077 — a committed stage a re-plan keeps, also above the
+/// stage it starts from, keeps its review.
+#[test]
+fn it_a_kept_committed_stage_keeps_its_review() {
+    let dir = staged(&["own", "own"]);
+    let root = dir.path();
+    logged(root, "r", "review=clean scope=stage stage=s2");
+    logged(root, "r", "replan from=s1");
+    logged(root, "r.s2", "tier=own review=stage");
+    logged(root, "r.s2", "auto=yes");
+    assert_eq!(done(root, 2), "exit=0");
+}
+
+/// A run with one `own` stage card per state, each with a committed and
+/// pushed stage unless it is still open.
+fn stages_in(states: &[&str]) -> tempfile::TempDir {
+    let dir = started();
+    let root = dir.path();
+    for (i, state) in states.iter().enumerate() {
+        let n = i + 1;
+        seed_card(root, &format!("r.s{n}"), state, &["tier=own"]);
+        if *state != "open" {
+            committed(root, &format!("s{n}"), &format!("abc000{n}"));
+        }
+    }
+    dir
+}
+
+/// Reviews `stage` clean and logs its stop decision, as the guides order it.
+fn reviewed_stage(root: &Path, stage: &str) {
+    goes_through(&tiered(root, stage));
+    reviewed(
+        root,
+        "stage",
+        &[&format!("reviewed={stage}"), "status=clean", "minors=0"],
+    );
+    logged(root, &format!("r.{stage}"), "auto=yes");
+}
+
+/// GA-R-265 — the review of a later stage counts for that stage while an
+/// earlier one is still open.
+#[test]
+fn it_a_later_stage_takes_its_own_review_while_an_earlier_one_is_open() {
+    let dir = stages_in(&["inreview", "open"]);
+    let root = dir.path();
+    reviewed_stage(root, "s1");
+    for state in ["inprogress", "inreview"] {
+        goes_through(&ferrule(root, &["board", "move", "r.s2", state]));
+    }
+    committed(root, "s2", "abc0002");
+    reviewed_stage(root, "s2");
+    assert_eq!(done(root, 2), "exit=0");
+}
+
+/// GA-R-268, GA-R-285 — the minors of a branch review over two reopened stages,
+/// logged on the stage worked on last, let both be done.
+#[test]
+fn it_branch_minors_over_two_reopened_stages_let_both_be_done() {
+    let dir = stages_in(&["inreview", "done", "inreview"]);
+    let root = dir.path();
+    for stage in ["s1", "s3"] {
+        logged(
+            root,
+            "r",
+            &format!("review=clean scope=stage stage={stage}"),
+        );
+        logged(root, &format!("r.{stage}"), "tier=own review=stage");
+        logged(root, &format!("r.{stage}"), "auto=yes");
+    }
+    reviewed(root, "gate3", &["status=clean", "minors=1"]);
+    logged(root, "r.s3", "minors-fixed=1");
+    assert_eq!(done(root, 1), "exit=0");
+    assert_eq!(done(root, 3), "exit=0");
+}
+
+/// The run card's `review=` lines.
+fn review_lines(root: &Path) -> Vec<String> {
+    card(root)
+        .lines()
+        .filter_map(|l| l.split_once(' ').map(|(_, line)| line.to_owned()))
+        .filter(|l| l.starts_with("review="))
+        .collect()
+}
+
+/// GA-R-281, GA-R-265, RU-E-039 — a reopened stage reviewed while a later one is open
+/// is named by its own review, which neither passes nor blocks the later one.
+#[test]
+fn it_a_stage_review_names_the_reviewed_stage() {
+    let dir = stages_in(&["inreview", "done", "inreview"]);
+    let root = dir.path();
+    for card in ["r.s1", "r.s3"] {
+        logged(root, card, "tier=own review=stage");
+        logged(root, card, "auto=yes");
+    }
+    let stage_review = |stage: &str, status: [&str; 2]| {
+        let reviewed_stage = format!("reviewed={stage}");
+        let [result, count] = status;
+        reviewed(root, "stage", &[&reviewed_stage, result, count]);
+    };
+    let clean = ["status=clean", "minors=0"];
+    let open = ["status=findings", "count=1"];
+
+    stage_review("s1", clean);
+    waits(root, 3, "review");
+    stage_review("s3", open);
+    stage_review("s1", open);
+    waits(root, 1, "review");
+    stage_review("s3", clean);
+    assert_eq!(done(root, 3), "exit=0");
+    waits(root, 1, "review");
+    stage_review("s1", clean);
+    assert_eq!(done(root, 1), "exit=0");
+    assert_eq!(
+        review_lines(root),
+        [
+            "review=clean scope=stage stage=s1",
+            "review=1-open scope=stage stage=s3 round=1",
+            "review=1-open scope=stage stage=s1 round=1",
+            "review=clean scope=stage stage=s3",
+            "review=clean scope=stage stage=s1",
+        ]
+    );
+}
+
+/// GA-R-282, GA-R-283 — a stage status line that names no stage of the run is
+/// refused, and nothing is logged.
+#[test]
+fn it_a_stage_review_without_its_stage_is_refused() {
+    let dir = stages_in(&["inreview"]);
+    let root = dir.path();
+    let hint = "`ferrule gate next r stage reviewed=s<n> <status line>`";
+    for named in [&[][..], &["reviewed=s9"], &["reviewed=1"], &["reviewed=sx"]] {
+        let mut status = vec!["status=clean", "minors=0"];
+        status.extend(named);
+        let before = card(root);
+        let out = next(root, "stage", &status);
+        assert!(
+            out.starts_with("run-next=refused reason=reviewed at=stage hint="),
+            "{out}"
+        );
+        assert!(out.contains(hint) && out.ends_with("\nexit=2"), "{out}");
+        assert_eq!(card(root), before);
+    }
+}
+
+/// GA-E-078 — a run without step checks takes a stage status line without
+/// `reviewed=` and names the lowest stage not done. A named stage still has
+/// to exist.
+#[test]
+fn it_an_older_run_reviews_without_naming_the_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    seed_card(root, "r", "inprogress", &[]);
+    for (card, state) in [("r.s1", "done"), ("r.s2", "inreview")] {
+        seed_card(root, card, state, &["tier=own"]);
+    }
+    let out = next(root, "stage", &["status=clean", "minors=0", "reviewed=s9"]);
+    assert!(
+        out.starts_with("run-next=refused reason=reviewed "),
+        "{out}"
+    );
+    reviewed(root, "stage", &["status=clean", "minors=0"]);
+    assert_eq!(review_lines(root), ["review=clean scope=stage stage=s2"]);
+}
+
+/// GA-R-284 — a branch review names the highest stage while it is not done,
+/// and no stage otherwise.
+#[test]
+fn it_a_branch_review_names_the_last_stage_while_it_is_open() {
+    let dir = stages_in(&["inreview", "inreview"]);
+    let root = dir.path();
+    reviewed(root, "gate3", &["status=clean", "minors=0"]);
+    assert_eq!(review_lines(root), ["review=clean stage=s2"]);
+
+    let dir = stages_in(&["inreview", "done"]);
+    let root = dir.path();
+    reviewed(root, "gate3", &["status=clean", "minors=0"]);
+    assert_eq!(review_lines(root), ["review=clean"]);
+}
+
+/// GA-R-257, GA-R-265, GA-R-275 — the hint of a missing review names the
+/// branch review for the run's last stage and the stage review for any stage
+/// with a later one, with a card or still only in the plan.
+#[test]
+fn it_the_review_hint_names_the_call_that_reviews_the_stage() {
+    let step = "card-move=refused reason=step step=review";
+    let stage_call = |n: u32| format!("`ferrule gate next r stage reviewed=s{n} <status line>`");
+    let branch_call = "`ferrule gate next r gate3 <status line>`";
+
+    let dir = stages_in(&["inreview", "inreview"]);
+    let root = dir.path();
+    for stage in ["s1", "s2"] {
+        goes_through(&tiered(root, stage));
+    }
+    let earlier = done(root, 1);
+    assert!(earlier.starts_with(step), "{earlier}");
+    assert!(earlier.contains(&stage_call(1)), "{earlier}");
+    let last = done(root, 2);
+    assert!(last.starts_with(step), "{last}");
+    assert!(last.contains(branch_call), "{last}");
+
+    let dir = stages_in(&["inreview"]);
+    let root = dir.path();
+    logged(root, "r.s1", "tier=own review=stage");
+    run_file(
+        root,
+        "plan.md",
+        "# r — plan\n## Shared\n| Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n| s1 | One | a | — | own | — |\n| s2 | Two | b | s1 | own | — |\n",
+    );
+    let planned = done(root, 1);
+    assert!(planned.contains(&stage_call(1)), "{planned}");
+}
+
+/// GA-R-257, GA-R-264, GA-R-275 — an unreadable `ferrule.toml` leaves the
+/// check of `board move` in place, with the default config.
+#[test]
+fn it_board_move_checks_its_step_with_an_unreadable_config() {
+    let dir = staged(&["own"]);
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".ferrule")).unwrap();
+    std::fs::write(root.join(".ferrule/ferrule.toml"), "not toml [").unwrap();
+    waits(root, 1, "tier");
+    logged(root, "r.s1", "tier=own review=none");
+    // The move goes through. The PR body sync after it still needs the
+    // config, so the exit code is not asserted.
+    done(root, 1);
+    let state = ferrule(root, &["board", "field", "r.s1", "state"]);
+    assert_eq!(state, "done\nexit=0");
+}
+
 /// GA-E-069 — a run whose card has no `steps` field, as every run started
 /// before the update, is never refused.
 #[test]

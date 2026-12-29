@@ -786,6 +786,7 @@ mod tests {
             .log(&Entry::Review {
                 result: crate::card::typed::Review::Clean,
                 scope: None,
+                stage: None,
                 round: None,
                 minors: 0,
             })

@@ -711,6 +711,12 @@ fn it_guides_name_the_line_of_each_step() {
         (Step::PlanReview, "gate2", "plan-review="),
         (Step::PlanReview, "replan", "plan-review="),
         (Step::Minors, "planner", "minors=<n>"),
+        (Step::Minors, "implementer", "minors-fixed=<n>"),
+        (Step::Minors, "verify", "minors-fixed=<n>"),
+        (Step::Tier, "stages", "tier="),
+        (Step::Review, "stage-review", "review="),
+        (Step::StopDecision, "stage-review", "stop="),
+        (Step::StageApproval, "stage-review", "approved=stage"),
     ];
     for step in Step::ALL {
         assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");

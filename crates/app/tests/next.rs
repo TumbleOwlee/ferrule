@@ -634,14 +634,14 @@ fn it_stage_review_logs_scope_and_round() {
     assert_eq!(
         review_lines(&b),
         [
-            "review=3-open scope=stage round=1",
-            "review=1-open scope=stage round=2"
+            "review=3-open scope=stage stage=s2 round=1",
+            "review=1-open scope=stage stage=s2 round=2"
         ]
     );
     b.next(&["ns", "stage", "status=clean", "minors=0"]);
     assert_eq!(
         review_lines(&b).last().map(String::as_str),
-        Some("review=clean scope=stage")
+        Some("review=clean scope=stage stage=s2")
     );
 }
 
@@ -652,7 +652,7 @@ fn it_batch_review_logs_scope_batch() {
     b.reset("-", "2026-10-02", 3, "clean");
     seed_card(b.root(), "ns.s1", "inreview", &["tier=batched"]);
     b.next(&["ns", "stage", "status=clean", "minors=0"]);
-    assert_eq!(review_lines(&b), ["review=clean scope=batch"]);
+    assert_eq!(review_lines(&b), ["review=clean scope=batch stage=s1"]);
 }
 
 /// RU-E-039 — the same findings count again, with nothing in between, is
@@ -665,7 +665,10 @@ fn it_stage_review_same_count_counted_once() {
     b.ok(&["board", "new", "ns.s2", "--state", "inreview"]);
     b.next(&["ns", "stage", "status=findings", "count=2", "minors=0"]);
     b.next(&["ns", "stage", "status=findings", "count=2", "minors=0"]);
-    assert_eq!(review_lines(&b), ["review=2-open scope=stage round=1"]);
+    assert_eq!(
+        review_lines(&b),
+        ["review=2-open scope=stage stage=s2 round=1"]
+    );
 }
 
 /// RU-R-075 — gate 1 logs the spawn of the agent it sends the brief to.

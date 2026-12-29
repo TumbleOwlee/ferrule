@@ -197,7 +197,7 @@ pub const VOCABULARY: &[Event] = &[
     ev(Both, "note", V::None, P::None, &[], Text::Required),
     ev(Both, "moved=", V::OneOf(STATES), P::None, &[], Text::No)
         .by("ferrule board move <card> <state>"),
-    ev(Stage, "minor=", V::Any, P::None, &[], Text::Yes),
+    ev(Stage, "minors-fixed=", V::Any, P::None, &[], Text::Yes),
     ev(Stage, "minor-moved=", V::Any, P::None, &[], Text::Yes),
     ev(
         Stage,
@@ -214,7 +214,7 @@ pub const VOCABULARY: &[Event] = &[
         "tier=",
         V::OneOf(&["own", "batched", "skipped"]),
         P::None,
-        &["promoted"],
+        &["review", "promoted"],
         Text::No,
     )
     .by("ferrule stage tier <slug> <n>"),
@@ -325,10 +325,10 @@ pub const VOCABULARY: &[Event] = &[
         "review=",
         V::Any,
         P::None,
-        &["scope", "minors", "round"],
+        &["scope", "stage", "minors", "round"],
         Text::No,
     )
-    .by("ferrule gate next <slug> <stage|gate3> <status line>"),
+    .by("ferrule gate next <slug> <stage reviewed=s<n>|gate3> <status line>"),
     ev(
         Parent,
         "overturned",
@@ -1203,8 +1203,8 @@ mod tests {
             [arg(Some("reason"), "a b"), arg(Some("user"), "dl")]
         );
         assert_eq!(p.text, None);
-        let (name, p) = parse("minor=\"two words\" why");
-        assert_eq!(name, "minor=");
+        let (name, p) = parse("minor-moved=\"two words\" why");
+        assert_eq!(name, "minor-moved=");
         assert_eq!(p.value.as_deref(), Some("two words"));
         assert_eq!(p.text.as_deref(), Some("why"));
         let (name, p) = parse("bogus=x y z");
@@ -1263,7 +1263,7 @@ mod tests {
                 "follow-up",
                 "read",
                 "note",
-                "minor=",
+                "minors-fixed=",
                 "minor-moved=",
                 "files+=",
                 "spec-keep=",

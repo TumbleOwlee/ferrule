@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use clap::{Subcommand, ValueEnum};
 use ferrule_core::card::board::{self, Cause, State};
+use ferrule_core::card::typed::Name;
 use ferrule_core::card::vocab;
 use ferrule_core::config::Config;
 use ferrule_core::git;
@@ -246,6 +247,12 @@ Refusals:
                                  `ferrule board list`
   card-move=refused reason=<r> from=<s> to=<s> hint=<fix>
                                  The board forbids the move. Nothing changes.
+  card-move=refused reason=step  An important step was skipped. Carries
+                                 step=<name> and stage=s<n>. The hint names
+                                 who does it. Checked for a committed stage
+                                 moved to done, before reason=unverified. A
+                                 stage with a stop= line waits for
+                                 approved=stage
 Reasons:
   transition                     Not an allowed move for this kind of card. The
                                  hint names the moves allowed from its state:
@@ -695,6 +702,11 @@ fn move_card(card: &str, to: State, out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("card-move"));
     };
+    if to == State::Done
+        && let Some(skipped) = skipped_step(&s, card)?
+    {
+        return refuse(out, &skipped.refusal("card-move"));
+    }
     let cwd = std::env::current_dir()?;
     let contains = |c: &str, h: &str| git::is_ancestor(&cwd, c, h);
     match s.write(|w| w.move_card(card, to, &board::now(), &contains)) {
@@ -707,6 +719,27 @@ fn move_card(card: &str, to: State, out: &mut impl Write) -> io::Result<u8> {
             None => Err(internal(e)),
         },
     }
+}
+
+/// The step a committed stage in review lacks before it is done. Any other
+/// card gets the board's own answer.
+fn skipped_step(s: &Board, card: &str) -> io::Result<Option<steps::Skipped>> {
+    let id = board::CardId::parse(card);
+    let Some(n) = id.stage.and_then(|n| n.parse().ok()) else {
+        return Ok(None);
+    };
+    let layout = super::layout();
+    let config = Config::load(&layout.root).unwrap_or_default();
+    s.read(|r| {
+        let committed =
+            r.state(card)? == Some(State::InReview) && !r.events(card, &[Name::Commit])?.is_empty();
+        if !committed {
+            return Ok(None);
+        }
+        let point = steps::Point::StageDone(n);
+        steps::skipped(&r.run(&layout, id.run), &config, point)
+    })
+    .map_err(internal)
 }
 
 fn show(card: &str, part: &ShowPart, style: Option<Style>, out: &mut impl Write) -> io::Result<u8> {

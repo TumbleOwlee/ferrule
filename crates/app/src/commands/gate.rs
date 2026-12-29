@@ -110,9 +110,12 @@ Statuses each position takes:
   ci            ci=<exit code of gh pr checks>
   checks        done, none. The result files decide, not the status
 findings needs count=<n>. clean and findings count=0 need minors=<n>.
+At stage, a run with step checks needs reviewed=s<n>, the stage the reviewer
+read, for a batch its closing stage.
 The planner's ready after a plan review with minors carries minors=<n>, the
 number it fixed.
 Example: ferrule gate next <slug> gate2 status=ready file=plan.md
+         ferrule gate next <slug> stage reviewed=s2 status=clean minors=0
 
 Output, in order:
   logged: <event>       An event logged on the card. Repeating the newest
@@ -135,6 +138,8 @@ Why next=stop stops:
 Refusals, each ending in ` hint=<fix>`:
   run-next=refused reason=card                              exit 1
   run-next=refused reason=unknown at=<pos> status=<word>    exit 2
+  run-next=refused reason=reviewed at=stage                 exit 2
+      reviewed= is missing or names no stage of the run. Nothing is logged
   run-next=refused reason=step                              exit 1
       An important step was skipped. Carries step=<name>. The hint names who
       does it. Nothing is logged

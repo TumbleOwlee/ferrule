@@ -12,10 +12,23 @@ A stage with `review=none` has none.
 2. Spawn a fresh `fe-reviewer` with its scope:
    - Scope `stage s<n>`: base = the previous stage's commit (branch point for the first stage), or the newest `merge=` head on the parent card when that merge came after it and before this stage's commit.
    - Scope `batch s<a>,s<b>`: base = the commit before `s<a>`. The review reads the commits of every listed stage and the uncommitted fixes.
-3. Pass every stage or batch status line to `ferrule gate next {slug} stage <status line>`. A batch's stop prompt names its stages. Its answer:
+3. Pass every stage or batch status line to `ferrule gate next {slug} stage reviewed=s<n> <status line>`. A batch's stop prompt names its stages.
+   - `reviewed=` is the stage you had reviewed, for a batch its closing stage.
+
+   Its answer:
    - `fix` → the `count>0` list below.
    - `minors` → resume the stage's implementer with the verdict's minors (`ferrule guide show verify`). There is no review after the fix. Then comes the stage stop step printed below it.
    - `stage-stop` → the `Stage stop` rules below, forwarding the gauntlet line.
+
+### Lines the move to `done` needs
+
+The move to `done` needs each line that applies:
+
+| Command | Line it logs |
+|---|---|
+| `ferrule gate next` | `review=` |
+| `ferrule stage stop` | `auto=` or `stop=` |
+| `ferrule gate approve {slug} stage` | `approved=stage` |
 
 ### Findings
 
@@ -59,7 +72,7 @@ Its rules, first hit wins:
 4. a plan-marked stage
 
 - No rule holds → the run continues with no stop.
-- `s0` never stops.
+- `s0` never stops. For `s0`, `ferrule stage stop` always answers `auto`. Run it too.
 - A plan-marked stage stops after its review even with nothing to decide.
 
 **The last code stage** commits and pushes the stage, or its review fixes when it closes a batch, before gate 4, whether or not its stop is shown:
@@ -75,3 +88,6 @@ The commit and push below are those of `ferrule guide show stages --section 'Sta
 - `stop=<rule> reason=<word> [detail=…]`:
   1. `ferrule prompt render {slug} stage --stage s<n> --reason <word> [--detail …]`
   2. Approved → `ferrule gate approve {slug} stage`, then commit and push.
+  - Waived in advance by the user → skip the prompt, run `ferrule gate approve {slug} stage`, then commit and push.
+    - A waiver skips only the prompt. For `reason=verification` the by-hand check still runs and its outcome is reported.
+    - A general waiver never covers a `Needs user` item.

@@ -243,6 +243,21 @@ fn it_question_guide_sends_a_question_back_before_the_render() {
     );
 }
 
+/// GA-R-266, GA-R-267 — `s0` takes a stop decision too, and a waived stop
+/// skips the prompt only.
+#[test]
+fn it_stage_review_guide_passes_a_waived_stop() {
+    says(
+        "stage-review",
+        &[
+            "For `s0`, `ferrule stage stop` always answers `auto`. Run it too.",
+            "Waived in advance by the user → skip the prompt, run `ferrule gate approve demo stage`, then commit and push.",
+            "A waiver skips only the prompt. For `reason=verification` the by-hand check still runs and its outcome is reported.",
+            "A general waiver never covers a `Needs user` item.",
+        ],
+    );
+}
+
 /// The topic as the full-lane run `demo` reads it.
 fn topic(name: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();

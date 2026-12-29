@@ -51,6 +51,7 @@ ferrule board log <id> green
 ferrule board log <id> spec-delta <ID> <added|changed|dropped> origin=<user|review|impl> [quote="<the user's words>"] -- <≤ 8 words why>
 ferrule board log <id> checks=pass crates=<package,…>   |   checks=fail -- <one-line reason>
 ferrule board log <id> feedback=<n>
+ferrule board log <id> minors-fixed=<n>
 ferrule board log <id> stopped -- <what and why>
 ferrule board log <id> follow-up -- <what> — <where> — <why it matters>
 ferrule board log <id> note -- <text>
@@ -153,6 +154,9 @@ Never change an entry to make a failing test pass when the code is what is wrong
   2. Re-run the checks (`## Stage completion`).
   3. End turn on `status=inreview stage=s<n> delta=<n>`.
 - Minors in your brief are fixed before the commit, never skipped.
+  - After fixing them, log `minors-fixed=<n>` on your card with `ferrule board log`. `<n>` is the number fixed.
+  - After a batch review, log it on the card of the batch's closing stage.
+  - After a branch review, log it on the card of the stage you worked on last.
 
 ## PR feedback and conflicts
 

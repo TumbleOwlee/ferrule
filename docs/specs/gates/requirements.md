@@ -104,6 +104,14 @@
 
 **GA-R-103** — `ferrule gate next <slug> stage` logs `review=clean scope=stage` on the run card for a clean stage review and `review=clean scope=batch` for a clean batch review.
 
+**GA-R-281** — `ferrule gate next <slug> stage` names the stage of its status line's `reviewed=s<n>` in the `review=` line it logs. For a batch review the status line names the closing stage.
+
+**GA-R-282** — In a run that gets the refusal of GA-R-257, `ferrule gate next <slug> stage` refuses a status line without `reviewed=` with `reason=reviewed`, logging nothing.
+
+**GA-R-283** — `ferrule gate next <slug> stage` refuses a `reviewed=` that names no stage of the run with `reason=reviewed`, logging nothing.
+
+**GA-R-284** — A branch review's `review=` line names the run's highest-numbered stage while that stage is not `done`, and no stage otherwise.
+
 ## Review rules
 
 **GA-R-014** — The reviewer guide reads from the specs README only `Rules for writing specs`.
@@ -296,7 +304,9 @@
 
 **GA-R-267** — `ferrule board move <stage> done` refuses a stage whose last stop decision is a `stop=` line with `step=stage-approval` while no `approved=stage` follows that line. `ferrule gate approve <slug> stage` logs it on the run card when the user approves a stage.
 
-**GA-R-268** — `ferrule board move <stage> done` refuses with `step=minors` while the last `review=` line that names the stage has `minors=` above 0 and the stage's card has no `minors-fixed=` line after it.
+**GA-R-268** — `ferrule board move <stage> done` refuses with `step=minors` while the last `review=` line that names the stage has `minors=` above 0 and the stage's card has no `minors-fixed=` line after it, except as GA-R-285 says.
+
+**GA-R-285** — After a branch review, a later `minors-fixed=` line on any stage card of the run satisfies GA-R-268.
 
 **GA-R-269** — `ferrule gate next` at gate 2 and a re-plan refuses the planner's `ready` that follows a plan review with minor findings with `step=minors` while the status line has no `minors=`, the number of minors the planner fixed.
 

@@ -61,7 +61,7 @@ Tiers decide: `ferrule stage tier {slug} s<n>` names each stage's review point.
 
 1. Green: card → `inreview`, and the answer is `status=inreview stage=s<n>`.
 2. The orchestrator runs the stage checks (*Stage rules*).
-3. Then it runs `ferrule stage tier {slug} s<n>`, which prints `tier=<t> review=<point>`. Go on with the list for its `review=`.
+3. Then it runs `ferrule stage tier {slug} s<n>`, which prints `tier=<t> review=<point>`. It logs `tier=`. The move to `done` needs it. Go on with the list for its `review=`.
 
 **`review=stage`**:
 1. Run the per-stage review (`ferrule guide show stage-review`).

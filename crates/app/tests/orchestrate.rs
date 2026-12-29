@@ -222,6 +222,9 @@ impl Project {
             &card,
             &[&format!("commit={sha}")],
         );
+        // What `stage tier` logs: without it the stage does not move to done.
+        let tier = ["tier=own", "review=none"];
+        seed_log(&self.root, "2026-10-05T09:00", &card, &tier);
         sha
     }
 }
@@ -757,6 +760,8 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     let done = p.in_wt(&["stage", "commit", "demo.s1", "-m", "Add backoff"]);
     assert!(done.starts_with("commit=done sha="), "{done}");
     p.ok(&["pr", "push", "demo"]);
+    let tier = ["tier=own", "review=none"];
+    seed_log(&p.root, "2026-10-05T09:00", "demo.s1", &tier);
     p.ok(&["board", "move", "demo.s1", "done"]);
 
     // s2, the parent in review.
@@ -787,6 +792,7 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     assert!(done.starts_with("commit=done sha="), "{done}");
     let pushed = p.ferrule(&["pr", "push", "demo"]).text();
     assert!(pushed.starts_with("push=done sha="), "{pushed}");
+    seed_log(&p.root, "2026-10-05T09:00", "demo.s2", &tier);
     p.ok(&["board", "move", "demo.s2", "done"]);
     let g4 = p.ferrule(&["gate", "approve", "demo", "gate4"]).text();
     assert!(g4.starts_with("approve=done gate=gate4"), "{g4}");

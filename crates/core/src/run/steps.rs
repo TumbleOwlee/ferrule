@@ -4,11 +4,12 @@
 use crate::artifacts::{self, Artifact, By};
 use crate::card::board::Event;
 use crate::card::entry::Entry;
-use crate::card::typed::{Name, Typed};
+use crate::card::typed::{Name, Review, Typed};
 use crate::config::Config;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::run::Error;
+use crate::run::gate;
 use crate::run::next;
 use crate::run::record::RunRecord;
 use crate::store::{self, Board};
@@ -24,11 +25,28 @@ pub enum Step {
     PlanReview,
     /// The minor findings of a review, fixed.
     Minors,
+    /// A stage's tier and review point.
+    Tier,
+    /// The review of a stage at a review point.
+    Review,
+    /// The decision whether a reviewed stage stops.
+    StopDecision,
+    /// The user's approval of a stopped stage.
+    StageApproval,
 }
 
 impl Step {
     /// Every step ferrule checks.
-    pub const ALL: [Step; 4] = [Step::Causes, Step::Answers, Step::PlanReview, Step::Minors];
+    pub const ALL: [Step; 8] = [
+        Step::Causes,
+        Step::Answers,
+        Step::PlanReview,
+        Step::Minors,
+        Step::Tier,
+        Step::Review,
+        Step::StopDecision,
+        Step::StageApproval,
+    ];
 
     /// The word after `step=`.
     #[must_use]
@@ -38,6 +56,10 @@ impl Step {
             Step::Answers => "answers",
             Step::PlanReview => "plan-review",
             Step::Minors => "minors",
+            Step::Tier => "tier",
+            Step::Review => "review",
+            Step::StopDecision => "stop-decision",
+            Step::StageApproval => "stage-approval",
         }
     }
 
@@ -48,7 +70,11 @@ impl Step {
             Step::Causes => &["causes=<n>"],
             Step::Answers => &["(user)"],
             Step::PlanReview => &["plan-review="],
-            Step::Minors => &["minors=<n>"],
+            Step::Minors => &["minors-fixed=<n>", "minors=<n>"],
+            Step::Tier => &["tier="],
+            Step::Review => &["review="],
+            Step::StopDecision => &["stop="],
+            Step::StageApproval => &["approved=stage"],
         }
     }
 }
@@ -89,6 +115,8 @@ pub enum Point<'a> {
     },
     /// A gate 2 or re-plan stop or notice.
     PlanStop,
+    /// This stage is about to move to done.
+    StageDone(u32),
 }
 
 /// A step a run went past without its line.
@@ -102,6 +130,8 @@ pub struct Skipped {
     pub stage: Option<u32>,
     /// The run's slug.
     pub slug: String,
+    /// The stage is the run's last one, which the branch review reviews.
+    pub last: bool,
 }
 
 impl Skipped {
@@ -109,6 +139,7 @@ impl Skipped {
     #[must_use]
     pub fn refusal(&self, verb: &'static str) -> Refusal {
         let Skipped { line, slug, .. } = self;
+        let stage = self.stage.unwrap_or_default();
         let hint = match self.step {
             Step::Answers => format!(
                 "resume the agent that asked: append one `{line}` line to decisions.md per answer of the user, then answer again"
@@ -116,9 +147,27 @@ impl Skipped {
             Step::PlanReview => format!(
                 "`ferrule gate next {slug} <gate2|replan> <status line>` with the plan reviewer's line logs {line}: spawn fe-reviewer first, scope `plan`, or `plan from s<n>` at a re-plan"
             ),
-            Step::Minors => {
+            Step::Minors if self.stage.is_none() => {
                 format!("resume fe-planner: fix the minors, then answer `status=ready` with {line}")
             }
+            Step::Minors => format!(
+                "resume fe-implementer: fix the minors, then log {line} on card {slug}.s{stage}"
+            ),
+            Step::Tier => {
+                format!("`ferrule stage tier {slug} s{stage}` logs {line} on the stage card")
+            }
+            Step::Review if self.last => format!(
+                "`ferrule gate next {slug} gate3 <status line>` with the branch review's clean line logs {line}: review the branch and fix its findings first"
+            ),
+            Step::Review => format!(
+                "`ferrule gate next {slug} stage reviewed=s{stage} <status line>` with the reviewer's clean line logs {line}: review the stage and fix its findings first"
+            ),
+            Step::StopDecision => format!(
+                "`ferrule stage stop {slug} s{stage} --threads <n>` logs auto= or {line} on the stage card"
+            ),
+            Step::StageApproval => format!(
+                "`ferrule gate approve {slug} stage` logs {line}, once the stage stop is answered"
+            ),
             Step::Causes => format!(
                 "resume fe-prober: list the causes in diagnosis.md, then `ferrule run causes {slug}` logs {line} on the run card"
             ),
@@ -163,13 +212,124 @@ pub fn skipped(
             .iter()
             .any(|e| matches!(e.typed(), Typed::PlanReview(_))))
         .then_some(Step::PlanReview),
+        Point::StageDone(n) => undone(run, n)?,
     };
-    Ok(step.map(|step| Skipped {
-        step,
-        line: step.leaves()[0],
-        stage: None,
-        slug: run.slug().to_owned(),
+    let last = match point {
+        Point::StageDone(n) => is_last(run, n)?,
+        _ => false,
+    };
+    Ok(step.map(|step| {
+        let (line, stage) = match point {
+            // The planner names its minors, the implementer logs them.
+            Point::AgentReady { .. } if step == Step::Minors => (step.leaves()[1], None),
+            Point::StageDone(n) => (step.leaves()[0], Some(n)),
+            _ => (step.leaves()[0], None),
+        };
+        Skipped {
+            step,
+            line,
+            stage,
+            slug: run.slug().to_owned(),
+            last,
+        }
     }))
+}
+
+/// Whether no stage of the run comes after `n`, among its cards and in its
+/// plan: a re-plan may list a stage that has no card yet.
+fn is_last(run: &RunRecord<'_>, n: u32) -> Result<bool, store::Error> {
+    let plan = std::fs::read_to_string(run.artifacts().path(Artifact::Plan)).unwrap_or_default();
+    Ok(run.stages()?.iter().all(|c| c.n <= n) && gate::plan_stages(&plan).iter().all(|s| s.n <= n))
+}
+
+/// The first step stage `n` lacks before it is done.
+fn undone(run: &RunRecord<'_>, n: u32) -> Result<Option<Step>, store::Error> {
+    let slug = run.slug();
+    let card = format!("{slug}.s{n}");
+    let lines = run.reader().run_events(
+        slug,
+        &[
+            Name::Commit,
+            Name::Replan,
+            Name::Review,
+            Name::Tier,
+            Name::MinorsFixed,
+            Name::Auto,
+            Name::StageStop,
+            Name::Approved,
+        ],
+    )?;
+    let on_stage = || lines.iter().rev().filter(|e| e.card == card);
+    let on_run = || lines.iter().rev().filter(|e| e.card == slug);
+
+    // A re-planned stage may have the number of the one it replaces, so a
+    // review from before that re-plan is not its own. A stage committed
+    // before a re-plan was kept by it.
+    let committed = lines
+        .iter()
+        .find(|e| e.card == card && matches!(e.typed(), Typed::Commit { .. }))
+        .map(|e| e.id);
+    let replaced = on_run()
+        .filter(|e| committed.is_none_or(|c| e.id < c))
+        .find_map(|e| match e.typed() {
+            Typed::Replan { from: Some(from) } => {
+                let from: u32 = from.strip_prefix('s')?.parse().ok()?;
+                (from <= n).then_some(e.id)
+            }
+            _ => None,
+        });
+    let name = format!("s{n}");
+    let review = on_run()
+        .filter(|e| replaced.is_none_or(|id| e.id > id))
+        .find_map(|e| match e.typed() {
+            Typed::Review {
+                result,
+                scope,
+                stage,
+                minors,
+                ..
+            } if stage == Some(name.as_str()) => {
+                let branch = !matches!(scope, Some("stage" | "batch"));
+                Some((e.id, result, minors, branch))
+            }
+            _ => None,
+        });
+
+    let tier = on_stage().find_map(|e| match e.typed() {
+        Typed::Tier { review, .. } => Some(review),
+        _ => None,
+    });
+    let Some(point) = tier else {
+        return Ok(Some(Step::Tier));
+    };
+    let due = matches!(point, Some("stage" | "batch"));
+    if due && !review.is_some_and(|(_, result, ..): (i64, Review<'_>, _, _)| result.settles()) {
+        return Ok(Some(Step::Review));
+    }
+    // Whatever the tier: the branch review may name a last stage without a
+    // review point of its own.
+    if let Some((id, _, Some(1..), branch)) = review {
+        // A branch review's minors may lie in any stage, so its fix may be
+        // logged on any stage card.
+        let fixed = lines.iter().any(|e| {
+            e.id > id && matches!(e.typed(), Typed::MinorsFixed(_)) && (branch || e.card == card)
+        });
+        if !fixed {
+            return Ok(Some(Step::Minors));
+        }
+    }
+    let decision = on_stage().find(|e| matches!(e.typed(), Typed::Auto | Typed::StageStop(_)));
+    let Some(decision) = decision else {
+        return Ok(due.then_some(Step::StopDecision));
+    };
+    let Typed::StageStop(rule) = decision.typed() else {
+        return Ok(None);
+    };
+    let approved =
+        on_run().any(|e| e.id > decision.id && matches!(e.typed(), Typed::Approved("stage")));
+    // An open question of the last stage's review is asked at gate 4's stop.
+    let waits_for_gate4 = rule == "1" && run.stages()?.iter().all(|c| c.n <= n);
+    Ok((!approved && !waits_for_gate4).then_some(Step::StageApproval))
 }
 
 /// How many `(user)` decisions `decisions.md` holds.

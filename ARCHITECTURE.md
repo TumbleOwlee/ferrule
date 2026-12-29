@@ -157,7 +157,7 @@ sequenceDiagram
     F->>F: push-level gauntlet steps
     F->>H: git push, open or update the PR
     F->>B: pushed=sha
-    A->>F: gate next slug stage status
+    A->>F: gate next slug stage reviewed=s<n> status
     F-->>A: next step and guide topic
 ```
 
