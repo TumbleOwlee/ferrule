@@ -192,7 +192,7 @@ pub fn parse_card_id(s: &str) -> Result<String, String> {
 }
 
 /// Parent fields an older board may carry: import skips them.
-const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "with-arch", "with-plan"];
+const RETIRED_FIELDS: &[&str] = &["gate3", "lane", "upstream", "with-arch", "with-plan"];
 
 /// Stage fields an older board may carry: import skips them.
 const RETIRED_STAGE_FIELDS: &[&str] = &["worktree"];
@@ -213,7 +213,6 @@ pub const PARENT_FIELDS: &[&str] = &[
     "gate2",
     "gate4",
     "split",
-    "upstream",
     "artifacts",
     "worktree",
     "named-issue",
@@ -229,7 +228,7 @@ pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "s
 /// Frontmatter keys only ferrule commands give a value, each with the
 /// command that does: a hand-set one would approve a gate or point
 /// cleanup's `git worktree remove` and `git branch -D` elsewhere. Clearing
-/// one stays open.
+/// one stays open, except `steps`.
 pub const FERRULE_FIELDS: &[(&str, &str)] = &[
     ("steps", "ferrule run init <slug>"),
     ("gate2", "ferrule gate approve <slug> gate2"),
@@ -262,6 +261,13 @@ pub fn field_owner(key: &str) -> Option<&'static str> {
         .iter()
         .find(|(k, _)| *k == key)
         .map(|(_, by)| *by)
+}
+
+/// Whether an empty value may clear `key`. `steps` turns on the step checks
+/// of a run, so it stays.
+#[must_use]
+pub fn clearable(key: &str) -> bool {
+    key != "steps"
 }
 
 /// The `hint=` of a refused field: the keys a stage or a parent card
@@ -1768,7 +1774,7 @@ mod tests {
     use super::testing::{
         create, event_args, events, field, fields, insert_body, last_event, last_logged,
         last_pushed, last_value, log, log_lines, move_card, pass_shas, rebased_since_push, record,
-        reworded_ids, run_events, run_log_lines, stages, state, verified_shas,
+        reworded_ids, run_events, run_log_lines, set, stages, state, verified_shas,
     };
     use super::*;
 
@@ -1833,6 +1839,31 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// BO-E-018 — a stored `upstream` of a run card still prints, moves and
+    /// is dumped.
+    #[test]
+    fn ut_a_stored_upstream_still_prints() {
+        let mut s = store();
+        create(&mut s, "r", State::Open, &[], "t").unwrap();
+        s.raw()
+            .execute(
+                "INSERT INTO card_fields (card, pos, key, value) VALUES ('r', 9, 'upstream', '[o/r#1]')",
+                [],
+            )
+            .unwrap();
+        set(&mut s, "r", "gate2", "2026-01-01").unwrap();
+        move_card(&mut s, "r", State::InProgress, "t", &|_, _| true).unwrap();
+        set(&mut s, "r", "branch", "b").unwrap();
+        let shown = s.read(|r| r.show("r")).unwrap().unwrap();
+        assert!(shown.contains("upstream: [o/r#1]"), "{shown}");
+        assert_eq!(fields(&s, "r").unwrap()[0].0, "upstream");
+        let dumped = s
+            .read(|r| crate::card::dump::dump(r, Some("r"), &State::ALL, false))
+            .unwrap();
+        let json = serde_json::to_string(&dumped).unwrap();
+        assert!(json.contains(r#""upstream":"[o/r#1]""#), "{json}");
     }
 
     /// BO-E-016 — a `worktree` value a stage card holds cannot be cleared.

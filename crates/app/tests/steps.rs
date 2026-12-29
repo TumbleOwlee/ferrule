@@ -771,9 +771,7 @@ fn it_board_move_checks_its_step_with_an_unreadable_config() {
     std::fs::write(root.join(".ferrule/ferrule.toml"), "not toml [").unwrap();
     waits(root, 1, "tier");
     logged(root, "r.s1", "tier=own review=none");
-    // The move goes through. The PR body sync after it still needs the
-    // config, so the exit code is not asserted.
-    done(root, 1);
+    assert_eq!(done(root, 1), "exit=0");
     let state = ferrule(root, &["board", "field", "r.s1", "state"]);
     assert_eq!(state, "done\nexit=0");
 }
@@ -1186,4 +1184,83 @@ fn it_a_split_noted_twice_counts_once() {
     goes_through(&gate4(root));
     split(root, "noted", "TCP keepalive");
     holds(root, "split");
+}
+
+/// GA-R-290 — `board set` cannot clear the field that turns the step checks
+/// on. Other fields ferrule sets still clear, and `board new` takes an empty
+/// value.
+#[test]
+fn it_board_set_cannot_clear_the_steps_field() {
+    let dir = started();
+    let root = dir.path();
+    let before = card(root);
+    for args in [&["steps="][..], &["gate4=", "steps="]] {
+        let mut call = vec!["board", "set", "r"];
+        call.extend(args);
+        assert_eq!(
+            ferrule(root, &call),
+            "card-set=reject reason=owned key=steps hint=steps stays set: it turns on the step \
+             checks of the run\nexit=2"
+        );
+    }
+    assert_eq!(card(root), before);
+    let refusal = ferrule(root, &REPRODUCE);
+    assert!(refusal.contains("reason=step step=causes"), "{refusal}");
+
+    let others = [
+        "gate2=",
+        "gate4=",
+        "live-repo=",
+        "plan-stop=",
+        "branch=",
+        "worktree=",
+        "issue=",
+        "named-issue=",
+        "milestone=",
+        "slice=",
+        "pr=",
+    ];
+    for key in others {
+        assert_eq!(
+            ferrule(root, &["board", "set", "r", key]),
+            "exit=0",
+            "{key}"
+        );
+    }
+    seed_card(root, "r.s1", "open", &["tier=own"]);
+    assert_eq!(ferrule(root, &["board", "set", "r.s1", "tier="]), "exit=0");
+    let new = ["board", "new", "q", "steps="];
+    assert_eq!(ferrule(root, &new), "exit=0");
+}
+
+/// GW-E-068, GW-E-069 — a card move stands when the config cannot be read.
+/// The error goes to stderr, and only a run with a PR prints `pr-body=`.
+#[test]
+fn it_a_move_stands_with_an_unreadable_config() {
+    for (pr, want) in [(Some("pr=34"), "pr-body=failed\n"), (None, "")] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let fields: Vec<&str> = pr.into_iter().collect();
+        seed_card(root, "r", "inprogress", &fields);
+        seed_card(root, "r.s1", "inreview", &[]);
+        seed_log(root, NOW, "r.s1", &["commit=abc0001"]);
+        seed_log(root, NOW, "r", &["pushed=abc0001"]);
+        std::fs::write(root.join(".ferrule/ferrule.toml"), "not toml [").unwrap();
+        let out = Run::new(["board", "move", "r.s1", "done"])
+            .env("CLAUDE_PROJECT_DIR", root)
+            .env("FERRULE_NOW", NOW)
+            .cwd(root)
+            .output();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), want);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.starts_with("pr body: ") && error.contains("ferrule.toml"),
+            "{error}"
+        );
+        assert_eq!(
+            ferrule(root, &["board", "field", "r.s1", "state"]),
+            "done\nexit=0"
+        );
+    }
 }

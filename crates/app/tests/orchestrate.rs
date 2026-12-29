@@ -7777,3 +7777,26 @@ fn it_a_waiting_split_is_filed_after_the_plan() {
         "{next}"
     );
 }
+
+/// GW-E-068, GW-E-069 — a replan approval stands when the config cannot be
+/// read: it prints `pr-body=failed`, exits 0 and names the file on stderr.
+#[test]
+fn it_a_replan_approval_stands_with_an_unreadable_config() {
+    let p = published_replan();
+    std::fs::write(p.root.join(".ferrule/ferrule.toml"), "not toml [").unwrap();
+    let out = p
+        .ferrule(&["stage", "replan", "demo", "approve", "--stops", "s1"])
+        .output();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.starts_with("replan=approved ") && text.ends_with("\npr-body=failed\n"),
+        "{text}"
+    );
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.starts_with("pr body: ") && error.contains("ferrule.toml"),
+        "{error}"
+    );
+    assert_eq!(p.field("demo.s1", "stop"), "yes");
+}

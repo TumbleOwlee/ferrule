@@ -118,12 +118,12 @@ Stage field `title` = the stage's display name, from the `## Shared` stage table
 | `gate2` | Approval date | `ferrule gate approve` |
 | `gate4` | Approval date, removed by `ferrule stage replan {slug} start` | `ferrule gate approve` |
 | `split: [<n>, …]` | Issues split off | `ferrule issue post` |
-| `upstream: [<repo>#<n>, …]` | Issues in upstream repositories. No ferrule command reads it | `ferrule board set` |
 | `diagnosis` | `reproduced`, `not-reproduced` or `skipped`, on the run of a bug fix | `ferrule board set` |
 | `steps` | `checked`: ferrule refuses the step after a skipped one | `ferrule run init` |
 
 - `ferrule board field {slug} <field>` reads one field.
 - `ferrule board set` refuses a value for `gate2`, `gate4`, `branch`, `worktree`, `issue`, `named-issue`, `pr`, `milestone`, `slice`, `plan-stop`, `live-repo` and `steps`, which only ferrule's own commands set.
+  - It cannot clear `steps` either.
 - A field never holds the goal or normative text. The issue holds the goal, and `{run_dir}` the spec.
 
 ### States

@@ -347,7 +347,7 @@ pub const VOCABULARY: &[Event] = &[
     ),
     ev(Parent, "rebuild", V::None, P::None, &["reason"], Text::No)
         .by("ferrule run rebuild <issue> <pr>"),
-    ev(Parent, "follow-ups=", V::Any, P::None, &[], Text::No).by("ferrule pr push <slug>"),
+    ev(Parent, "follow-ups=", V::Any, P::None, &[], Text::No).by("ferrule pr publish <slug>"),
     ev(
         Parent,
         "posted=",

@@ -516,7 +516,7 @@ fn it_new_and_set_validate_fields() {
     seed_set(p, "r", &["gate2=2026-10-03", "pr=7"]);
     assert_eq!(
         run(&["board", "set", "r", "split=[5]", "color=red"]),
-        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, upstream, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis, steps\nexit=2"
+        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis, steps\nexit=2"
     );
     assert_eq!(run(&["board", "field", "r", "issue"]), "exit=0");
     assert_eq!(run(&["board", "set", "r", "split="]), "exit=0");
@@ -1452,5 +1452,42 @@ fn it_run_card_takes_the_diagnosis_field() {
     assert_eq!(
         ferrule(p.path(), &["board", "field", "demo", "diagnosis"]).text(),
         "reproduced\nexit=0"
+    );
+}
+
+/// BO-E-017 — import loads a run card without its `upstream` field.
+#[test]
+fn it_import_skips_the_upstream_of_a_run_card() {
+    let board = tempfile::tempdir().unwrap();
+    std::fs::create_dir(board.path().join("inprogress")).unwrap();
+    std::fs::write(
+        board.path().join("inprogress/demo.md"),
+        "---\nid: demo\nupstream: [o/r#1]\nbranch: b\n---\n",
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let run = |args: &[&str]| ferrule(p, args).text();
+
+    assert_eq!(
+        run(&["board", "import", board.path().to_str().unwrap()]),
+        "import=ok cards=1\nexit=0"
+    );
+    assert_eq!(run(&["board", "field", "demo", "upstream"]), "exit=0");
+    assert_eq!(run(&["board", "field", "demo", "branch"]), "b\nexit=0");
+}
+
+/// A hand-logged `follow-ups=` line is refused naming the command that logs
+/// it.
+#[test]
+fn it_a_hand_logged_follow_ups_line_names_pr_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    new(p, &["r"]);
+    let out = ferrule(p, &["board", "log", "r", "follow-ups=[1]"]).text();
+    assert!(out.contains("reason=owner"), "{out}");
+    assert!(
+        out.ends_with("`ferrule pr publish <slug>`\nexit=2"),
+        "{out}"
     );
 }

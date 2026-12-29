@@ -185,7 +185,7 @@ Fields (`ferrule board set` takes the same):
                                  files, branch and stop itself.
   parent card <slug>             kind, epic, slices, issue, pr, branch,
                                  gate1, skipped, arch, no-arch, gate2, gate4,
-                                 split, upstream, artifacts, worktree. The workflow
+                                 split, artifacts, worktree. The workflow
                                  sets these itself, so do not set them by
                                  hand: gate1, arch, gate2 and
                                  gate4 (`ferrule gate approve`), branch
@@ -222,8 +222,9 @@ Refusals:
   card-set=reject reason=owned key=<k>
                                  Only a ferrule command gives <k> a value
                                  (gate2, gate4, branch, worktree,
-                                 issue, pr). The hint names it. `<k>=`
-                                 clears one. Nothing is written
+                                 issue, pr, steps). The hint names it.
+                                 `<k>=` clears one, except steps.
+                                 Nothing is written
 Every refusal ends in `hint=<fix>`.
 Exit codes: 0 ok, 1 refused (card), 2 rejected input, 4 internal error.
 See: ferrule guide show board";
@@ -240,7 +241,8 @@ Output:
   pr-body=refused reason=no-merge-risk hint=<fix>
                                  pr.md of a published PR has no `## Merge risk`
                                  section. The PR keeps its body.
-  pr-body=failed                 The host could not be reached. The move
+  pr-body=failed                 The host could not be reached or
+                                 ferrule.toml is unreadable. The move
                                  stands (details on stderr).
 Refusals:
   card-move=refused reason=card  No such card. Check it with
@@ -892,19 +894,25 @@ fn bad_key(verb: &'static str, key: &str, card: &str) -> Refusal {
         .exit(Exit::Usage)
 }
 
-/// A value for a key only ferrule commands set, refused naming the
-/// command. Clearing one is not refused. A key the card's kind does not take
-/// is skipped: the board refuses it as a key.
+/// A value for a key only ferrule commands set, refused naming the command.
+/// `board set` may clear such a key unless the board says it stays. A key
+/// the card's kind does not take is skipped: the board refuses it as a key.
 fn owned(verb: &'static str, card: &str, fields: &[(String, String)]) -> Option<Refusal> {
     let id = board::CardId::parse(card);
     let mut taken = fields.iter().filter(|(k, _)| board::allowed(&id, k));
     taken.find_map(|(k, v)| {
-        let by = board::field_owner(k).filter(|_| !v.is_empty())?;
+        let hint = if !v.is_empty() {
+            format!("only ferrule sets {k}, with `{}`", board::field_owner(k)?)
+        } else if verb == "card-set" && !board::clearable(k) {
+            format!("{k} stays set: it turns on the step checks of the run")
+        } else {
+            return None;
+        };
         Some(
             Refusal::new(verb, "owned")
                 .reject()
                 .field("key", k)
-                .hint(format!("only ferrule sets {k}, with `{by}`"))
+                .hint(hint)
                 .exit(Exit::Usage),
         )
     })
@@ -1016,8 +1024,20 @@ pub(crate) fn run_on<T>(
 /// run has a PR. A failure to reach the host does not undo the move.
 #[allow(clippy::redundant_closure_for_method_calls)]
 pub(crate) fn sync_body(s: &mut Board, card: &str, out: &mut impl Write) -> io::Result<()> {
-    let config = super::config()?;
-    match run_on(s, &config, publish::run_of(card), |r| r.sync_body()) {
+    let run = publish::run_of(card);
+    // The card has moved by now, so a config that cannot be read fails the
+    // sync, not the command.
+    let config = match super::config() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("pr body: {e}");
+            if s.read(|r| r.field(run, "pr")).map_err(internal)?.is_some() {
+                writeln!(out, "pr-body=failed")?;
+            }
+            return Ok(());
+        }
+    };
+    match run_on(s, &config, run, |r| r.sync_body()) {
         Ok(Some(sync)) => writeln!(out, "{sync}"),
         Ok(None) => Ok(()),
         Err(e) => {

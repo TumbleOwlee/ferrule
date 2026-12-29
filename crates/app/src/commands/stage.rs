@@ -226,7 +226,9 @@ Output:
   pr-body=refused reason=no-merge-risk hint=<fix>
                                    pr.md of a published PR has no `## Merge risk`
                                    section. The PR keeps its body
-  pr-body=failed                   The sync failed (details on stderr)
+  pr-body=failed                   The host could not be reached or
+                                   ferrule.toml is unreadable. The approval
+                                   stands (details on stderr)
 Refusals:
   replan=refused reason=card       No such run. Check the slug with
                                    `ferrule board list`
