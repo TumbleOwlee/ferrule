@@ -16,6 +16,10 @@
 
 <!-- include: planner-output -->
 
+## Test quality
+
+<!-- include: test-quality -->
+
 ## Re-plan
 
 Spawned with `mode=replan from=s<n>`: `ferrule guide show planner-replan` replaces this guide.

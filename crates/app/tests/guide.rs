@@ -2516,3 +2516,129 @@ fn it_competing_designs_brief_the_goal_of_a_non_behavior_run() {
         &["/spec-diff.md` (non-behavior change: the goal verbatim), your number `k`"],
     );
 }
+
+/// GA-R-226, GA-R-227, GA-R-228, GA-R-229 — the planner, implementer and
+/// reviewer guides state the same test quality rules.
+#[test]
+fn it_planner_implementer_and_reviewer_state_the_test_quality_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let rules = |topic: &str| {
+        ok(
+            root,
+            &[
+                "guide",
+                topic,
+                "--slug",
+                "demo",
+                "--section",
+                "Test quality",
+            ],
+        )
+    };
+    let planner = rules("planner");
+    for p in [
+        "A test goes through the public interface its callers use, never through a private helper.",
+        "come from the spec or a known literal, never from a computation like the one under test.",
+        "stand only at system boundaries, such as a network, a clock or another program.",
+        "A mock behaves as the real dependency does, its failures included.",
+    ] {
+        assert!(planner.contains(p), "missing {p}\n{planner}");
+    }
+    for topic in ["planner-replan", "implementer", "reviewer"] {
+        assert_eq!(rules(topic), planner, "{topic}");
+    }
+}
+
+/// GA-R-230, GA-R-231 — the reviewer rates a self-computed expected value a
+/// major and every other breach of the test rules a minor.
+#[test]
+fn it_reviewer_guide_rates_breaches_of_the_test_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let axes = ok(
+        root,
+        &[
+            "guide",
+            "reviewer",
+            "--slug",
+            "demo",
+            "--section",
+            "Axes, reported separately",
+        ],
+    );
+    for p in [
+        "**Tests** — every test the diff adds or changes follows `## Test quality`.",
+        "A test that computes its expected value the way the code does is a major: it cannot fail.",
+        "Every other breach is a minor.",
+    ] {
+        assert!(axes.contains(p), "missing {p}\n{axes}");
+    }
+}
+
+/// GA-R-232 — the plan names the interface each test goes through.
+#[test]
+fn it_planner_guide_names_the_interface_of_each_test() {
+    says(
+        "planner",
+        &[
+            "ID→test table that names for each test the interface it goes through (scenarios included:",
+        ],
+    );
+}
+
+/// GA-R-233, GA-R-234 — the planner cuts stages end to end and a wide rename
+/// into add, move and delete.
+#[test]
+fn it_planner_guide_states_the_stage_cut() {
+    says(
+        "planner",
+        &[
+            "Prefer stages that each work from end to end, from the interface down to the data and with their tests, over stages that each build one layer.",
+            "add the new form, move the callers, delete the old form. The project builds after each.",
+        ],
+    );
+}
+
+/// GA-R-235 — the plan review checks the stage cut.
+#[test]
+fn it_plan_review_checks_the_stage_cut() {
+    says(
+        "reviewer-plan",
+        &[
+            "a stage that builds only one layer, where an end-to-end cut was possible, is a finding",
+            "a wide rename adds the new form, moves the callers and deletes the old form, in that order",
+            "every test names the interface it goes through",
+        ],
+    );
+}
+
+/// GA-R-249 — the architect's offer names one constraint per configured model,
+/// so it states as many drafts as are spawned.
+#[test]
+fn it_architect_guide_asks_for_one_constraint_per_configured_model() {
+    let show = |topic: &str, config: Option<&str>| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        seed_card(root, "demo", "open", &[]);
+        if let Some(config) = config {
+            std::fs::write(root.join(".ferrule/ferrule.toml"), config).unwrap();
+        }
+        ok(root, &["guide", "show", topic, "--slug", "demo"])
+    };
+    for topic in ["architect", "architect-epic"] {
+        for (config, models) in [
+            (None, "opus, fable"),
+            (
+                Some("[design]\nmodels = [\"a\", \"b\", \"c\"]\n"),
+                "a, b, c",
+            ),
+        ] {
+            let text = show(topic, config);
+            let want = format!("give one constraint per model of `{models}`, so one draft each");
+            assert!(text.contains(&want), "{topic}: missing {want}\n{text}");
+        }
+    }
+}

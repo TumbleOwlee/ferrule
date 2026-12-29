@@ -24,7 +24,7 @@ A question that only trying can settle may offer a small throwaway prototype as 
 
 A new interface is **major** when it is public surface or has at least two callers or implementations, and you see at least two workable shapes for it. For a major one, offer competing designs as a question of the batch:
 - name the interface and its callers
-- give three constraints, one per possible draft, for example the fewest entry points, the simplest call for the most common caller, and the most room for extension
+- give one constraint per model of `{models}`, so one draft each, such as the fewest entry points, the simplest call for the most common caller or the most room for extension
 - options: a) draft competing designs, b) go on with your own design
 
 Nothing is drafted unless the user picks a). You are then resumed with the `design-<k>.md` files. Compare them in the next `question.md`: what each does best, what it costs, which one you recommend. A model that was unavailable has no file: say so there. Go on with the design the user picks.

@@ -26,7 +26,13 @@ Scope `plan` or `plan from s<n>`: `ferrule guide show reviewer-plan` replaces th
 
 <!-- include: id-citation -->
 
+**Tests** — every test the diff adds or changes follows `## Test quality`. A test that computes its expected value the way the code does is a major: it cannot fail. Every other breach is a minor.
+
 **Docs currency** — top-level docs the diff's behavior touches still match: README.md (flags, config keys, protocols/modes, setup), ARCHITECTURE.md (crate graph, data flow, concurrency), PRD.md (scope), CONTRIBUTING.md (workflow). Scoped to what this change affects, not a full audit. Stale doc = finding. Text for people the diff adds or changes, `docs/specs/` and help texts included, follows `## Text for people`; a violation is a minor, naming the passage and its fix.
+
+## Test quality
+
+<!-- include: test-quality -->
 
 ## Spec changes
 
