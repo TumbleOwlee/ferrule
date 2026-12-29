@@ -128,7 +128,7 @@ pub fn waiting(events: &[Event]) -> Option<&Event> {
         .enumerate()
         .rev()
         .find(|(_, e)| matches!(e.typed(), Typed::Stop { .. }))?;
-    let Typed::Stop { kind, gate } = stop.typed() else {
+    let Typed::Stop { kind, gate, .. } = stop.typed() else {
         return None;
     };
     let later = &events[at + 1..];
@@ -198,7 +198,7 @@ fn live(
         let waiting = match waiting(&events) {
             Some(stop) => {
                 let (kind, gate) = match stop.typed() {
-                    Typed::Stop { kind, gate } => {
+                    Typed::Stop { kind, gate, .. } => {
                         (kind.map(str::to_owned), gate.map(str::to_owned))
                     }
                     _ => (None, None),

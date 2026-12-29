@@ -6,6 +6,7 @@ Every decision of the run, asked or settled alone, is one line appended to `{run
 - A reversal line's why starts `supersedes "<earlier choice>"`.
 - A later line with the same `[spec <ID>]` tag supersedes too.
 - A superseded line is left out of the next `Confirm:`.
+- Each answer of the user is one `(user)` line. Append it before you answer `ready` or `no-diff`.
 
 ```
 - <choice> (<user | chosen>) [<scope | spec <ID> | design | process>] — <≤ 1 line why> · <author | architect | planner | implementer>

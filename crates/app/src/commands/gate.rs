@@ -110,6 +110,8 @@ Statuses each position takes:
   ci            ci=<exit code of gh pr checks>
   checks        done, none. The result files decide, not the status
 findings needs count=<n>. clean and findings count=0 need minors=<n>.
+The planner's ready after a plan review with minors carries minors=<n>, the
+number it fixed.
 Example: ferrule gate next <slug> gate2 status=ready file=plan.md
 
 Output, in order:
@@ -133,6 +135,9 @@ Why next=stop stops:
 Refusals, each ending in ` hint=<fix>`:
   run-next=refused reason=card                              exit 1
   run-next=refused reason=unknown at=<pos> status=<word>    exit 2
+  run-next=refused reason=step                              exit 1
+      An important step was skipped. Carries step=<name>. The hint names who
+      does it. Nothing is logged
 A status line that lacks a needed key prints a usage line on stderr, exit 2.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.";
 
@@ -176,6 +181,8 @@ Output:
       card: no such run. order: `epic` on a run that is not an epic. state:
       the run is not open. answered: the `arch` field already holds a value.
       Nothing is removed.
+  ready=refused reason=step
+      An important step was skipped. Carries step=<name>. Nothing is removed
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 
 Example:

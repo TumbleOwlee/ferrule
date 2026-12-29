@@ -19,6 +19,7 @@ use crate::refusal::{Exit, Refusal};
 use crate::run::check::{self, AfterChecks};
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
+use crate::run::steps::{self, Asker, Point, Skipped};
 use crate::run::stops::{self, EarlyStops};
 use crate::run::tier::ReviewPoint;
 use crate::store::Board;
@@ -148,6 +149,8 @@ pub enum Error {
     Usage,
     /// The run has no card.
     Card,
+    /// A step before this answer was skipped.
+    Skipped(Skipped),
     /// A status `at` does not take.
     Unknown(String),
     /// A board write that failed, such as a log line the vocabulary rejects:
@@ -166,6 +169,7 @@ impl Error {
     pub fn refusal(&self, at: At) -> Option<Refusal> {
         match self {
             Error::Card => Some(Refusal::card("run-next")),
+            Error::Skipped(s) => Some(s.refusal("run-next")),
             Error::Unknown(word) => Some(
                 Refusal::new("run-next", "unknown")
                     .field("at", at.as_str())
@@ -183,6 +187,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Usage => f.write_str("the status line lacks what this position needs"),
             Error::Card => f.write_str("the run has no card"),
+            Error::Skipped(s) => write!(f, "step {} was skipped", s.step.name()),
             Error::Unknown(w) => write!(f, "status {w} is not taken here"),
             Error::Board(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
@@ -197,7 +202,7 @@ impl std::error::Error for Error {
             Error::Board(e) => Some(e),
             Error::Sql(e) => Some(e),
             Error::Io(e) => Some(e),
-            Error::Usage | Error::Card | Error::Unknown(_) => None,
+            Error::Usage | Error::Card | Error::Skipped(_) | Error::Unknown(_) => None,
         }
     }
 }
@@ -316,7 +321,7 @@ fn marks(e: &Event) -> bool {
 
 /// Whether the newest event of the cycle, a question stop and a
 /// pre-authorized re-plan aside, is a plan review that left minors.
-fn minors_pending(events: &[Event]) -> bool {
+pub(crate) fn minors_pending(events: &[Event]) -> bool {
     events
         .iter()
         .rfind(|e| {
@@ -335,6 +340,12 @@ fn minors_pending(events: &[Event]) -> bool {
         })
 }
 
+/// The events after the newest `replan from=` line, all without one.
+pub(crate) fn since_replan(events: &[Event]) -> &[Event] {
+    let from = events.iter().rposition(is_replan).map_or(0, |i| i + 1);
+    &events[from..]
+}
+
 /// A `replan from=…` line.
 fn is_replan(e: &Event) -> bool {
     matches!(e.typed(), Typed::Replan { from: Some(_) })
@@ -343,6 +354,32 @@ fn is_replan(e: &Event) -> bool {
 /// A status line's number. 0 when absent or unreadable.
 fn number(v: Option<&str>) -> u64 {
     v.and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// Refuses an author's or planner's `ready` while a step before it is
+/// missing.
+fn check_ready(
+    db: &Board,
+    layout: &Layout,
+    slug: &str,
+    at: At,
+    word: &str,
+    status: &Status,
+) -> Result<(), Error> {
+    let point = match (at, word) {
+        (At::Gate1, "ready" | "no-diff") => Point::AgentReady {
+            asker: Asker::Author,
+            minors: None,
+        },
+        (At::Gate2 | At::Replan, "ready") => Point::AgentReady {
+            asker: Asker::Planner,
+            minors: status.minors.as_deref(),
+        },
+        _ => return Ok(()),
+    };
+    let config = Config::load(&layout.root).unwrap_or_default();
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, point))?;
+    skipped.map_or(Ok(()), |s| Err(Error::Skipped(s)))
 }
 
 /// Decides the next step. Returns the lines to print.
@@ -358,12 +395,12 @@ pub fn next(
     if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
+    check_ready(db, layout, slug, at, &word, status)?;
     let events = db.read(|r| r.events(slug, &[]))?;
     let window: &[Event] = if at == At::Gate2 {
         &events
     } else {
-        let from = events.iter().rposition(is_replan).map_or(0, |i| i + 1);
-        &events[from..]
+        since_replan(&events)
     };
     let plan_reviews: Vec<&str> = window
         .iter()

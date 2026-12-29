@@ -1,13 +1,15 @@
 //! The steps ferrule checks: an important step leaves a line, and ferrule
 //! refuses the step after it while the line is missing.
 
-use crate::artifacts::{self, Artifact};
+use crate::artifacts::{self, Artifact, By};
+use crate::card::board::Event;
 use crate::card::entry::Entry;
-use crate::card::typed::Name;
+use crate::card::typed::{Name, Typed};
 use crate::config::Config;
 use crate::project::Layout;
 use crate::refusal::Refusal;
 use crate::run::Error;
+use crate::run::next;
 use crate::run::record::RunRecord;
 use crate::store::{self, Board};
 
@@ -16,17 +18,26 @@ use crate::store::{self, Board};
 pub enum Step {
     /// The causes of a bug, listed before one is tested.
     Causes,
+    /// The user's answers, recorded as `(user)` decisions.
+    Answers,
+    /// A review of the plan.
+    PlanReview,
+    /// The minor findings of a review, fixed.
+    Minors,
 }
 
 impl Step {
     /// Every step ferrule checks.
-    pub const ALL: [Step; 1] = [Step::Causes];
+    pub const ALL: [Step; 4] = [Step::Causes, Step::Answers, Step::PlanReview, Step::Minors];
 
     /// The word after `step=`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Step::Causes => "causes",
+            Step::Answers => "answers",
+            Step::PlanReview => "plan-review",
+            Step::Minors => "minors",
         }
     }
 
@@ -35,15 +46,49 @@ impl Step {
     pub fn leaves(self) -> &'static [&'static str] {
         match self {
             Step::Causes => &["causes=<n>"],
+            Step::Answers => &["(user)"],
+            Step::PlanReview => &["plan-review="],
+            Step::Minors => &["minors=<n>"],
+        }
+    }
+}
+
+/// An agent whose questions the user answers before its `ready`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asker {
+    /// The spec author.
+    Author,
+    /// The architect.
+    Architect,
+    /// The planner.
+    Planner,
+}
+
+impl Asker {
+    /// Its name without `fe-`.
+    fn word(self) -> &'static str {
+        match self {
+            Asker::Author => "author",
+            Asker::Architect => "architect",
+            Asker::Planner => "planner",
         }
     }
 }
 
 /// What is about to happen, and needs the steps before it done.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Point {
+pub enum Point<'a> {
     /// `diagnosis=reproduced` is about to be set.
     Diagnosed,
+    /// An agent's `ready` is about to be taken.
+    AgentReady {
+        /// The agent.
+        asker: Asker,
+        /// The `minors=` of its status line, read for the planner only.
+        minors: Option<&'a str>,
+    },
+    /// A gate 2 or re-plan stop or notice.
+    PlanStop,
 }
 
 /// A step a run went past without its line.
@@ -65,6 +110,15 @@ impl Skipped {
     pub fn refusal(&self, verb: &'static str) -> Refusal {
         let Skipped { line, slug, .. } = self;
         let hint = match self.step {
+            Step::Answers => format!(
+                "resume the agent that asked: append one `{line}` line to decisions.md per answer of the user, then answer again"
+            ),
+            Step::PlanReview => format!(
+                "`ferrule gate next {slug} <gate2|replan> <status line>` with the plan reviewer's line logs {line}: spawn fe-reviewer first, scope `plan`, or `plan from s<n>` at a re-plan"
+            ),
+            Step::Minors => {
+                format!("resume fe-planner: fix the minors, then answer `status=ready` with {line}")
+            }
             Step::Causes => format!(
                 "resume fe-prober: list the causes in diagnosis.md, then `ferrule run causes {slug}` logs {line} on the run card"
             ),
@@ -85,23 +139,66 @@ impl Skipped {
 pub fn skipped(
     run: &RunRecord<'_>,
     _config: &Config,
-    point: Point,
+    point: Point<'_>,
 ) -> Result<Option<Skipped>, store::Error> {
     if run.field("steps")?.as_deref() != Some("checked") {
         return Ok(None);
     }
+    let events = run.events(&[])?;
     let step = match point {
-        Point::Diagnosed => Step::Causes,
+        Point::Diagnosed => run
+            .events(&[Name::Causes])?
+            .is_empty()
+            .then_some(Step::Causes),
+        Point::AgentReady { asker, minors } => {
+            if answers_missing(run, &events, asker) {
+                Some(Step::Answers)
+            } else {
+                let named = minors.is_some_and(|m| m.parse::<u64>().is_ok());
+                (asker == Asker::Planner && !named && next::minors_pending(&events))
+                    .then_some(Step::Minors)
+            }
+        }
+        Point::PlanStop => (!next::since_replan(&events)
+            .iter()
+            .any(|e| matches!(e.typed(), Typed::PlanReview(_))))
+        .then_some(Step::PlanReview),
     };
-    if !run.events(&[Name::Causes])?.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(Skipped {
+    Ok(step.map(|step| Skipped {
         step,
         line: step.leaves()[0],
         stage: None,
         slug: run.slug().to_owned(),
     }))
+}
+
+/// How many `(user)` decisions `decisions.md` holds.
+pub(crate) fn user_answers(decisions: &str) -> usize {
+    artifacts::decisions(decisions, 0)
+        .iter()
+        .filter(|d| d.by == By::User)
+        .count()
+}
+
+/// Whether `decisions.md` has gained fewer `(user)` lines than `asker`'s last
+/// question stop showed questions. A stop without the counts is not checked.
+fn answers_missing(run: &RunRecord<'_>, events: &[Event], asker: Asker) -> bool {
+    let shown = events.iter().rev().find_map(|e| match e.typed() {
+        Typed::Stop {
+            kind: Some("question"),
+            agent: Some(agent),
+            count,
+            user,
+            ..
+        } if agent.strip_prefix("fe-").unwrap_or(agent) == asker.word() => Some((count, user)),
+        _ => None,
+    });
+    let Some((Some(count), Some(before))) = shown else {
+        return false;
+    };
+    let decisions = std::fs::read_to_string(run.artifacts().path(Artifact::Decisions));
+    let now = user_answers(&decisions.unwrap_or_default()) as u64;
+    now.saturating_sub(before) < count
 }
 
 /// Why the causes of a bug were not logged.

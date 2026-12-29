@@ -25,6 +25,7 @@ use crate::run::check;
 use crate::run::gate::Gate;
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
+use crate::run::steps::{self, Point, Skipped};
 use crate::run::stops::{self, EarlyStops};
 use crate::store::{Board, Reader};
 
@@ -151,6 +152,8 @@ pub enum Error {
     Usage,
     /// The run has no card.
     Card,
+    /// A step before this stop was skipped.
+    Skipped(Skipped),
     /// The viewer step refused (a file unreadable, a summary over its
     /// cap). It reported why and answers its own exit code.
     Show,
@@ -165,6 +168,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Usage => f.write_str("the arguments lack what this prompt needs"),
             Error::Card => f.write_str("the run has no card"),
+            Error::Skipped(s) => write!(f, "step {} was skipped", s.step.name()),
             Error::Show => f.write_str("the viewer step refused"),
             Error::Sql(e) => write!(f, "state database: {e}"),
             Error::Board(e) => write!(f, "{e}"),
@@ -177,7 +181,7 @@ impl std::error::Error for Error {
         match self {
             Error::Sql(e) => Some(e),
             Error::Board(e) => Some(e),
-            Error::Usage | Error::Card | Error::Show => None,
+            Error::Usage | Error::Card | Error::Skipped(_) | Error::Show => None,
         }
     }
 }
@@ -333,11 +337,14 @@ impl Run<'_> {
             .iter()
             .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::PreAuthorized));
         let gate4 = events.iter().rposition(|e| {
-            e.typed()
-                == Typed::Stop {
+            matches!(
+                e.typed(),
+                Typed::Stop {
                     kind: Some("approval"),
                     gate: Some("gate4"),
+                    ..
                 }
+            )
         });
         Ok(match (replan, gate4) {
             (Some(r), Some(g)) => r > g,
@@ -601,6 +608,28 @@ fn quoted(
     reorder(lines, issue)
 }
 
+/// Refuses a gate 2 or re-plan stop or notice while a step before it is
+/// missing.
+fn check_plan_stop(
+    db: &Board,
+    layout: &Layout,
+    slug: &str,
+    request: &Request,
+) -> Result<(), Error> {
+    if !matches!(
+        request,
+        Request::Gate2 { .. }
+            | Request::Gate2Notice { .. }
+            | Request::Replan { .. }
+            | Request::ReplanNotice { .. }
+    ) {
+        return Ok(());
+    }
+    let config = Config::load(&layout.root).unwrap_or_default();
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, Point::PlanStop))?;
+    skipped.map_or(Ok(()), |s| Err(Error::Skipped(s)))
+}
+
 /// Renders the stop. `view` opens the files it shows and records them as
 /// the approval marker. `metadata` says who holds an epic and its links.
 pub fn render(
@@ -615,6 +644,7 @@ pub fn render(
     if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
+    check_plan_stop(db, layout, slug, request)?;
     let mut run = Run {
         run: RunHandle::new(db, layout, slug, now),
         metadata,
@@ -739,7 +769,15 @@ fn header(title: &str, slug: &str, show: &[PathBuf], request: &Request) -> Strin
 fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<String>, Error> {
     let q = run.run_files().text(Artifact::Question).unwrap_or_default();
     let n = artifacts::questions(&q);
-    run.run.log(&Entry::Stop(StopKind::Question))?;
+    let decisions = run
+        .run_files()
+        .text(Artifact::Decisions)
+        .unwrap_or_default();
+    run.run.log(&Entry::Stop(StopKind::Question {
+        agent: agent.map(str::to_owned),
+        count: n,
+        user: steps::user_answers(&decisions),
+    }))?;
     let mut out = vec![format!(
         "Question · {} · {} · {} · {n} decision{}",
         run.run.slug,

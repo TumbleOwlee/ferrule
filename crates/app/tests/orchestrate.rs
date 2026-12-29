@@ -5674,6 +5674,8 @@ fn it_a_plan_of_forty_stages_lists_them_all() {
         if one_per_stage {
             let shown = p.ok(&["prompt", "show", "--no-lines", file.to_str().unwrap()]);
             assert!(shown.contains("plan.summary.md"), "{shown}");
+            let reviewed = ["plan-review=clean", "round=1"];
+            seed_log(&p.root, "2026-10-05T09:00", "demo", &reviewed);
             let stop = p.ok(&["prompt", "render", "demo", "gate2"]);
             assert!(stop.contains("create 40 stage cards"), "{stop}");
         }

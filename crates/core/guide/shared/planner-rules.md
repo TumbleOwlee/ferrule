@@ -13,5 +13,5 @@
 - Resumed with the verdict path to fix minors:
   1. Fix exactly its `Minors` lines in place (`plan.md`, `spec-diff.md`).
   2. Rewrite `plan.summary.md` (bump `rev`).
-  3. Answer `status=ready`. No review follows.
+  3. Answer `status=ready` and add `minors=<n>`, the number of minors fixed. No review follows.
 - A minor you cannot fix without the user → `status=question`.

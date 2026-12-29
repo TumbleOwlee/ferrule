@@ -28,6 +28,7 @@ use crate::prompt;
 use crate::refusal::Refusal;
 use crate::remote::{self, Hosts, IssueTracker, ItemRef};
 use crate::run::check;
+use crate::run::steps::{self, Asker, Point, Skipped};
 use crate::run::tier::{self, Risk, Tier, TierRefused};
 use crate::store::{Board, Reader};
 
@@ -38,6 +39,8 @@ pub enum GateRefusal {
     Exists,
     /// No such run or stage card.
     Card,
+    /// A step before this one was skipped.
+    Skipped(Skipped),
     /// plan.md is missing from the run directory.
     NoPlan,
     /// plan.md has no stage table.
@@ -113,6 +116,7 @@ impl GateRefusal {
         match self {
             GateRefusal::Exists => "exists",
             GateRefusal::Card => "card",
+            GateRefusal::Skipped(_) => "step",
             GateRefusal::NoPlan => "no-plan",
             GateRefusal::NoStages | GateRefusal::NoStageLeft => "no-stages",
             GateRefusal::Usage => "usage",
@@ -135,6 +139,7 @@ impl GateRefusal {
     pub fn refusal(&self, verb: &'static str, slug: &str) -> Refusal {
         let r = Refusal::new(verb, self.as_str());
         match self {
+            GateRefusal::Skipped(skipped) => skipped.refusal(verb),
             GateRefusal::Exists => r.hint(format!(
                 "the run exists; resume it with `ferrule run reconcile {slug}`"
             )),
@@ -1104,6 +1109,15 @@ pub fn ready(
     now: &str,
 ) -> Result<Ready, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
+    let config = Config::load(&layout.root).unwrap_or_default();
+    let point = Point::AgentReady {
+        asker: Asker::Architect,
+        minors: None,
+    };
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, point))?;
+    if let Some(skipped) = skipped {
+        return Err(Error::Refused(GateRefusal::Skipped(skipped)));
+    }
     let (run, step) = check::Loop::load(layout, slug).ready(verdict);
     // The files change last, so their failure logs nothing.
     let removed = db.write(|w| {

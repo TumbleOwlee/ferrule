@@ -14,7 +14,7 @@ Give it nothing else. The agent explores the repo itself, starting from the arch
 
 ### Status lines
 
-Pass every status line of the gate (planner, plan reviewer, the author's issue answer) to `ferrule gate next {slug} gate2 …`.
+Pass every status line of the gate (planner, plan reviewer, the author's issue answer) to `ferrule gate next {slug} gate2 …`. It logs `plan-review=`. The stop needs that line.
 
 - Review rounds follow `ferrule guide show verify`: a fresh `fe-reviewer`, scope `plan`.
   - Findings with `count>0` → resume the planner (`plan.prev.md` first), then the same reviewer's follow-up.

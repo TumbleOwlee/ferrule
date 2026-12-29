@@ -5,6 +5,6 @@ stop kind=approval gate=gate2
 stop kind=stage
 stop kind=approval gate=replan
 stop kind=approval gate=gate4
-stop kind=question
+stop kind=question agent=fe-author count=1 user=2
 stop kind=blocked
 exit=0

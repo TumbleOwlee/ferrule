@@ -2416,7 +2416,10 @@ mod tests {
             stop.typed(),
             Typed::Stop {
                 kind: Some("approval"),
-                gate: Some("gate4")
+                gate: Some("gate4"),
+                agent: None,
+                count: None,
+                user: None
             }
         );
         assert_eq!(last_event(&s, "r", &[Name::ReplanApproved]).unwrap(), None);

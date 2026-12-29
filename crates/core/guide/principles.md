@@ -8,6 +8,7 @@ These bind every run, `/fe-request` included.
 - Branch off `{main}`, never commit to `{main}`. The branch is `<type>/{slug}`, with type ∈ {`feat`, `fix`, `docs`}.
   - **Enforced:** `ferrule hook git pre-commit` refuses a commit on `{main}`, and `ferrule hook git pre-push` a push targeting it.
 - **Orchestrator never changes spec or code and never reads spec, code, or any agent-written file.**
+  - The one exception: the `Why you:` lines of `question.md`, before the question is shown (`ferrule guide show question`).
   - It spawns agents.
   - It relays one question at a time between agent and user.
   - It runs ferrule for every mechanical step: `ferrule run init|cleanup`, `ferrule gate approve`, `ferrule stage replan`, `ferrule ci wait`, `ferrule issue post`, `ferrule pr push|publish`, `ferrule board move`, `ferrule ci gauntlet`.

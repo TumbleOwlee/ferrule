@@ -226,6 +226,23 @@ fn it_principles_guide_sends_a_skipped_step_back() {
     );
 }
 
+/// GA-R-262 — a question without a real reason goes back to its agent before
+/// the render, which counts the answers `gate next` expects.
+#[test]
+fn it_question_guide_sends_a_question_back_before_the_render() {
+    says(
+        "question",
+        &[
+            "`grep -E '^## [0-9]+\\.|^Why you:'",
+            "This is the one look into the file before the render.",
+            "A question without a real `Why you:` → send it back before the render.",
+            "rewrites `question.md` without it",
+            "Always pass `--agent`, because the check of the answers reads it.",
+            "the render logs `count=`. `ferrule gate next`, or `ferrule gate ready` for the architect, expects that many `(user)` lines",
+        ],
+    );
+}
+
 /// The topic as the full-lane run `demo` reads it.
 fn topic(name: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();

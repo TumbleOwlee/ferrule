@@ -128,7 +128,16 @@ const SOURCES: &[(&str, &[&str])] = &[
     ("crates/core/src/run/next.rs", &["gate next"]),
     ("crates/core/src/run/rebuild.rs", &["run rebuild"]),
     ("crates/core/src/run/scratch.rs", &["run scratch"]),
-    ("crates/core/src/run/steps.rs", &["run causes", "board set"]),
+    (
+        "crates/core/src/run/steps.rs",
+        &[
+            "run causes",
+            "board set",
+            "gate next",
+            "gate ready",
+            "prompt render",
+        ],
+    ),
     (
         "crates/app/src/commands/board.rs",
         &[

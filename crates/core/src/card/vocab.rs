@@ -223,7 +223,7 @@ pub const VOCABULARY: &[Event] = &[
         "stop",
         V::None,
         P::None,
-        &["kind", "gate", "agent", "count"],
+        &["kind", "gate", "agent", "count", "user"],
         Text::No,
     )
     .by("ferrule prompt render <slug> <kind>"),

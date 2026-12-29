@@ -703,7 +703,15 @@ fn it_a_code_block_has_no_word_limit() {
 /// leaves.
 #[test]
 fn it_guides_name_the_line_of_each_step() {
-    let table = [(Step::Causes, "prober-diagnosis", "causes=<n>")];
+    let table = [
+        (Step::Causes, "prober-diagnosis", "causes=<n>"),
+        (Step::Answers, "author", "(user)"),
+        (Step::Answers, "architect", "(user)"),
+        (Step::Answers, "planner", "(user)"),
+        (Step::PlanReview, "gate2", "plan-review="),
+        (Step::PlanReview, "replan", "plan-review="),
+        (Step::Minors, "planner", "minors=<n>"),
+    ];
     for step in Step::ALL {
         assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");
         for line in step.leaves() {

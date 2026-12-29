@@ -12,7 +12,7 @@ A re-plan rewrites every stage without a commit on the branch, the current one i
    - The current implementer is dropped, never resumed. Its uncommitted work stays in the worktree.
 2. Spawn a fresh `fe-planner` with the `ferrule guide show gate2` input, plus `mode=replan from=s<n>`, the reason verbatim and the worktree path.
    - `question`, `arch-gap` and `split` → as at gate 2.
-3. Pass `ready` and the review's status lines to `ferrule gate next {slug} replan …`. Review rounds run as at gate 2, with scope `plan from s<n>`. Then comes one of these:
+3. Pass `ready` and the review's status lines to `ferrule gate next {slug} replan …`. Review rounds run as at gate 2, with scope `plan from s<n>`. `ferrule gate next` logs `plan-review=`. The stop needs that line. Then comes one of these:
    - The **stop** `ferrule prompt render {slug} replan --from s<n>`. It shows the plan summary. It adds the architecture summary and the brief when their revs moved (an arch-gap during the re-plan), and a verdict with a `Needs user` item.
    - Asked at gate 4's stop with nothing moved: the notice `ferrule prompt render {slug} replan-notice --from s<n>`. It logs `replan=pre-authorized`.
 4. Approved at the stop → `ferrule gate approve {slug} replan` first.

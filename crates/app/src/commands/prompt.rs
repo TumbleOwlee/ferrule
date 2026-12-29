@@ -75,6 +75,10 @@ Refusals:
   render=refused reason=card hint=check the slug with `ferrule board list`
                        exit 1. The run has no card. ferrule run init <slug>
                        or fix the slug
+  render=refused reason=step
+                       exit 1. gate2, gate2-notice, replan and replan-notice
+                       without a plan review. Carries step=<name>. Nothing is
+                       logged and no file is opened
   prompt render: a flag this kind needs is missing. See --help
                        exit 2. Add --stage (auto) or --from (replan-notice)
   prompt show: ...     the viewer step refused. See `ferrule prompt show`
@@ -510,6 +514,7 @@ fn render(args: &PromptRenderArgs, out: &mut impl Write) -> io::Result<u8> {
             Ok(exit::USAGE)
         }
         Err(prompt::render::Error::Card) => refuse(out, &Refusal::card("render")),
+        Err(prompt::render::Error::Skipped(s)) => refuse(out, &s.refusal("render")),
         Err(prompt::render::Error::Show) => Ok(refused),
         Err(prompt::render::Error::Sql(e)) => Err(internal(e)),
         Err(e @ prompt::render::Error::Board(_)) => Err(internal(e)),

@@ -164,7 +164,7 @@ impl Name {
     pub const fn keys(self) -> &'static [&'static str] {
         match self {
             Name::Gauntlet => &["sha", "cov", "step", "reason"],
-            Name::Stop => &["kind", "gate"],
+            Name::Stop => &["kind", "gate", "agent", "count", "user"],
             Name::Replan => &["from"],
             Name::SpecDelta => &["origin", "quote"],
             Name::Read => &["path"],
@@ -369,6 +369,12 @@ pub enum Typed<'a> {
         kind: Option<&'a str>,
         /// The gate of an `approval` stop.
         gate: Option<&'a str>,
+        /// The agent of a `question` stop, as it was named.
+        agent: Option<&'a str>,
+        /// How many questions a `question` stop showed.
+        count: Option<u64>,
+        /// How many `(user)` decisions there were when it was shown.
+        user: Option<u64>,
     },
     /// A stage card's stop decision, `stop=<rule>`.
     StageStop(&'a str),
@@ -620,6 +626,9 @@ impl Event {
             Name::Stop => Typed::Stop {
                 kind: key("kind"),
                 gate: key("gate"),
+                agent: key("agent"),
+                count: key("count").and_then(|n| n.parse().ok()),
+                user: key("user").and_then(|n| n.parse().ok()),
             },
             Name::StageStop => Typed::StageStop(value?),
             Name::Auto => Typed::Auto,

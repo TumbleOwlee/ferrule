@@ -14,10 +14,17 @@ use crate::run::tier::{Promotion, Tier};
 /// What a `stop` line on the parent stops for. `Approval(Gate::Stage)` is
 /// stored as `stop kind=stage`, every other gate as
 /// `stop kind=approval gate=<gate>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopKind {
     /// An agent's question for the user.
-    Question,
+    Question {
+        /// The agent, as given to `ferrule prompt render --agent`.
+        agent: Option<String>,
+        /// How many questions were shown.
+        count: usize,
+        /// How many `(user)` decisions there were before the answers.
+        user: usize,
+    },
     /// A stage that cannot go on.
     Blocked,
     /// A gate's approval.
@@ -256,7 +263,13 @@ impl Entry {
             ),
             Entry::Stop(kind) => {
                 let args = match kind {
-                    StopKind::Question => vec![pair("kind", "question")],
+                    StopKind::Question { agent, count, user } => {
+                        let mut args = vec![pair("kind", "question")];
+                        args.extend(agent.as_ref().map(|a| pair("agent", a)));
+                        args.push(pair("count", &count.to_string()));
+                        args.push(pair("user", &user.to_string()));
+                        args
+                    }
                     StopKind::Blocked => vec![pair("kind", "blocked")],
                     StopKind::Approval(Gate::Stage) => vec![pair("kind", "stage")],
                     StopKind::Approval(gate) => {
@@ -567,7 +580,14 @@ mod tests {
         };
         let s = str::to_owned;
         vec![
-            (Entry::Stop(StopKind::Question), "stop kind=question"),
+            (
+                Entry::Stop(StopKind::Question {
+                    agent: Some("fe-author".to_owned()),
+                    count: 2,
+                    user: 1,
+                }),
+                "stop kind=question agent=fe-author count=2 user=1",
+            ),
             (Entry::Stop(StopKind::Blocked), "stop kind=blocked"),
             (
                 Entry::Stop(StopKind::Approval(Gate::Stage)),
