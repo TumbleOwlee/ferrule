@@ -6,6 +6,10 @@
 
 <!-- include: author-start -->
 
+## Glossary
+
+<!-- include: glossary -->
+
 <!-- include: human-text -->
 
 ## Grilling — gate 1
@@ -21,6 +25,7 @@ Hunt actively, every batch:
 - **conflicts** — existing entries the request contradicts or makes obsolete
 - **edge cases** — the ones whose outcome the user would notice
 - **related entries** — per entry, `ferrule spec related <noun>` once for each user-facing noun it names (dialog, key, popup, command — not verbs, not `tab`/`value`); cite each hit in the entry or reconcile it in a `- decided` line; `related=none` needs nothing; `related=too-many` → rerun with more or more specific nouns (every keyword must match)
+- **terms** — a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds
 
 Ask only what changes scope (in/out), the user-visible flow, an edge-case outcome the user must choose, or a conflict with the existing spec. Never ask type, trait or function names, signatures, error variants, config-key spelling, module placement, test strategy, or anything only the code answers: list it under `## Deferred` with its owner and move on. A detail the user volunteers anyway is recorded `decided (user)` under its entry — it binds the architect and the planner.
 
@@ -84,6 +89,7 @@ Change: <≤ 12 words, what moved>
 - `Revisions:` only from rev 2 on, one line per revision, newest last; nothing else in the file says what an earlier revision looked like. A revision made while the issue is **filed** carries its date, `- rev 5 (2026-10-16) — <a>; <b> (<by>)`: `ferrule spec render <spec-diff.md> changes` renders those ending (user), (review) or (impl) into the PR's `## Spec changes since filing`; other authors' dated lines stay in `spec-diff.md`.
 - Every decision is one line appended to `{run_dir}/decisions.md` — never into `spec-diff.md`: `## Decision lines`.
 - `## Other spec changes`: three fields split by ` › ` (`ferrule spec render` makes them a File / Section / Change table row in the PR). A row or note that itself contains a backtick is wrapped in double backticks (`` ``…`` ``), never nested single ones — GitHub ends the span at the inner backtick.
+- **New terms**: each project term the brief introduces gets a row under `## Other spec changes`, ``GLOSSARY.md › Terms › `| <Term> | <meaning, one or two sentences> | <words to avoid, or —> |` ``. The user approves it with the brief.
 - `## Deferred`: every point you did not ask, with the agent that settles it. Later agents remove the items they resolve.
 - `no-diff`: the violated entries, each `## <ID> — violated · <file> `## <heading>`` with its current text; no `Change:`.
 - A change request after `ready` edits the same file.

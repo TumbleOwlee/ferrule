@@ -14,6 +14,10 @@ Read by `fe-architect` in an epic run, a slice run, or once the size guard trips
 
 <!-- include: architect-spec-edits -->
 
+## Glossary
+
+<!-- include: glossary -->
+
 ## Module rules
 
 <!-- include: module-rules -->

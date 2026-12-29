@@ -60,20 +60,7 @@ A binary of another version refuses every command except `setup` and names the f
 
 ## Terms
 
-| Term | Meaning |
-|---|---|
-| Run | One change on its way through the workflow, named by a slug |
-| Gate | A point where the user approves: brief, architecture, plan, PR |
-| Stop | A pause for the user: an approval, a question or a blocked stage |
-| Stage | One step of the plan, `s1`, `s2` and so on, with its own commit |
-| Card | The board's record of a run or a stage |
-| Event | One line of a card's log, such as `commit=<sha>` |
-| Artifact | A file an agent writes for the run, such as `plan.md` |
-| Gauntlet | The project's format, lint and test steps |
-| Tier | How a stage is reviewed: `own`, `batched` or `skipped` |
-| Epic, slice | A feature too big for one run, and one of its parts |
-| Topic | One page of the workflow's instructions |
-| Refusal | An answer that says no and names the fix |
+[GLOSSARY.md](GLOSSARY.md) defines the terms of this project.
 
 ## Making a change
 

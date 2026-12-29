@@ -2705,3 +2705,116 @@ fn it_fe_review_names_follow_ups_and_files_none() {
         assert!(skill.contains(p), "missing {p}\n{skill}");
     }
 }
+
+/// The text of a file at the repository root.
+fn root_file(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+/// SP-R-004 — the glossary has one row per term, with a meaning and the words to
+/// avoid, and `ONBOARDING.md` links it instead of holding its own table.
+#[test]
+fn it_glossary_holds_one_row_per_term() {
+    let glossary = root_file("GLOSSARY.md");
+    let mut lines = glossary.lines().filter(|l| l.starts_with('|'));
+    assert_eq!(
+        lines.next(),
+        Some("| Term | Meaning | Avoid |"),
+        "{glossary}"
+    );
+    assert_eq!(lines.next(), Some("|---|---|---|"), "{glossary}");
+    let mut terms = std::collections::BTreeSet::new();
+    for line in lines {
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        assert_eq!(cells.len(), 3, "{line}");
+        assert!(cells.iter().all(|c| !c.is_empty()), "{line}");
+        assert!(terms.insert(cells[0].to_lowercase()), "twice: {line}");
+    }
+    assert!(!terms.is_empty(), "{glossary}");
+
+    let onboarding = root_file("ONBOARDING.md");
+    let Some((_, rest)) = onboarding.split_once("\n## Terms\n") else {
+        panic!("no `## Terms`\n{onboarding}");
+    };
+    let terms = rest.split("\n## ").next().unwrap_or_default();
+    assert!(terms.contains("[GLOSSARY.md](GLOSSARY.md)"), "{terms}");
+    assert!(!terms.lines().any(|l| l.starts_with('|')), "{terms}");
+}
+
+/// SP-R-005, SP-R-007, S5 — the author proposes a glossary row for each new term
+/// and asks when a request uses a term against its entry.
+#[test]
+fn it_author_guide_proposes_terms_and_asks_about_misuse() {
+    says(
+        "author",
+        &[
+            "- **terms** — a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
+            "- **New terms**: each project term the brief introduces gets a row under `## Other spec changes`",
+            "`GLOSSARY.md › Terms › `| <Term> | <meaning, one or two sentences> | <words to avoid, or —> |` ``",
+            "The user approves it with the brief.",
+        ],
+    );
+}
+
+/// SP-R-006, SP-E-002, S5 — `s0` lands an approved glossary row with the spec,
+/// and creates the file in a project that has none.
+#[test]
+fn it_planner_guide_lands_glossary_rows_and_creates_the_file() {
+    says(
+        "planner",
+        &[
+            "A row for `GLOSSARY.md` lands there too, in its table.",
+            "Without the file, `s0` creates it with the header `| Term | Meaning | Avoid |`.",
+        ],
+    );
+    says(
+        "implementer",
+        &["copy the approved text where the plan says, a glossary row into `GLOSSARY.md` included"],
+    );
+}
+
+/// SP-R-008, GA-R-163 — the author, the architect and the comprehension check
+/// use the terms of `GLOSSARY.md`, and the check reads it.
+#[test]
+fn it_author_architect_and_comprehension_check_use_the_glossary() {
+    let rule =
+        "`GLOSSARY.md` at the project root defines the project's terms. Read it when it exists.";
+    let meaning = "Use its terms in the meaning it gives, and never a word its `Avoid` column lists for them.";
+    for name in [
+        "author",
+        "architect",
+        "architect-epic",
+        "check-comprehension",
+    ] {
+        says(name, &["## Glossary", rule, meaning]);
+    }
+    says(
+        "check-comprehension",
+        &[
+            "the `Needs user:` list of `check-loop.md` and the project's `GLOSSARY.md`.",
+            "A term `GLOSSARY.md` defines counts as defined.",
+        ],
+    );
+}
+
+/// SP-R-009 — `/fe-bootstrap` drafts the glossary and the user approves it.
+#[test]
+fn it_bootstrap_drafts_the_glossary() {
+    let skill = include_str!("../../core/install/claude/skills/fe-bootstrap.md");
+    for p in [
+        "each approved by the user",
+        "GLOSSARY.md",
+        "4. **`GLOSSARY.md`** — one table, `Term`, `Meaning`, `Avoid`:",
+        "Ask the user where two words mean the same thing.",
+    ] {
+        assert!(skill.contains(p), "missing {p}\n{skill}");
+    }
+    let description = skill.lines().find(|l| l.starts_with("description:"));
+    assert!(
+        description.is_some_and(|d| d.contains("GLOSSARY.md")),
+        "{description:?}"
+    );
+}

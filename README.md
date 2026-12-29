@@ -77,7 +77,7 @@ A feature too big for one run becomes an epic. The epic's run settles the shared
 
 | Skill | Use it to |
 |---|---|
-| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, spec areas and gauntlet, once after install |
+| `/fe-bootstrap` | Draft the first `PRD.md`, `ARCHITECTURE.md`, `GLOSSARY.md`, spec areas and gauntlet, once after install |
 | `/fe-feature` | Drive one behavior change through the full workflow |
 | `/fe-request` | Turn a requirement into an approved brief and a tracking issue, and stop there |
 | `/fe-review` | Review someone else's open PR against its ticket's spec |

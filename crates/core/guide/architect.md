@@ -12,6 +12,10 @@
 
 <!-- include: architect-spec-edits -->
 
+## Glossary
+
+<!-- include: glossary -->
+
 ## Module rules
 
 <!-- include: module-rules -->
