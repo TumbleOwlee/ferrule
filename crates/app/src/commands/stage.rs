@@ -240,6 +240,10 @@ Refusals:
   replan=refused reason=committed stage=s<n>
                                    approve: the new plan redefines s<n>,
                                    which is committed and stays
+  replan=refused reason=stage-order stage=s<n>
+                                   approve: s<n> is the first stage in the
+                                   table whose number is not higher than
+                                   the one above it. Nothing is written
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show replan";

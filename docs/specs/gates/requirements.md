@@ -382,6 +382,20 @@
 
 **GA-R-206** — The PR body shows a stage as blocked only while a stage named in its `blocked-by` is not done, whether the blocker is written as `s<n>` or `<slug>.s<n>`.
 
+**GA-R-291** — `ferrule gate approve <slug> gate2` refuses a plan in which a stage's number is not higher than the number of the stage above it in the stage table, changing nothing.
+
+**GA-R-292** — `ferrule stage replan <slug> approve` refuses a stage table in which a stage's number is not higher than the number of the stage above it, changing nothing.
+
+**GA-R-293** — The refusal of a plan with unordered stage numbers carries a hint that names the first stage whose number is not higher than the number of the stage above it.
+
+**GA-R-294** — `ferrule gate next <slug> gate2 status=ready` refuses a plan in which a stage's number is not higher than the number of the stage above it in the stage table, logging nothing.
+
+**GA-R-295** — `ferrule gate next <slug> replan status=ready` refuses a stage table in which a stage's number is not higher than the number of the stage above it, logging nothing.
+
+**GA-R-296** — The hint of a re-plan refused for unordered stage numbers says to sort the rows of committed stages by number.
+
+**GA-R-297** — The hint of a re-plan refused for unordered stage numbers says to leave out each row of a committed stage numbered `s<f>` or higher, where `s<f>` is the first stage the re-plan may replace.
+
 ## Stage tiers
 
 **GA-R-069** — The planner proposes one tier per stage: own review, batched or skipped.

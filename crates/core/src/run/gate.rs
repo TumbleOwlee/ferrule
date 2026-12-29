@@ -13,7 +13,7 @@
 
 use crate::artifacts::Artifact;
 use crate::artifacts::at;
-use crate::card::board::{self, Cause, NewCard, State, WriteError};
+use crate::card::board::{self, Cause, Event, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
@@ -84,6 +84,13 @@ pub enum GateRefusal {
     Branch(String),
     /// The new plan redefines a stage already committed.
     Committed(u32),
+    /// The stage numbers do not rise in plan order.
+    StageOrder {
+        /// The first wrong stage.
+        order: Unordered,
+        /// The first stage the re-plan may replace. `None` at gate 2.
+        from: Option<u32>,
+    },
     /// A skipped tier on a stage that carries a risk.
     Tier {
         /// The stage's number.
@@ -129,6 +136,7 @@ impl GateRefusal {
             GateRefusal::Answered { .. } => "answered",
             GateRefusal::Branch(_) => "branch",
             GateRefusal::Committed(_) => "committed",
+            GateRefusal::StageOrder { .. } => "stage-order",
             GateRefusal::Tier { .. } | GateRefusal::RiskWord { .. } => "tier",
             GateRefusal::Blocked { .. } => "blocked",
         }
@@ -140,6 +148,7 @@ impl GateRefusal {
         let r = Refusal::new(verb, self.as_str());
         match self {
             GateRefusal::Skipped(skipped) => skipped.refusal(verb),
+            GateRefusal::StageOrder { order, from } => order.refusal(verb, *from),
             GateRefusal::Exists => r.hint(format!(
                 "the run exists; resume it with `ferrule run reconcile {slug}`"
             )),
@@ -621,6 +630,55 @@ pub fn plan_stages(plan: &str) -> Vec<PlanStage> {
     out
 }
 
+/// The first stage whose number is not higher than the one above it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unordered {
+    /// The stage's number.
+    pub stage: u32,
+    /// The number of the stage above it.
+    pub above: u32,
+}
+
+impl Unordered {
+    /// `<verb>=refused reason=stage-order stage=s<n> hint=<fix>`
+    ///
+    /// `from`: the first stage the re-plan may replace. `None` at gate 2.
+    #[must_use]
+    pub fn refusal(&self, verb: &'static str, from: Option<u32>) -> Refusal {
+        let Unordered { stage, above } = self;
+        let fix = match from {
+            None => "renumber the stages without a commit so that each number is higher than the \
+                     one above"
+                .to_owned(),
+            Some(from) => format!(
+                "sort the rows of committed stages by number, leave out those numbered s{from} or \
+                 higher (their cards stay), and renumber the stages without a commit so that each \
+                 number is higher than the one above"
+            ),
+        };
+        Refusal::new(verb, "stage-order")
+            .field("stage", format!("s{stage}"))
+            .hint(format!(
+                "s{stage} stands below s{above} in plan.md's stage table; {fix}"
+            ))
+    }
+}
+
+/// Takes the whole table in table order. Empty and one-row tables pass.
+///
+/// # Errors
+///
+/// The first stage whose number is not higher than the one above it.
+pub fn check_order(stages: &[PlanStage]) -> Result<(), Unordered> {
+    for pair in stages.windows(2) {
+        let (above, stage) = (pair[0].n, pair[1].n);
+        if stage <= above {
+            return Err(Unordered { stage, above });
+        }
+    }
+    Ok(())
+}
+
 /// The stages plan.summary.md's `Stop` column marks `yes`.
 #[must_use]
 pub fn summary_stops(summary: &str) -> Vec<u32> {
@@ -827,6 +885,8 @@ fn approve_gate2(
     if stages.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
+    check_order(&stages)
+        .map_err(|order| Error::Refused(GateRefusal::StageOrder { order, from: None }))?;
     let mut stops = run.plan_stops();
     stops.extend(&gate2.stops);
     // A stage marked to stop takes its own review.
@@ -1141,6 +1201,15 @@ fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
     Ok(stages.iter().map(|card| card.n + 1).max().unwrap_or(1))
 }
 
+/// The first stage of the newest re-plan started in `events`, oldest first.
+/// `None` without a start. The caller picks the events.
+pub(crate) fn last_replan_from(events: &[Event]) -> Option<u32> {
+    events.iter().rev().find_map(|e| match e.typed() {
+        Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
+        _ => None,
+    })
+}
+
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
 /// plan.prev.md. Asked at gate 4, the run card moves back to inprogress.
 /// The board changes are one transaction, the log line last: a refused
@@ -1197,21 +1266,22 @@ pub fn replan_approve(
 ) -> Result<(u32, usize), Error> {
     // Only a start logged after the last approval is pending; approving
     // again would recreate stages that have since progressed.
-    let from: u32 = db
-        .read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?
+    let events = db.read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?;
+    let approved = events
         .iter()
-        .rev()
-        .map(board::Event::typed)
-        .take_while(|k| *k != Typed::ReplanApproved(Grant::Approved))
-        .find_map(|k| match k {
-            Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
-            _ => None,
-        })
-        .ok_or(Error::Refused(GateRefusal::NoReplan))?;
+        .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::Approved));
+    let pending = &events[approved.map_or(0, |i| i + 1)..];
+    let from = last_replan_from(pending).ok_or(Error::Refused(GateRefusal::NoReplan))?;
     let run = layout.run(slug);
     let table = run
         .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
+    check_order(&table).map_err(|order| {
+        Error::Refused(GateRefusal::StageOrder {
+            order,
+            from: Some(from),
+        })
+    })?;
     let fresh: Vec<PlanStage> = table.iter().filter(|s| s.n >= from).cloned().collect();
     let mut all_stops = run.plan_stops();
     all_stops.extend_from_slice(stops);
@@ -1277,6 +1347,25 @@ mod tests {
     use super::*;
     use crate::card::board::testing as board;
 
+    /// GA-R-297 — The start of a re-plan is read from the newest start line
+    /// that can be read.
+    #[test]
+    fn ut_last_replan_from_reads_the_newest_start() {
+        let cases: [(&[&str], Option<u32>); 7] = [
+            (&[], None),
+            (&["replan=approved"], None),
+            (&["replan from=s1"], Some(1)),
+            (&["replan from=s1", "replan from=s2"], Some(2)),
+            (&["replan from=s3", "replan from=s2"], Some(2)),
+            (&["replan from=s1", "replan=approved"], Some(1)),
+            (&["replan from=s1", "replan from=x"], Some(1)),
+        ];
+        for (lines, want) in cases {
+            let events: Vec<Event> = lines.iter().map(|l| Event::parsed(l)).collect();
+            assert_eq!(last_replan_from(&events), want, "{lines:?}");
+        }
+    }
+
     /// Pins that `run init` marks every kind of run to have its steps
     /// checked.
     #[test]
@@ -1312,6 +1401,35 @@ mod tests {
         let s = plan_stages(plan);
         assert_eq!(s[0].risk, [Risk::PublicSurface]);
         assert_eq!(s[0].unknown_risk, ["host-write"]);
+    }
+
+    /// GA-R-293, GA-E-080 — the first stage whose number is not higher than the
+    /// one above it is named, and gaps pass.
+    #[test]
+    fn ut_check_order_finds_the_first_wrong_stage() {
+        let wrong = |stage, above| Err(Unordered { stage, above });
+        for (numbers, want) in [
+            (&[][..], Ok(())),
+            (&[3], Ok(())),
+            (&[0, 1, 2], Ok(())),
+            (&[0, 2, 5], Ok(())),
+            (&[2, 1], wrong(1, 2)),
+            (&[0, 3, 1, 2], wrong(1, 3)),
+            (&[0, 3, 2, 1], wrong(2, 3)),
+            (&[1, 1], wrong(1, 1)),
+        ] {
+            let mut plan =
+                "## Shared\n| Stage | Title | Files | Blocked by |\n|---|---|---|---|\n".to_owned();
+            for n in numbers {
+                let _ = std::fmt::Write::write_fmt(
+                    &mut plan,
+                    format_args!("| s{n} | t | a.rs | — |\n"),
+                );
+            }
+            let stages = plan_stages(&plan);
+            assert_eq!(stages.len(), numbers.len());
+            assert_eq!(check_order(&stages), want, "{numbers:?}");
+        }
     }
 
     #[test]
@@ -1678,11 +1796,17 @@ mod tests {
         assert_eq!(title("r.s2").as_deref(), Some("Add jitter"));
     }
 
-    /// GA-R-071 — a refused plan, tier or issue leaves tracker and board untouched.
+    /// GA-R-071, GA-R-291 — a refused plan, tier or issue leaves tracker and board
+    /// untouched.
     #[test]
     fn ut_gate2_refusal_calls_no_host() {
         let risky = "## Shared\n| Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n| s1 | t | a.rs | — | skipped | public-surface |\n";
-        for (plan, reason) in [("no table", "no-stages"), (risky, "tier")] {
+        let unordered = "## Shared\n| Stage | Title | Files | Blocked by |\n|---|---|---|---|\n| s2 | t | a.rs | — |\n| s1 | u | b.rs | — |\n";
+        for (plan, reason) in [
+            ("no table", "no-stages"),
+            (risky, "tier"),
+            (unordered, "stage-order"),
+        ] {
             let (_d, mut db, layout, t, hosts) = gate2_setup(plan);
             let got = gate2(
                 &mut db,

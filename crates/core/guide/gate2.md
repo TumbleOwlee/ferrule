@@ -19,6 +19,7 @@ Pass every status line of the gate (planner, plan reviewer, the author's issue a
 - Review rounds follow `ferrule guide show verify`: a fresh `fe-reviewer`, scope `plan`.
   - Findings with `count>0` → resume the planner (`plan.prev.md` first), then the same reviewer's follow-up.
   - A clean or `count=0` review with minors answers `next=minors` → resume the planner with the verdict path to fix them. No review follows the fix. Its status line goes back to `ferrule gate next`.
+- `run-next=refused reason=stage-order` on the planner's `ready` → resume the planner with the hint. No review starts before the numbers rise.
 - The issue draft comes from `fe-author` (`ferrule guide show issue`).
   - A non-behavior run spawns it now with the goal verbatim, `plan.summary.md` and `{run_dir}/`.
   - Then comes the stop or the notice. `ferrule gate next` decides which.
@@ -56,6 +57,7 @@ It prints `approve=done gate=gate2 issue=<n> worktree=… stages=<count>`.
   - A `--branch` other than the card's `branch` → refused (`reason=branch`).
 - `approve=refused reason=tier` (a skipped stage with a risk, or a Risk word that is no risk) → resume the planner or change the tier with `--tiers`.
 - `approve=refused reason=no-stages` → the planner's table is missing or malformed: resume the planner.
+- `approve=refused reason=stage-order` → a stage's number is not higher than the one above it in the table: resume the planner with the hint.
 - Every `approve=refused` line ends in `hint=<fix>`.
 
 A `split=noted` line on the run card without its issue → `ferrule guide show split` steps 3 to 5, once per waiting split.

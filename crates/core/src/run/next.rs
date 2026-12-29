@@ -17,6 +17,7 @@ use crate::guide::Topic;
 use crate::project::Layout;
 use crate::refusal::{Exit, Refusal};
 use crate::run::check::{self, AfterChecks};
+use crate::run::gate::{self, Unordered};
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
 use crate::run::steps::{self, Asker, Point, Skipped};
@@ -161,6 +162,13 @@ pub enum Error {
     Card,
     /// A step before this answer was skipped.
     Skipped(Skipped),
+    /// The plan's stage numbers do not rise in plan order.
+    StageOrder {
+        /// The first wrong stage.
+        order: Unordered,
+        /// The first stage the re-plan may replace. `None` at gate 2.
+        from: Option<u32>,
+    },
     /// A stage status line names no stage of the run.
     Reviewed {
         /// The run's slug.
@@ -185,6 +193,7 @@ impl Error {
         match self {
             Error::Card => Some(Refusal::card("run-next")),
             Error::Skipped(s) => Some(s.refusal("run-next")),
+            Error::StageOrder { order, from } => Some(order.refusal("run-next", *from)),
             Error::Reviewed { slug } => Some(
                 Refusal::new("run-next", "reviewed")
                     .field("at", at.as_str())
@@ -211,6 +220,11 @@ impl std::fmt::Display for Error {
             Error::Usage => f.write_str("the status line lacks what this position needs"),
             Error::Card => f.write_str("the run has no card"),
             Error::Skipped(s) => write!(f, "step {} was skipped", s.step.name()),
+            Error::StageOrder { order, .. } => write!(
+                f,
+                "stage s{} is not numbered above s{}, the stage above it",
+                order.stage, order.above
+            ),
             Error::Reviewed { .. } => f.write_str("the status line names no stage of the run"),
             Error::Unknown(w) => write!(f, "status {w} is not taken here"),
             Error::Board(e) => write!(f, "{e}"),
@@ -229,6 +243,7 @@ impl std::error::Error for Error {
             Error::Usage
             | Error::Card
             | Error::Skipped(_)
+            | Error::StageOrder { .. }
             | Error::Reviewed { .. }
             | Error::Unknown(_) => None,
         }
@@ -614,6 +629,14 @@ fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
 /// The planner is ready: the plan reviewer is spawned, unless the review
 /// before left minors, which the planner just fixed.
 fn plan_ready(c: &mut Ctx, events: &[Event], after_findings: bool) -> Result<(), Error> {
+    // A missing plan.md is left to the approval, which refuses it.
+    if let Ok(stages) = c.run.layout.run(c.run.slug).plan() {
+        let from = match c.at {
+            At::Replan => gate::last_replan_from(events),
+            _ => None,
+        };
+        gate::check_order(&stages).map_err(|order| Error::StageOrder { order, from })?;
+    }
     if minors_pending(events) {
         if c.at == At::Gate2 {
             ask_issue(c);

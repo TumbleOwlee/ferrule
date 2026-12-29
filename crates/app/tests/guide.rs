@@ -3079,3 +3079,19 @@ fn it_split_guide_notes_files_and_settles() {
         &["| `posted=split` or `split=settled`, the latter only on the user's word |"],
     );
 }
+
+/// The re-plan guides say how to table stages committed out of number order.
+#[test]
+fn it_replan_guides_order_the_committed_rows() {
+    says(
+        "planner-replan",
+        &[
+            "Sort the rows of committed stages by number.",
+            "Leave out the row of every committed stage numbered `s<n>` or higher.",
+        ],
+    );
+    says(
+        "reviewer-plan",
+        &["Exception: committed stages out of number order."],
+    );
+}
