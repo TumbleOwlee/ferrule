@@ -56,6 +56,12 @@
 
 **GA-E-054** — The PR body shows a stage as blocked while its `blocked-by` names a stage that has no card, as `ferrule board move` refuses to start it.
 
+**GA-E-080** — Ferrule accepts gaps between the stage numbers of a plan.
+
+**GA-E-081** — A run whose unordered stage numbers were approved before ferrule refused them keeps its order by number, so its next, first open and last stage can differ from the plan.
+
+**GA-E-082** — `ferrule gate next <slug> gate2|replan status=ready` does not refuse a missing plan.md or one without a stage table, which the approval refuses.
+
 ## Stage tiers
 
 **GA-E-006** — A stage of a plan written without tiers gets its own review.

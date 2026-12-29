@@ -6,6 +6,7 @@
 - `gate2 --tiers s<n>=<own|batched|skipped>,…` sets the tier of each stage named. Lists only the overrides (GA-R-070)
 - `approve=refused reason=tier stage=s<n> risk=<host-writes|persisted-state|public-surface> hint=<fix>` — a skipped tier on a stage with a risk. Nothing is written (GA-R-071)
 - `approve=refused reason=tier stage=s<n> risk=<word> hint=<fix>` — a plan Risk word that names no risk. Nothing is written (GA-E-014)
+- `approve=refused reason=stage-order stage=s<n> hint=<fix>` — gate2: `s<n>` is the first stage whose number is not higher than the one above it. Nothing is written (GA-R-291, GA-R-293)
 - `arch --plan-stop` asks for gate 2's own stop (GA-R-129)
 - no `--lane` flag (GA-R-119)
 - no `gate3` gate. `ferrule prompt render` has no `gate3` kind (GA-R-143, GA-R-144)
@@ -40,6 +41,7 @@
 
 - `replan=approved from=s<n> stages=<n>` — `stages=0` for a re-plan that adds no stage (GA-R-191, GA-R-194)
 - `replan=refused reason=no-stages hint=<fix>` — the stage table leaves the run with no stage (GA-E-049)
+- `replan=refused reason=stage-order stage=s<n> hint=<fix>` — approve: as at gate 2. Nothing is written (GA-R-292, GA-R-293)
 
 ## ferrule ci gauntlet
 
@@ -99,6 +101,7 @@
 - `ferrule gate next <slug> stage reviewed=s<n> <status line>` takes `clean` and `findings count=<n>` (GA-R-099, GA-R-095)
 - `reviewed=s<n>` is the reviewed stage, for a batch its closing stage. A run without step checks may leave it out (GA-R-281, GA-E-078)
 - `run-next=refused reason=reviewed at=stage hint=<fix>` (exit 2) for a missing or unknown `reviewed=` (GA-R-282, GA-R-283)
+- `run-next=refused reason=stage-order stage=s<n> hint=<fix>` (exit 1) for the planner's `ready` at `gate2` and `replan`. Nothing is logged (GA-R-294, GA-R-295, GA-R-293)
 - `next=minors then=<stage-stop|stop|pr> [reason=<why>]`, followed by the `run:`/`do:`/`guide:` lines of the step after the fix (GA-R-095, GA-R-096, GA-R-097)
 - `usage: ferrule gate next <slug> <stage|gate3|gate2|replan> status=<word>…` (exit 2) for a clean line without `minors=` (GA-R-100)
 - `next=minors then=issue|replan` at the `gate2` and `replan` positions, followed by the gate's `guide:` line (GA-R-140, GA-R-135)
