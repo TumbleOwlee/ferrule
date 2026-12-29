@@ -1045,6 +1045,8 @@ fn it_replan_keeps_the_old_body_without_merge_risk() {
     assert!(!p.gh.log().contains("pr edit 34"), "{}", p.gh.log());
 }
 
+/// GW-R-080 — a publish is refused before gate 4, with open threads and with
+/// unknown collisions, and for a PR text that names a stage.
 #[test]
 fn it_publish_refuses_threads_and_stage_refs() {
     let p = Project::new();
@@ -1106,6 +1108,43 @@ fn it_publish_refuses_threads_and_stage_refs() {
         "publish=refused reason=stage-ref stage-ref=s2 \
          hint=reword the source text so it names no stage or agent\nexit=3"
     );
+}
+
+/// GW-R-169 — a PR body and an issue body are refused for the name of every
+/// agent file ferrule ships.
+#[test]
+fn it_pr_and_issue_bodies_refuse_every_installed_agent_name() {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/install/claude/agents");
+    let mut agents: Vec<String> = std::fs::read_dir(shipped)
+        .unwrap()
+        .map(|e| {
+            let file = e.unwrap().file_name().into_string().unwrap();
+            file.strip_suffix(".md").unwrap().to_owned()
+        })
+        .collect();
+    agents.sort();
+    for known in ["fe-checker", "fe-prober"] {
+        assert!(agents.iter().any(|a| a == known), "{agents:?}");
+    }
+    for (file, command) in [
+        ("pr.md", &["pr", "body", "demo", "full"][..]),
+        ("issue.md", &["issue", "body", "demo"]),
+    ] {
+        let path = p.run_dir().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        p.ok(command);
+        for agent in &agents {
+            std::fs::write(&path, format!("{text}\nAsk {agent} about it.\n")).unwrap();
+            let got = p.ferrule(command).text();
+            let want = format!("body=refused reason=stage-ref stage-ref={agent} ");
+            assert!(got.starts_with(&want), "{file} {agent}: {got}");
+            assert!(got.ends_with("\nexit=3"), "{got}");
+        }
+        std::fs::write(&path, text).unwrap();
+    }
 }
 
 #[test]

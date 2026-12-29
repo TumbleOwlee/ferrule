@@ -58,4 +58,5 @@ Reviewer scope tokens:
 - `plan` (gate 2)
 - `plan from s<n>` (`ferrule guide show replan`)
 - `stage s<n>`
+- `batch s<a>,s<b>`
 - `branch` (gate 3)

@@ -10,8 +10,8 @@
 - `branch`/`plan` scope → whole file.
 
 **`epic.md`** (slice run only, given by the caller):
-- Read the epic's skeleton `## Interfaces`, then the epic's comments (kept changes, which override).
-- Architecture conformance also checks the skeleton. A skeleton signature the slice changed without a `(user)` decision under `architecture.md` `## Decisions` → `Needs user`.
+- Read the epic's skeleton `## Interfaces`, then its kept changes, which override. They are the `## Changelog` or the epic's comments.
+- Architecture conformance also checks the skeleton. A skeleton signature the slice changed without a `(user)` line in `decisions.md` → `Needs user`.
 
 **`architecture.md`** (absent when the run had no architecture step, then skip the axis):
 - stage scope → `## Components`, `## Interfaces`, `## Public surface`

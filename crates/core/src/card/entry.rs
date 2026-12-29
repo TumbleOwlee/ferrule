@@ -176,7 +176,7 @@ pub enum Entry {
         round: Option<usize>,
         /// The number of minor findings.
         minors: u64,
-        /// The stage still open when it was reported.
+        /// The stage the review names.
         stage: Option<u32>,
     },
     /// `rebuild`: the board was recreated from the hosts and git.

@@ -26,7 +26,9 @@ The move to `done` needs each line that applies:
 
 | Command | Line it logs |
 |---|---|
+| `ferrule stage tier` | `tier=` |
 | `ferrule gate next` | `review=` |
+| `ferrule board log`, by the implementer after review minors | `minors-fixed=<n>` |
 | `ferrule stage stop` | `auto=` or `stop=` |
 | `ferrule gate approve {slug} stage` | `approved=stage` |
 
@@ -65,11 +67,11 @@ The move to `done` needs each line that applies:
 
 The rules run at review points only. For a green, clean-reviewed stage at one, run `ferrule stage stop {slug} s<n> --threads <n>`. It decides and logs it on the card. `--threads` comes from `ferrule pr feedback route {slug}` (`ferrule guide show feedback`).
 
-Its rules, first hit wins:
-1. a `Needs user` item
-2. Verification beyond unit tests
-3. open PR threads
-4. a plan-marked stage
+Its rules, first hit wins. Each starts with the number that `stop=` logs:
+- `1`: a `Needs user` item
+- `2`: Verification beyond unit tests
+- `3`: open PR threads
+- `5`: a plan-marked stage
 
 - No rule holds → the run continues with no stop.
 - `s0` never stops. For `s0`, `ferrule stage stop` always answers `auto`. Run it too.
@@ -78,6 +80,9 @@ Its rules, first hit wins:
 **The last code stage** commits and pushes the stage, or its review fixes when it closes a batch, before gate 4, whether or not its stop is shown:
 - `auto` or `stop=1` (a `Needs user` item rides gate 4's stop) → commit, `ferrule pr push {slug}`, gate 4.
 - Any other `stop=` → the `stage` stop. When approved → `ferrule gate approve {slug} stage`, commit, `ferrule pr push {slug}`, gate 4.
+- Before gate 4, in both cases:
+  1. Card → `done`.
+  2. Run steps 3 and 5 of `ferrule guide show gate3`.
 
 The commit and push below are those of `ferrule guide show stages --section 'Stage steps'`: the `review=stage` list at a stage review, the `review=batch` list at a batch review.
 

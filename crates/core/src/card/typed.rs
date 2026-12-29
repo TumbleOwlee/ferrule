@@ -418,7 +418,7 @@ pub enum Typed<'a> {
         result: Review<'a>,
         /// What was reviewed, when it is not the card's own stage.
         scope: Option<&'a str>,
-        /// The stage still open when the review was reported, `s<n>`.
+        /// The stage the review names, `s<n>`.
         stage: Option<&'a str>,
         /// The number of minor findings.
         minors: Option<u64>,

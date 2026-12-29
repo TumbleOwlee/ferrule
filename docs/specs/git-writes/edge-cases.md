@@ -116,6 +116,8 @@
 
 **GW-E-024** — A code span or fenced block whose whole content is a bare stage id or a bare agent name is refused with `reason=stage-ref`.
 
+**GW-E-067** — An agent's name with a letter, digit or underscore directly before or after it names no agent. A hyphen there does not count.
+
 ## Ready PR body
 
 **GW-E-026** — A published PR whose run reopens stages through the PR feedback route or a replan keeps the full body. It is never returned to the draft body.

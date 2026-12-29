@@ -25,7 +25,7 @@ use crate::hook::guard;
 use crate::refusal::Refusal;
 
 use githooks::ensure_git_hooks;
-use items::{Item, SPECS_README, items};
+use items::{AGENTS, Item, SPECS_README, items};
 use lock::Lock;
 use markers::check_markers;
 use project::{ensure_claude_md, ensure_config};
@@ -33,6 +33,11 @@ use project::{ensure_claude_md, ensure_config};
 pub(crate) use lock::hash;
 pub use uninstall::{Removed, uninstall};
 pub use version::{Mismatch, REPO, is_update, version_mismatch};
+
+/// The name of every agent install writes, as `fe-<name>`.
+pub fn agent_names() -> impl Iterator<Item = String> {
+    AGENTS.iter().map(|(name, _)| format!("fe-{name}"))
+}
 
 /// This binary's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
