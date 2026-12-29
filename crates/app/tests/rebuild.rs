@@ -209,6 +209,20 @@ fn it_rebuild_recreates_the_board() {
     check("run-rebuild-exists", &r.rebuild());
 }
 
+/// GA-E-073 — a run rebuilt from its issue and PR is never refused a step.
+#[test]
+fn it_a_rebuilt_run_is_never_refused() {
+    let r = Repo::new();
+    r.rebuild();
+    let field = |key: &str| r.ferrule(&["board", "field", "rb", key]).text();
+    assert_eq!(field("steps"), "exit=0");
+    let set = r
+        .ferrule(&["board", "set", "rb", "diagnosis=reproduced"])
+        .text();
+    assert_eq!(set, "exit=0");
+    assert_eq!(field("diagnosis"), "reproduced\nexit=0");
+}
+
 /// GA-R-093 — a rebuilt board keeps each stage's tier and stop mark.
 #[test]
 fn it_rebuild_keeps_stage_tiers_and_stops() {

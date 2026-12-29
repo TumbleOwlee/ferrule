@@ -85,6 +85,8 @@ pub enum Entry {
     SpecRev(u32),
     /// `arch-rev=`: the architecture revision the user approved.
     ArchRev(u32),
+    /// `causes=`: how many causes of a bug were listed before one was tested.
+    Causes(usize),
     /// `decisions-seen=`: how many decision lines the user was shown.
     DecisionsSeen(usize),
     /// `pr=`: the PR's state.
@@ -265,6 +267,7 @@ impl Entry {
             }
             Entry::SpecRev(rev) => valued(Name::SpecRev.stored(), rev),
             Entry::ArchRev(rev) => valued(Name::ArchRev.stored(), rev),
+            Entry::Causes(n) => valued(Name::Causes.stored(), n),
             Entry::DecisionsSeen(lines) => valued(Name::DecisionsSeen.stored(), lines),
             Entry::Pr(state) => valued(
                 Name::Pr.stored(),
@@ -576,6 +579,7 @@ mod tests {
             ),
             (Entry::SpecRev(2), "spec-rev=2"),
             (Entry::ArchRev(3), "arch-rev=3"),
+            (Entry::Causes(4), "causes=4"),
             (Entry::DecisionsSeen(7), "decisions-seen=7"),
             (Entry::Pr(PrState::Draft), "pr=draft"),
             (Entry::Pr(PrState::Ready), "pr=ready"),

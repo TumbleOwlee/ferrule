@@ -9,6 +9,7 @@ A run whose goal or named issue describes a bug gets a diagnosis before `fe-auth
 3. Record the outcome:
    - `status=ready reproduced=yes` → `ferrule board set {slug} diagnosis=reproduced`.
    - `reproduced=no` → `ferrule board set {slug} diagnosis=not-reproduced`.
+   - `card-set=refused reason=step` → `ferrule guide show principles`.
 4. `ferrule run scratch {slug} --remove`
 5. Spawn `fe-author` as `ferrule guide show gate1` says.
 

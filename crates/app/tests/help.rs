@@ -128,6 +128,7 @@ const SOURCES: &[(&str, &[&str])] = &[
     ("crates/core/src/run/next.rs", &["gate next"]),
     ("crates/core/src/run/rebuild.rs", &["run rebuild"]),
     ("crates/core/src/run/scratch.rs", &["run scratch"]),
+    ("crates/core/src/run/steps.rs", &["run causes", "board set"]),
     (
         "crates/app/src/commands/board.rs",
         &[
@@ -196,6 +197,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         &[
             "run abandon",
             "run cleanup",
+            "run causes",
             "run diff",
             "run export",
             "run init",
@@ -229,6 +231,7 @@ const SOURCES: &[(&str, &[&str])] = &[
     (
         "crates/app/src/commands/run/start.rs",
         &[
+            "run causes",
             "run init",
             "run live-check",
             "run preflight",

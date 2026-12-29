@@ -59,6 +59,11 @@ impl RunRecord<'_> {
         })
     }
 
+    /// The run's slug.
+    pub(crate) fn slug(&self) -> &str {
+        self.slug
+    }
+
     /// Whether the run has a card.
     pub fn exists(&self) -> Result<bool, store::Error> {
         Ok(self.reader.state(self.slug)?.is_some())

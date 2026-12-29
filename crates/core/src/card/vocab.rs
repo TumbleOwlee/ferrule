@@ -349,6 +349,7 @@ pub const VOCABULARY: &[Event] = &[
         Text::No,
     )
     .by("ferrule issue post <slug>"),
+    ev(Parent, "causes=", V::Any, P::None, &[], Text::No).by("ferrule run causes <slug>"),
     ev(Parent, "ci=", V::Any, P::None, &[], Text::No).by("ferrule ci wait <slug>"),
     ev(Parent, "ci-waived", V::None, P::None, &[], Text::Required),
     ev(

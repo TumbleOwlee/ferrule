@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use ferrule_core::git::Underway;
 use ferrule_core::hook::guard::{self, Policy, ReadLimits};
+use ferrule_core::run::steps::Step;
 use golden::Run;
 
 /// Programs whose backticked uses in the guides must pass the shell guard.
@@ -696,4 +697,29 @@ fn it_a_table_row_counts_per_cell() {
 fn it_a_code_block_has_no_word_limit() {
     let text = format!("```sh\n{}\n```\n{}\n", words(61), words(61));
     assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:4 61 words"]);
+}
+
+/// GA-R-256 — the guide of whoever does a step names the line the step
+/// leaves.
+#[test]
+fn it_guides_name_the_line_of_each_step() {
+    let table = [(Step::Causes, "prober-diagnosis", "causes=<n>")];
+    for step in Step::ALL {
+        assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");
+        for line in step.leaves() {
+            assert!(
+                table.iter().any(|row| row.0 == step && row.2 == *line),
+                "{step:?} {line} has no row"
+            );
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (step, topic, line) in table {
+        let text = Run::new(["guide", "show", topic])
+            .env("CLAUDE_PROJECT_DIR", dir.path())
+            .cwd(dir.path())
+            .text()
+            .replace('`', "");
+        assert!(text.contains(line), "{step:?}: {topic} lacks {line}");
+    }
 }

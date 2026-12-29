@@ -516,7 +516,7 @@ fn it_new_and_set_validate_fields() {
     seed_set(p, "r", &["gate2=2026-10-03", "pr=7"]);
     assert_eq!(
         run(&["board", "set", "r", "split=[5]", "color=red"]),
-        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, upstream, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis\nexit=2"
+        "card-set=reject reason=key key=color hint=a parent card takes only kind, epic, slices, issue, pr, branch, plan-stop, gate1, skipped, arch, no-arch, gate2, gate4, split, upstream, artifacts, worktree, named-issue, milestone, slice, live-repo, diagnosis, steps\nexit=2"
     );
     assert_eq!(run(&["board", "field", "r", "issue"]), "exit=0");
     assert_eq!(run(&["board", "set", "r", "split="]), "exit=0");

@@ -58,7 +58,7 @@ Rules of a command group:
 
 | Module | Responsibility |
 |---|---|
-| `run` | Gates, stages, tiers, test proof, gauntlet, push, rebase, merge, rebuild and archive |
+| `run` | Gates, stages, tiers, test proof, gauntlet, push, rebase, merge, rebuild, archive and the step checks |
 | `prompt` | The message of each stop and the marker of what the user was shown |
 | `issue` | Issue filing, a reused issue's request and an epic's changelog |
 | `pr` | Publishing to the hosts and the review threads |
@@ -163,6 +163,8 @@ sequenceDiagram
 
 `run::next` decides what follows an agent's status line. It is the reason an agent never needs the whole workflow in its context.
 
+`run::steps` refuses the step after an important one while the line it leaves is missing.
+
 ## Guards
 
 `hook` checks each shell command before Claude Code runs it:
@@ -211,3 +213,4 @@ Within a process, threads only move data to and from a subprocess. Gauntlet step
 - **No cached run state.** Each read sees the latest write.
 - **One source per text.** A text that several topics need lives in `guide/shared/`.
 - **Help is part of the interface.** Tests compare the status lines in the code with each command's `--help`.
+- **No silent skip.** A step that changes the result leaves a line, and ferrule refuses the next step without it.

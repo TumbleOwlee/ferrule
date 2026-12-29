@@ -221,6 +221,7 @@ pub const PARENT_FIELDS: &[&str] = &[
     "slice",
     "live-repo",
     "diagnosis",
+    "steps",
 ];
 /// Frontmatter keys a stage card may carry. `id` and `parent` are derived.
 pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "stop", "tier"];
@@ -230,6 +231,7 @@ pub const STAGE_FIELDS: &[&str] = &["title", "blocked-by", "files", "branch", "s
 /// cleanup's `git worktree remove` and `git branch -D` elsewhere. Clearing
 /// one stays open.
 pub const FERRULE_FIELDS: &[(&str, &str)] = &[
+    ("steps", "ferrule run init <slug>"),
     ("gate2", "ferrule gate approve <slug> gate2"),
     ("tier", "ferrule gate approve <slug> gate2"),
     (

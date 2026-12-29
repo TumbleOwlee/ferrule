@@ -14,6 +14,7 @@ use ferrule_core::git;
 use ferrule_core::pr::publish;
 use ferrule_core::project;
 use ferrule_core::refusal::{Exit, Refusal};
+use ferrule_core::run::steps;
 use ferrule_core::run::testproof::TestCheck;
 use ferrule_core::store::Site;
 use ferrule_core::store::{Board, Error as StoreError, Origin};
@@ -202,13 +203,16 @@ Output:
 Refusals:
   card-set=refused reason=card   No such card. Check it with
                                  `ferrule board list`
+  card-set=refused reason=step   An important step was skipped. Carries
+                                 step=<name>. The hint names who does it.
+                                 Nothing is written
   card-set=reject reason=key key=<k>
                                  <k> is not a field of this kind of card. The
                                  hint lists the allowed ones, also under
                                  Fields in `ferrule board new --help` (do not
                                  hand-set the ones the workflow commands
                                  write: gate1, arch, gate2, gate4,
-                                 branch, issue, pr, slices, split).
+                                 branch, issue, pr, slices, split, steps).
                                  Every key is checked first, so nothing is
                                  written
   card-set=reject reason=arg arg=<a>
@@ -916,6 +920,19 @@ fn set(card: &str, fields: &[String], out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("card-set"));
     };
+    if fields
+        .iter()
+        .any(|(k, v)| k == "diagnosis" && v == "reproduced")
+    {
+        let layout = super::layout();
+        let config = Config::load(&layout.root).unwrap_or_default();
+        let skipped = s
+            .read(|r| steps::skipped(&r.run(&layout, card), &config, steps::Point::Diagnosed))
+            .map_err(internal)?;
+        if let Some(skipped) = skipped {
+            return refuse(out, &skipped.refusal("card-set"));
+        }
+    }
     match s.write(|w| w.set_all(card, &fields)) {
         Ok(()) => Ok(exit::OK),
         Err(e) => match &e.cause {

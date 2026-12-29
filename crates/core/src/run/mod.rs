@@ -22,6 +22,7 @@ pub mod rebase;
 pub mod rebuild;
 pub mod record;
 pub mod scratch;
+pub mod steps;
 pub mod stops;
 pub mod testproof;
 pub mod tier;

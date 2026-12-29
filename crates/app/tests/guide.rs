@@ -211,6 +211,21 @@ fn it_guides_run_the_preflight_first() {
     );
 }
 
+/// GA-R-258 — the principles guide resumes the agent that skipped a step,
+/// without a stop for the user.
+#[test]
+fn it_principles_guide_sends_a_skipped_step_back() {
+    says(
+        "principles",
+        &[
+            "**A skipped step goes back to its agent.** `reason=step` names the step, and the hint names who does it.",
+            "Resume that agent, or do the step yourself when it is yours.",
+            "Then repeat the refused command.",
+            "The user gets no stop for it.",
+        ],
+    );
+}
+
 /// The topic as the full-lane run `demo` reads it.
 fn topic(name: &str) -> String {
     let tmp = tempfile::tempdir().unwrap();
@@ -2427,7 +2442,8 @@ fn it_prober_saves_the_causes_untested_before_probing() {
         "prober-diagnosis",
         &[
             "Save the file with every cause marked `untested`.",
-            "Probe no cause before it is saved: steps 1 and 2 only reproduce and reduce.",
+            "Steps 1 and 2 only reproduce and reduce.",
+            "Test no cause before the list is saved with every cause marked `untested` and `ferrule run causes` answered `causes=done`.",
             "Replace each cause's `untested` mark with its result as soon as you have it.",
             "- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>",
         ],

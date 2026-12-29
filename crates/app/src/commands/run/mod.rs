@@ -241,6 +241,21 @@ Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show resume";
 
+/// Shown after `ferrule run causes --help`.
+const CAUSES_AFTER_LONG_HELP: &str = "\
+Output:
+  causes=done n=<n>              `causes=<n>` is on the run card
+Refusals:
+  causes=refused reason=card     No such run. Check the slug with
+                                 `ferrule board list`
+  causes=refused reason=missing  The run has no diagnosis.md
+  causes=refused reason=count    Not 3 to 5 causes with a prediction. A cause
+                                 without one is not counted
+  causes=refused reason=tested   A cause is not marked `untested`
+The reason lines end in ` hint=<fix>`. A refusal logs nothing.
+Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
+See: ferrule guide show diagnosis";
+
 /// Shown after `ferrule run scratch --help`.
 const SCRATCH_AFTER_LONG_HELP: &str = "\
 Output:
@@ -641,6 +656,12 @@ pub enum RunCommand {
         /// The run's slug.
         slug: Slug,
     },
+    /// Log the causes of a bug, listed in diagnosis.md before one is tested.
+    #[command(after_long_help = CAUSES_AFTER_LONG_HELP)]
+    Causes {
+        /// The run's slug.
+        slug: Slug,
+    },
     /// Add a throwaway checkout of the main branch, or delete it.
     #[command(after_long_help = SCRATCH_AFTER_LONG_HELP)]
     Scratch {
@@ -688,6 +709,7 @@ pub fn run(command: &RunCommand, out: &mut impl Write) -> io::Result<u8> {
         RunCommand::Rebuild { issue, pr } => start::rebuild(issue, pr, out),
         RunCommand::Abandon { slug, confirm } => finish::abandon(slug, *confirm, out),
         RunCommand::Cleanup { slug } => finish::cleanup(slug, out),
+        RunCommand::Causes { slug } => start::causes(slug, out),
         RunCommand::Scratch { slug, remove } => finish::scratch(slug, *remove, out),
         RunCommand::Export { slug, archive, to } => {
             finish::export(slug, *archive, to.as_deref(), out)

@@ -277,6 +277,39 @@ pub fn list<'a>(text: &'a str, label: &str) -> Vec<Item<'a>> {
     out
 }
 
+/// One cause of `diagnosis.md`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cause<'a> {
+    /// What the cause predicts.
+    pub predicts: Option<&'a str>,
+    /// `untested`, `confirmed` or `refuted: …`.
+    pub result: &'a str,
+}
+
+/// The items under `## Causes tested` of diagnosis.md.
+#[must_use]
+pub fn causes(diagnosis: &str) -> Vec<Cause<'_>> {
+    list(diagnosis, "## Causes tested")
+        .into_iter()
+        .map(|item| {
+            let (predicts, result) = match item.text.split_once(" — predicts ") {
+                Some((_, rest)) => {
+                    let (predicts, result) = rest.split_once(" — ").unwrap_or((rest, ""));
+                    (Some(predicts), result)
+                }
+                None => (
+                    None,
+                    item.text.rsplit_once(" — ").map_or(item.text, |(_, r)| r),
+                ),
+            };
+            Cause {
+                predicts,
+                result: result.trim(),
+            }
+        })
+        .collect()
+}
+
 /// A verdict's `Needs user` list holds an item other than `- none`.
 #[must_use]
 pub fn needs_user(verdict: &str) -> bool {
@@ -597,6 +630,31 @@ pub fn rev(text: &str) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::project::Layout;
+
+    /// Pins that a cause reads its prediction and result, and that one
+    /// without a prediction takes its last part as the result.
+    #[test]
+    fn ut_causes_reads_prediction_and_result() {
+        let text = "## Causes tested\n\
+            - a — predicts b — untested\n\
+            - c — predicts d — e — refuted: f — g\n\
+            - h — i — confirmed\n\
+            - j\n\
+            ## Regression test\n- k — predicts l — m\n";
+        let got: Vec<_> = causes(text)
+            .iter()
+            .map(|c| (c.predicts, c.result))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Some("b"), "untested"),
+                (Some("d"), "e — refuted: f — g"),
+                (None, "confirmed"),
+                (None, "j"),
+            ]
+        );
+    }
 
     /// GA-R-111 — a later same-spec-tag line or a `supersedes` line drops the earlier one.
     #[test]

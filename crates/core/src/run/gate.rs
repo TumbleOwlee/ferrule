@@ -422,6 +422,7 @@ pub fn init(
             });
         }
     }
+    fields.push(("steps".to_owned(), "checked".to_owned()));
     let card = NewCard {
         id: slug.to_owned(),
         state: State::Open,
@@ -1261,6 +1262,24 @@ pub fn replan_approve(
 mod tests {
     use super::*;
     use crate::card::board::testing as board;
+
+    /// Pins that `run init` marks every kind of run to have its steps
+    /// checked.
+    #[test]
+    fn ut_init_marks_the_run_checked() {
+        let (_dir, mut db, layout) = setup();
+        let t = tracker(|_| {});
+        for (slug, request) in [("plain", false), ("req", true)] {
+            let spec = Init {
+                issue: None,
+                request,
+                start_blocked: false,
+            };
+            init(&mut db, &layout, &t, slug, spec, "2026-10-01T09:00").unwrap();
+            let steps = db.read(|r| r.field(slug, "steps")).unwrap();
+            assert_eq!(steps.as_deref(), Some("checked"), "{slug}");
+        }
+    }
 
     #[test]
     fn ut_plan_stage_table() {

@@ -75,11 +75,13 @@ pub enum Name {
     Abandoned,
     /// `tier=`
     Tier,
+    /// `causes=`
+    Causes,
 }
 
 impl Name {
     /// Every name.
-    pub const ALL: [Name; 33] = [
+    pub const ALL: [Name; 34] = [
         Name::Commit,
         Name::Gauntlet,
         Name::Pushed,
@@ -113,6 +115,7 @@ impl Name {
         Name::LiveCheck,
         Name::Abandoned,
         Name::Tier,
+        Name::Causes,
     ];
 
     /// The name as stored, `=` included for a valued event.
@@ -152,6 +155,7 @@ impl Name {
             Name::LiveCheck => "live-check=",
             Name::Abandoned => "abandoned",
             Name::Tier => "tier=",
+            Name::Causes => "causes=",
         }
     }
 
@@ -497,6 +501,8 @@ pub enum Typed<'a> {
         /// Why it differs from the planned tier.
         promoted: Option<&'a str>,
     },
+    /// The causes of a bug were listed before one was tested, `causes=<n>`.
+    Causes(&'a str),
     /// Every other line.
     Other,
 }
@@ -522,6 +528,7 @@ impl Typed<'_> {
             Typed::SpecDelta { .. } => Name::SpecDelta,
             Typed::SpecRev(_) => Name::SpecRev,
             Typed::ArchRev(_) => Name::ArchRev,
+            Typed::Causes(_) => Name::Causes,
             Typed::DecisionsSeen(_) => Name::DecisionsSeen,
             Typed::SpecKeep => Name::SpecKeep,
             Typed::Review { .. } => Name::Review,
@@ -637,6 +644,7 @@ impl Event {
             },
             Name::SpecRev => Typed::SpecRev(value?),
             Name::ArchRev => Typed::ArchRev(value?),
+            Name::Causes => Typed::Causes(value?),
             Name::DecisionsSeen => Typed::DecisionsSeen(value?),
             Name::SpecKeep => Typed::SpecKeep,
             Name::Review => Typed::Review {

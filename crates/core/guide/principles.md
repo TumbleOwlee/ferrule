@@ -21,6 +21,7 @@ These bind every run, `/fe-request` included.
   - The issue holds goal, requirements and scenarios. The PR holds everything about how. Neither names a stage or an agent.
   - No agent but `fe-author` learns an issue or PR number exists. Spawn briefs never carry one.
 - **An agent's self-reported verification is not verification.** Re-run the tools.
+- **A skipped step goes back to its agent.** `reason=step` names the step, and the hint names who does it. Resume that agent, or do the step yourself when it is yours. Then repeat the refused command. The user gets no stop for it.
 - **A split of an area whose spec costs real context is `fe-author`'s to propose** at gate 1 and the user's to approve, never silent.
 - **Instructions arrive per step.** `ferrule gate next` names the topic for what comes next as `guide: ferrule guide show <topic> --slug {slug}`. Read it then, not before.
 
