@@ -96,7 +96,7 @@ The stage table is the first table of `## Shared`. It has one row per stage in p
 | s2 | Show status | src/tab.rs | s1 | own | public-surface |
 ```
 
-- `Stage` is the stage id.
+- `Stage` is the stage id. Its number is higher than the number of the row above, or ferrule refuses the plan. Gaps are fine.
 - `Title` is the heading's text after `## Stage s<n>: ` (`## Stage title`), character for character.
 - `Tier` is `own`, `batched` or `skipped`.
 - `Risk` is `host-writes`, `persisted-state`, `public-surface` (comma-separated) or `—`.

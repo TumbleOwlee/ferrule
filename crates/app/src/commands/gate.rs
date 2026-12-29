@@ -152,6 +152,10 @@ Refusals, each ending in ` hint=<fix>`:
   run-next=refused reason=step                              exit 1
       An important step was skipped. Carries step=<name>. The hint names who
       does it. Nothing is logged
+  run-next=refused reason=stage-order stage=s<n>            exit 1
+      The planner's ready at gate2 and replan: s<n> is the first stage in
+      plan.md's table whose number is not higher than the one above it.
+      Nothing is logged
 A status line that lacks a needed key prints a usage line on stderr, exit 2.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.";
 

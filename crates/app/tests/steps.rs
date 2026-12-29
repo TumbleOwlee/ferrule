@@ -1264,3 +1264,63 @@ fn it_a_move_stands_with_an_unreadable_config() {
         );
     }
 }
+
+/// A plan whose stage table has one row per id in `stages`, in that order.
+fn plan_with(stages: &[&str]) -> String {
+    let mut plan = "# r — plan\n## Shared\n| Stage | Title | Files | Blocked by | Tier | Risk |\n|---|---|---|---|---|---|\n".to_owned();
+    for stage in stages {
+        writeln!(plan, "| {stage} | One | a | — | own | — |").unwrap();
+    }
+    plan
+}
+
+/// A new run whose planner answers at `at`, with the re-plan open for `replan`.
+fn planning(at: &str) -> tempfile::TempDir {
+    let dir = started();
+    if at == "replan" {
+        seed_log(dir.path(), NOW, "r", &["replan", "from=s1"]);
+    }
+    dir
+}
+
+/// GA-R-293, GA-R-294, GA-R-295 — the planner's `ready` on stage numbers that
+/// do not rise is refused and logs nothing, after a minors fix too.
+#[test]
+fn it_the_planners_ready_refuses_unordered_stage_numbers() {
+    let want = "run-next=refused reason=stage-order stage=s1 hint=s1 stands below s2 in plan.md's \
+                stage table; renumber the stages without a commit so that each number is higher \
+                than the one above";
+    for at in ["gate2", "replan"] {
+        let dir = planning(at);
+        let root = dir.path();
+        run_file(root, "plan.md", &plan_with(&["s2", "s1"]));
+        refused(root, want, || next(root, at, &["status=ready"]));
+
+        run_file(root, "plan.md", &plan_with(&["s1", "s2"]));
+        let out = next(root, at, &["status=ready"]);
+        goes_through(&out);
+        assert!(out.contains("next=review"), "{out}");
+        goes_through(&next(root, at, &["status=findings", "count=0", "minors=1"]));
+        run_file(root, "plan.md", &plan_with(&["s2", "s1"]));
+        refused(root, want, || next(root, at, &["status=ready", "minors=1"]));
+    }
+}
+
+/// GA-E-080, GA-E-082 — the planner's `ready` goes to the plan review with gaps
+/// between the stage numbers, without a stage table and without a plan.
+#[test]
+fn it_the_planners_ready_accepts_gaps_and_a_missing_table() {
+    let gaps = plan_with(&["s0", "s2", "s5"]);
+    for at in ["gate2", "replan"] {
+        for plan in [None, Some("# r — plan\n"), Some(gaps.as_str())] {
+            let dir = planning(at);
+            let root = dir.path();
+            if let Some(plan) = plan {
+                run_file(root, "plan.md", plan);
+            }
+            let out = next(root, at, &["status=ready"]);
+            goes_through(&out);
+            assert!(out.contains("next=review"), "{at} {plan:?}: {out}");
+        }
+    }
+}

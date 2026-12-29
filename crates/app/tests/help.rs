@@ -680,9 +680,10 @@ fn it_help_hook_checker_states_guard() {
 
 // Help to code: every refusal the long help documents can be produced.
 
-/// Core files that build refusals and have no `SOURCES` entry of their own,
-/// with the commands whose help documents them.
+/// Core files that build refusals for commands their `SOURCES` entry, if
+/// any, does not name, with the commands whose help documents them.
 const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
+    ("crates/core/src/run/gate.rs", &["gate next"]),
     (
         "crates/core/src/body.rs",
         &[
