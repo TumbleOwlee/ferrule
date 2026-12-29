@@ -6,7 +6,7 @@ Read by `fe-checker` in scope `zoom-out`.
 
 ## Zoom-out check
 
-Read both documents the brief names, then the project's code and its dependencies wherever a claim needs checking.
+Read both documents the brief names and `{run_dir}/decisions.md`, then the project's code and its dependencies wherever a claim needs checking.
 
 Write `## Reasoning`: per component and requirement, is it needed for the goal, could it be simpler, does existing code or a dependency already cover it.
 

@@ -2281,7 +2281,7 @@ fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
     );
 }
 
-/// GA-R-244, GA-E-062 — the author and the architect offer a prototype as one
+/// GA-R-244, GA-R-252, GA-E-062 — the author and the architect offer a prototype as one
 /// option, and only a small one.
 #[test]
 fn it_author_and_architect_guides_offer_only_small_prototypes() {
@@ -2341,7 +2341,10 @@ fn it_prober_prototype_guide_states_the_limits() {
     );
     says(
         "prototype",
-        &["it asks the question again without the prototype option."],
+        &[
+            "relay the answers you held back to the asking agent, with the reason",
+            "it asks the question again without the prototype option.",
+        ],
     );
 }
 
@@ -2378,7 +2381,10 @@ fn it_architect_and_zoom_out_state_the_module_rules() {
 fn it_zoom_out_reports_pass_throughs_and_unproven_interfaces() {
     says(
         "check-zoom-out",
-        &["A pass-through module and an unproven interface (`## Module rules`) are findings too"],
+        &[
+            "/decisions.md`, then the project's code",
+            "A pass-through module and an unproven interface (`## Module rules`) are findings too",
+        ],
     );
 }
 
@@ -2395,4 +2401,19 @@ fn it_architect_leaves_out_or_justifies_a_pass_through() {
             ],
         );
     }
+}
+
+/// GA-R-220 — the causes are saved as untested before any is probed, and each
+/// result replaces the mark.
+#[test]
+fn it_prober_saves_the_causes_untested_before_probing() {
+    says(
+        "prober-diagnosis",
+        &[
+            "Save the file with every cause marked `untested`.",
+            "Probe no cause before it is saved: steps 1 and 2 only reproduce and reduce.",
+            "Replace each cause's `untested` mark with its result as soon as you have it.",
+            "- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>",
+        ],
+    );
 }

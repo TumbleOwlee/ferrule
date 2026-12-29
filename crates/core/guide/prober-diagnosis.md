@@ -9,8 +9,8 @@ Read by `fe-prober` in scope `diagnosis`.
 In this order:
 1. **Reproduce.** Find one command that fails on the symptom the user described, and run it. A failure with another symptom does not count. A bug that shows only sometimes: let the command repeat the trigger until it fails reliably.
 2. **Reduce.** Drop inputs, steps and configuration one at a time and rerun. Stop when dropping any remaining part makes the bug disappear.
-3. **List causes.** Write 3 to 5 possible causes into `diagnosis.md`, each with a prediction a test can refute, before you test any of them.
-4. **Test them**, the most likely first, one change at a time. Note each result next to its prediction.
+3. **List causes.** Write 3 to 5 possible causes into `diagnosis.md`, each with a prediction a test can refute, before you test any of them. Save the file with every cause marked `untested`. Probe no cause before it is saved: steps 1 and 2 only reproduce and reduce.
+4. **Test them**, the most likely first, one change at a time. Replace each cause's `untested` mark with its result as soon as you have it.
 5. **Place the regression test.** Name the file and the public interface that reaches the bug the way it occurs. When no test can, say so and why.
 
 Fix nothing: the run plans the fix.
@@ -49,7 +49,7 @@ Cause: <one line, or "unknown" with the likeliest cause when not reproduced>
 ## Minimal case
 <the parts without which the bug no longer shows>
 ## Causes tested
-- <cause> — predicts <what> — <confirmed | refuted: what was seen>
+- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>
 ## Regression test
 <file and public interface, or why no test can reach the bug>
 ```
