@@ -632,10 +632,7 @@ fn plan_ready(c: &mut Ctx, events: &[Event], after_findings: bool) -> Result<(),
     // A missing plan.md is left to the approval, which refuses it.
     if let Ok(stages) = c.run.layout.run(c.run.slug).plan() {
         let from = match c.at {
-            At::Replan => events.iter().rev().find_map(|e| match e.typed() {
-                Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
-                _ => None,
-            }),
+            At::Replan => gate::last_replan_from(events),
             _ => None,
         };
         gate::check_order(&stages).map_err(|order| Error::StageOrder { order, from })?;

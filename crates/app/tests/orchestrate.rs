@@ -1341,6 +1341,26 @@ fn it_replan_approve_is_refused_twice() {
     assert!(s1.contains(&format!("commit={sha}")), "{s1}");
 }
 
+/// A pre-authorized notice leaves the started re-plan open for its approval.
+#[test]
+fn it_a_pre_authorized_replan_is_approved() {
+    let p = gate2_approved();
+    land_done(&p, "s0", "docs/specs/modbus/requirements.md");
+    let started = p.ok(&["stage", "replan", "demo", "start"]);
+    assert!(started.contains("replan=started from=s1"), "{started}");
+    seed_log(
+        &p.root,
+        "2026-10-05T09:00",
+        "demo",
+        &["replan=pre-authorized"],
+    );
+    let approved = p.ok(&["stage", "replan", "demo", "approve"]);
+    assert!(
+        approved.contains("replan=approved from=s1 stages=2"),
+        "{approved}"
+    );
+}
+
 /// A project whose run `demo` has passed gate 2.
 fn gate2_approved() -> Project {
     let p = before_gate2();

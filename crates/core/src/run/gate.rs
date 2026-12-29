@@ -13,7 +13,7 @@
 
 use crate::artifacts::Artifact;
 use crate::artifacts::at;
-use crate::card::board::{self, Cause, NewCard, State, WriteError};
+use crate::card::board::{self, Cause, Event, NewCard, State, WriteError};
 use crate::card::entry::Entry;
 use crate::issue::filing::{self, SliceOrigin};
 use std::path::{Path, PathBuf};
@@ -1201,6 +1201,15 @@ fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
     Ok(stages.iter().map(|card| card.n + 1).max().unwrap_or(1))
 }
 
+/// The first stage of the newest re-plan started in `events`, oldest first.
+/// `None` without a start. The caller picks the events.
+pub(crate) fn last_replan_from(events: &[Event]) -> Option<u32> {
+    events.iter().rev().find_map(|e| match e.typed() {
+        Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
+        _ => None,
+    })
+}
+
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
 /// plan.prev.md. Asked at gate 4, the run card moves back to inprogress.
 /// The board changes are one transaction, the log line last: a refused
@@ -1257,17 +1266,12 @@ pub fn replan_approve(
 ) -> Result<(u32, usize), Error> {
     // Only a start logged after the last approval is pending; approving
     // again would recreate stages that have since progressed.
-    let from: u32 = db
-        .read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?
+    let events = db.read(|r| r.events(slug, &[Name::Replan, Name::ReplanApproved]))?;
+    let approved = events
         .iter()
-        .rev()
-        .map(board::Event::typed)
-        .take_while(|k| *k != Typed::ReplanApproved(Grant::Approved))
-        .find_map(|k| match k {
-            Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
-            _ => None,
-        })
-        .ok_or(Error::Refused(GateRefusal::NoReplan))?;
+        .rposition(|e| e.typed() == Typed::ReplanApproved(Grant::Approved));
+    let pending = &events[approved.map_or(0, |i| i + 1)..];
+    let from = last_replan_from(pending).ok_or(Error::Refused(GateRefusal::NoReplan))?;
     let run = layout.run(slug);
     let table = run
         .plan()
@@ -1342,6 +1346,25 @@ pub fn replan_approve(
 mod tests {
     use super::*;
     use crate::card::board::testing as board;
+
+    /// GA-R-297 — The start of a re-plan is read from the newest start line
+    /// that can be read.
+    #[test]
+    fn ut_last_replan_from_reads_the_newest_start() {
+        let cases: [(&[&str], Option<u32>); 7] = [
+            (&[], None),
+            (&["replan=approved"], None),
+            (&["replan from=s1"], Some(1)),
+            (&["replan from=s1", "replan from=s2"], Some(2)),
+            (&["replan from=s3", "replan from=s2"], Some(2)),
+            (&["replan from=s1", "replan=approved"], Some(1)),
+            (&["replan from=s1", "replan from=x"], Some(1)),
+        ];
+        for (lines, want) in cases {
+            let events: Vec<Event> = lines.iter().map(|l| Event::parsed(l)).collect();
+            assert_eq!(last_replan_from(&events), want, "{lines:?}");
+        }
+    }
 
     /// Pins that `run init` marks every kind of run to have its steps
     /// checked.
