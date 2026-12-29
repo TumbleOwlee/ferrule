@@ -1708,7 +1708,7 @@ fn it_no_guide_names_delta() {
 }
 
 /// GA-R-163, GA-E-028 — the comprehension check reads the two documents, or
-/// `architecture.md` alone, and nothing else.
+/// `architecture.md` alone, plus the marked findings and `GLOSSARY.md`.
 #[test]
 fn it_comprehension_guide_reads_only_the_two_documents() {
     says(
@@ -1716,6 +1716,7 @@ fn it_comprehension_guide_reads_only_the_two_documents() {
         &[
             "Read only the two documents your brief names",
             "`architecture.md` alone",
+            "The `Needs user:` list and `GLOSSARY.md` are read in that run too.",
         ],
     );
 }
