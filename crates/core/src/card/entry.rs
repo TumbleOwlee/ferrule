@@ -9,15 +9,22 @@ use crate::remote::ItemRef;
 use crate::run::check;
 use crate::run::gate::Gate;
 use crate::run::testproof::Skipped;
-use crate::run::tier::{Promotion, Tier};
+use crate::run::tier::{Promotion, ReviewPoint, Tier};
 
-/// What a `stop` line on the parent stops for. `Approval(Gate::Stage)` is
+/// What a `stop` line on the run card stops for. `Approval(Gate::Stage)` is
 /// stored as `stop kind=stage`, every other gate as
 /// `stop kind=approval gate=<gate>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopKind {
     /// An agent's question for the user.
-    Question,
+    Question {
+        /// The agent, as given to `ferrule prompt render --agent`.
+        agent: Option<String>,
+        /// How many questions were shown.
+        count: usize,
+        /// How many `(user)` decisions there were before the answers.
+        user: usize,
+    },
     /// A stage that cannot go on.
     Blocked,
     /// A gate's approval.
@@ -78,6 +85,8 @@ pub enum Entry {
         tier: Tier,
         /// Why it differs from the planned tier.
         promoted: Option<Promotion>,
+        /// The review point after the stage.
+        point: ReviewPoint,
     },
     /// `stop`: the run stops for the user.
     Stop(StopKind),
@@ -85,6 +94,8 @@ pub enum Entry {
     SpecRev(u32),
     /// `arch-rev=`: the architecture revision the user approved.
     ArchRev(u32),
+    /// `causes=`: how many causes of a bug were listed before one was tested.
+    Causes(usize),
     /// `decisions-seen=`: how many decision lines the user was shown.
     DecisionsSeen(usize),
     /// `pr=`: the PR's state.
@@ -165,6 +176,8 @@ pub enum Entry {
         round: Option<usize>,
         /// The number of minor findings.
         minors: u64,
+        /// The stage the review names.
+        stage: Option<u32>,
     },
     /// `rebuild`: the board was recreated from the hosts and git.
     Rebuild,
@@ -245,16 +258,29 @@ impl Entry {
             }
             Entry::Auto => valued(Name::Auto.stored(), "yes"),
             Entry::StageStop { rule } => valued(Name::StageStop.stored(), rule),
-            Entry::Tier { tier, promoted } => (
-                [Name::Tier.stored(), tier.as_str()].concat(),
-                promoted
-                    .map(|p| pair("promoted", p.as_str()))
-                    .into_iter()
-                    .collect(),
-            ),
+            Entry::Tier {
+                tier,
+                point,
+                promoted,
+            } => {
+                let review = match point {
+                    ReviewPoint::Stage(_) => "stage",
+                    ReviewPoint::Batch(_) => "batch",
+                    ReviewPoint::None => "none",
+                };
+                let mut args = vec![pair("review", review)];
+                args.extend(promoted.map(|p| pair("promoted", p.as_str())));
+                ([Name::Tier.stored(), tier.as_str()].concat(), args)
+            }
             Entry::Stop(kind) => {
                 let args = match kind {
-                    StopKind::Question => vec![pair("kind", "question")],
+                    StopKind::Question { agent, count, user } => {
+                        let mut args = vec![pair("kind", "question")];
+                        args.extend(agent.as_ref().map(|a| pair("agent", a)));
+                        args.push(pair("count", &count.to_string()));
+                        args.push(pair("user", &user.to_string()));
+                        args
+                    }
                     StopKind::Blocked => vec![pair("kind", "blocked")],
                     StopKind::Approval(Gate::Stage) => vec![pair("kind", "stage")],
                     StopKind::Approval(gate) => {
@@ -265,6 +291,7 @@ impl Entry {
             }
             Entry::SpecRev(rev) => valued(Name::SpecRev.stored(), rev),
             Entry::ArchRev(rev) => valued(Name::ArchRev.stored(), rev),
+            Entry::Causes(n) => valued(Name::Causes.stored(), n),
             Entry::DecisionsSeen(lines) => valued(Name::DecisionsSeen.stored(), lines),
             Entry::Pr(state) => valued(
                 Name::Pr.stored(),
@@ -333,10 +360,12 @@ impl Entry {
             Entry::Review {
                 result,
                 scope,
+                stage,
                 round,
                 minors,
             } => {
                 let mut args: Vec<String> = scope.map(|s| pair("scope", s)).into_iter().collect();
+                args.extend(stage.map(|n| pair("stage", &format!("s{n}"))));
                 if *minors > 0 {
                     args.push(pair("minors", &minors.to_string()));
                 }
@@ -450,6 +479,7 @@ mod tests {
         Entry::Review {
             result,
             scope,
+            stage: None,
             round,
             minors,
         }
@@ -536,16 +566,18 @@ mod tests {
             (
                 Entry::Tier {
                     tier: Tier::Batched,
+                    point: ReviewPoint::None,
                     promoted: None,
                 },
-                "tier=batched",
+                "tier=batched review=none",
             ),
             (
                 Entry::Tier {
                     tier: Tier::Own,
+                    point: ReviewPoint::Stage(2),
                     promoted: Some(Promotion::SpecChange),
                 },
-                "tier=own promoted=spec-change",
+                "tier=own review=stage promoted=spec-change",
             ),
             (Entry::Moved(State::InReview), "moved=inreview"),
         ]
@@ -564,7 +596,14 @@ mod tests {
         };
         let s = str::to_owned;
         vec![
-            (Entry::Stop(StopKind::Question), "stop kind=question"),
+            (
+                Entry::Stop(StopKind::Question {
+                    agent: Some("fe-author".to_owned()),
+                    count: 2,
+                    user: 1,
+                }),
+                "stop kind=question agent=fe-author count=2 user=1",
+            ),
             (Entry::Stop(StopKind::Blocked), "stop kind=blocked"),
             (
                 Entry::Stop(StopKind::Approval(Gate::Stage)),
@@ -576,6 +615,7 @@ mod tests {
             ),
             (Entry::SpecRev(2), "spec-rev=2"),
             (Entry::ArchRev(3), "arch-rev=3"),
+            (Entry::Causes(4), "causes=4"),
             (Entry::DecisionsSeen(7), "decisions-seen=7"),
             (Entry::Pr(PrState::Draft), "pr=draft"),
             (Entry::Pr(PrState::Ready), "pr=ready"),

@@ -28,6 +28,9 @@
 
 ## Epics, slices, size guard
 
-When the brief says `mode=epic`, when it names `epic.md` (a slice run), or when a behavior run's architecture would add or change more than 8 components: `ferrule guide show architect-epic` replaces this guide from then on.
+`ferrule guide show architect-epic` replaces this guide from then on, in these cases:
+- the brief says `mode=epic`
+- the brief names `epic.md` (a slice run)
+- a behavior run's architecture would add or change more than 8 components
 
 <!-- include: architect-end -->

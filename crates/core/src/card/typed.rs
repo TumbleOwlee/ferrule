@@ -25,7 +25,7 @@ pub enum Name {
     IssueWaived,
     /// `blocked-start`
     BlockedStart,
-    /// `stop`, a parent's stop.
+    /// `stop`, a run card's stop.
     Stop,
     /// `stop=`, a stage's stop.
     StageStop,
@@ -75,11 +75,17 @@ pub enum Name {
     Abandoned,
     /// `tier=`
     Tier,
+    /// `causes=`
+    Causes,
+    /// `minors-fixed=`
+    MinorsFixed,
+    /// `split=`
+    Split,
 }
 
 impl Name {
     /// Every name.
-    pub const ALL: [Name; 33] = [
+    pub const ALL: [Name; 36] = [
         Name::Commit,
         Name::Gauntlet,
         Name::Pushed,
@@ -113,6 +119,9 @@ impl Name {
         Name::LiveCheck,
         Name::Abandoned,
         Name::Tier,
+        Name::Causes,
+        Name::MinorsFixed,
+        Name::Split,
     ];
 
     /// The name as stored, `=` included for a valued event.
@@ -152,6 +161,9 @@ impl Name {
             Name::LiveCheck => "live-check=",
             Name::Abandoned => "abandoned",
             Name::Tier => "tier=",
+            Name::Causes => "causes=",
+            Name::MinorsFixed => "minors-fixed=",
+            Name::Split => "split=",
         }
     }
 
@@ -160,7 +172,7 @@ impl Name {
     pub const fn keys(self) -> &'static [&'static str] {
         match self {
             Name::Gauntlet => &["sha", "cov", "step", "reason"],
-            Name::Stop => &["kind", "gate"],
+            Name::Stop => &["kind", "gate", "agent", "count", "user"],
             Name::Replan => &["from"],
             Name::SpecDelta => &["origin", "quote"],
             Name::Read => &["path"],
@@ -171,8 +183,8 @@ impl Name {
             Name::TestRed => &["test", "mutation"],
             Name::TestPins => &["test"],
             Name::TestReplaced => &["old", "new"],
-            Name::Tier => &["promoted"],
-            Name::Review => &["scope", "minors", "round"],
+            Name::Tier => &["review", "promoted"],
+            Name::Review => &["scope", "stage", "minors", "round"],
             _ => &[],
         }
     }
@@ -359,12 +371,18 @@ pub enum Typed<'a> {
         /// The open blockers as logged.
         blockers: &'a str,
     },
-    /// A parent's stop for the user.
+    /// A run card's stop for the user.
     Stop {
         /// `question`, `blocked`, `stage` or `approval`.
         kind: Option<&'a str>,
         /// The gate of an `approval` stop.
         gate: Option<&'a str>,
+        /// The agent of a `question` stop, as it was named.
+        agent: Option<&'a str>,
+        /// How many questions a `question` stop showed.
+        count: Option<u64>,
+        /// How many `(user)` decisions there were when it was shown.
+        user: Option<u64>,
     },
     /// A stage card's stop decision, `stop=<rule>`.
     StageStop(&'a str),
@@ -404,6 +422,8 @@ pub enum Typed<'a> {
         result: Review<'a>,
         /// What was reviewed, when it is not the card's own stage.
         scope: Option<&'a str>,
+        /// The stage the review names, `s<n>`.
+        stage: Option<&'a str>,
         /// The number of minor findings.
         minors: Option<u64>,
         /// Which review of this scope it is, from 1.
@@ -496,6 +516,18 @@ pub enum Typed<'a> {
         tier: Tier,
         /// Why it differs from the planned tier.
         promoted: Option<&'a str>,
+        /// The review point after the stage: `stage`, `batch` or `none`.
+        review: Option<&'a str>,
+    },
+    /// The causes of a bug were listed before one was tested, `causes=<n>`.
+    Causes(&'a str),
+    /// The minors of a review were fixed, `minors-fixed=<n>`.
+    MinorsFixed(&'a str),
+    /// A split noted, or settled without an issue of ferrule's,
+    /// `split=noted|settled`.
+    Split {
+        /// Settled, not noted.
+        settled: bool,
     },
     /// Every other line.
     Other,
@@ -522,6 +554,9 @@ impl Typed<'_> {
             Typed::SpecDelta { .. } => Name::SpecDelta,
             Typed::SpecRev(_) => Name::SpecRev,
             Typed::ArchRev(_) => Name::ArchRev,
+            Typed::Causes(_) => Name::Causes,
+            Typed::MinorsFixed(_) => Name::MinorsFixed,
+            Typed::Split { .. } => Name::Split,
             Typed::DecisionsSeen(_) => Name::DecisionsSeen,
             Typed::SpecKeep => Name::SpecKeep,
             Typed::Review { .. } => Name::Review,
@@ -572,6 +607,13 @@ impl Event {
                     _ => return None,
                 },
             },
+            Name::Split => Typed::Split {
+                settled: match value? {
+                    "noted" => false,
+                    "settled" => true,
+                    _ => return None,
+                },
+            },
             Name::Rebase => Typed::Rebase {
                 head: value?,
                 base: key("base"),
@@ -606,6 +648,7 @@ impl Event {
             Name::Tier => Typed::Tier {
                 tier: Tier::parse(value?)?,
                 promoted: key("promoted"),
+                review: key("review"),
             },
             Name::BlockedStart => Typed::BlockedStart {
                 blockers: self.text.as_deref().unwrap_or(""),
@@ -613,6 +656,9 @@ impl Event {
             Name::Stop => Typed::Stop {
                 kind: key("kind"),
                 gate: key("gate"),
+                agent: key("agent"),
+                count: key("count").and_then(|n| n.parse().ok()),
+                user: key("user").and_then(|n| n.parse().ok()),
             },
             Name::StageStop => Typed::StageStop(value?),
             Name::Auto => Typed::Auto,
@@ -637,12 +683,15 @@ impl Event {
             },
             Name::SpecRev => Typed::SpecRev(value?),
             Name::ArchRev => Typed::ArchRev(value?),
+            Name::Causes => Typed::Causes(value?),
+            Name::MinorsFixed => Typed::MinorsFixed(value?),
             Name::DecisionsSeen => Typed::DecisionsSeen(value?),
             Name::SpecKeep => Typed::SpecKeep,
             Name::Review => Typed::Review {
                 result: Review::parse(value?),
                 scope: key("scope"),
                 minors: key("minors").and_then(|n| n.parse().ok()),
+                stage: key("stage"),
                 round: key("round").and_then(|n| n.parse().ok()),
             },
             Name::PlanReview => Typed::PlanReview(value?),
@@ -691,7 +740,6 @@ mod tests {
         "follow-up",
         "note",
         "moved=",
-        "minor=",
         "minor-moved=",
         "files+=",
         "rebuild",

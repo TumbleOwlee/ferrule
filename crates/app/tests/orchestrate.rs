@@ -222,6 +222,9 @@ impl Project {
             &card,
             &[&format!("commit={sha}")],
         );
+        // What `stage tier` logs: without it the stage does not move to done.
+        let tier = ["tier=own", "review=none"];
+        seed_log(&self.root, "2026-10-05T09:00", &card, &tier);
         sha
     }
 }
@@ -513,7 +516,7 @@ fn gate2_again(p: &Project) {
         p.ferrule(&["gate", "approve", "demo", "gate1", "--epic"])
             .text(),
         "approve=refused reason=state state=inprogress hint=gate1 is approved only \
-         while the parent card is open; see `ferrule run status demo`\nexit=1"
+         while the run card is open; see `ferrule run status demo`\nexit=1"
     );
     assert_eq!(p.field("demo", "kind"), "");
 }
@@ -704,7 +707,7 @@ fn publish_and_ci(p: &Project) {
     assert!(green.contains("ferrule run cleanup demo"), "{green}");
 }
 
-/// GA-R-001 — the stage gate approves while the parent is `inprogress` or
+/// GA-R-001 — the stage gate approves while the run card is `inprogress` or
 /// `inreview`.
 #[test]
 fn it_stage_gate_approves_during_implementation_and_review() {
@@ -731,7 +734,7 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     .unwrap();
     seed_set(&p.root, "demo.s2", &["stop=yes"]);
 
-    // s1, the parent in progress.
+    // s1, the run card in progress.
     p.ok(&["board", "move", "demo.s1", "inprogress"]);
     std::fs::create_dir_all(p.worktree().join("src")).unwrap();
     std::fs::write(p.worktree().join("src/client.rs"), "s1\n").unwrap();
@@ -757,9 +760,11 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     let done = p.in_wt(&["stage", "commit", "demo.s1", "-m", "Add backoff"]);
     assert!(done.starts_with("commit=done sha="), "{done}");
     p.ok(&["pr", "push", "demo"]);
+    let tier = ["tier=own", "review=none"];
+    seed_log(&p.root, "2026-10-05T09:00", "demo.s1", &tier);
     p.ok(&["board", "move", "demo.s1", "done"]);
 
-    // s2, the parent in review.
+    // s2, the run card in review.
     p.ok(&["board", "move", "demo", "inreview"]);
     p.ok(&["board", "move", "demo.s2", "inprogress"]);
     std::fs::write(p.worktree().join("src/tab.rs"), "s2\n").unwrap();
@@ -787,13 +792,14 @@ fn it_stage_gate_approves_during_implementation_and_review() {
     assert!(done.starts_with("commit=done sha="), "{done}");
     let pushed = p.ferrule(&["pr", "push", "demo"]).text();
     assert!(pushed.starts_with("push=done sha="), "{pushed}");
+    seed_log(&p.root, "2026-10-05T09:00", "demo.s2", &tier);
     p.ok(&["board", "move", "demo.s2", "done"]);
     let g4 = p.ferrule(&["gate", "approve", "demo", "gate4"]).text();
     assert!(g4.starts_with("approve=done gate=gate4"), "{g4}");
     assert_eq!(p.field("demo", "gate4"), "2026-10-05");
 }
 
-/// GA-R-002 — the stage gate refuses any other parent state.
+/// GA-R-002 — the stage gate refuses any other run card state.
 #[test]
 fn it_stage_gate_refuses_other_parent_states() {
     for state in ["open", "done"] {
@@ -802,7 +808,7 @@ fn it_stage_gate_refuses_other_parent_states() {
         assert_eq!(
             p.ferrule(&["gate", "approve", "demo", "stage"]).text(),
             format!(
-                "approve=refused reason=state state={state} hint=stage is approved only while the parent card is inprogress or inreview; see `ferrule run status demo`\nexit=1"
+                "approve=refused reason=state state={state} hint=stage is approved only while the run card is inprogress or inreview; see `ferrule run status demo`\nexit=1"
             )
         );
     }
@@ -1039,6 +1045,8 @@ fn it_replan_keeps_the_old_body_without_merge_risk() {
     assert!(!p.gh.log().contains("pr edit 34"), "{}", p.gh.log());
 }
 
+/// GW-R-080 — a publish is refused before gate 4, with open threads and with
+/// unknown collisions, and for a PR text that names a stage.
 #[test]
 fn it_publish_refuses_threads_and_stage_refs() {
     let p = Project::new();
@@ -1100,6 +1108,43 @@ fn it_publish_refuses_threads_and_stage_refs() {
         "publish=refused reason=stage-ref stage-ref=s2 \
          hint=reword the source text so it names no stage or agent\nexit=3"
     );
+}
+
+/// GW-R-169 — a PR body and an issue body are refused for the name of every
+/// agent file ferrule ships.
+#[test]
+fn it_pr_and_issue_bodies_refuse_every_installed_agent_name() {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/install/claude/agents");
+    let mut agents: Vec<String> = std::fs::read_dir(shipped)
+        .unwrap()
+        .map(|e| {
+            let file = e.unwrap().file_name().into_string().unwrap();
+            file.strip_suffix(".md").unwrap().to_owned()
+        })
+        .collect();
+    agents.sort();
+    for known in ["fe-checker", "fe-prober"] {
+        assert!(agents.iter().any(|a| a == known), "{agents:?}");
+    }
+    for (file, command) in [
+        ("pr.md", &["pr", "body", "demo", "full"][..]),
+        ("issue.md", &["issue", "body", "demo"]),
+    ] {
+        let path = p.run_dir().join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        p.ok(command);
+        for agent in &agents {
+            std::fs::write(&path, format!("{text}\nAsk {agent} about it.\n")).unwrap();
+            let got = p.ferrule(command).text();
+            let want = format!("body=refused reason=stage-ref stage-ref={agent} ");
+            assert!(got.starts_with(&want), "{file} {agent}: {got}");
+            assert!(got.ends_with("\nexit=3"), "{got}");
+        }
+        std::fs::write(&path, text).unwrap();
+    }
 }
 
 #[test]
@@ -5674,6 +5719,8 @@ fn it_a_plan_of_forty_stages_lists_them_all() {
         if one_per_stage {
             let shown = p.ok(&["prompt", "show", "--no-lines", file.to_str().unwrap()]);
             assert!(shown.contains("plan.summary.md"), "{shown}");
+            let reviewed = ["plan-review=clean", "round=1"];
+            seed_log(&p.root, "2026-10-05T09:00", "demo", &reviewed);
             let stop = p.ok(&["prompt", "render", "demo", "gate2"]);
             assert!(stop.contains("create 40 stage cards"), "{stop}");
         }
@@ -5997,7 +6044,7 @@ fn it_arch_plan_stop_records_field() {
     assert_eq!(p.field("demo", "plan-stop"), "yes");
 }
 
-/// RU-R-075 — an approval logs `approved=<gate>` on the parent card, a
+/// RU-R-075 — an approval logs `approved=<gate>` on the run card, a
 /// repeated one too.
 #[test]
 fn it_gate_approve_logs_approved() {
@@ -7660,4 +7707,96 @@ fn it_push_without_a_worktree_says_dirty() {
     std::fs::remove_dir_all(p.worktree()).unwrap();
     let got = push_text(&p);
     assert!(got.starts_with("push=refused reason=dirty hint="), "{got}");
+}
+
+/// GA-R-286 — the commands of the split guide, in its order: a split noted
+/// before the tracking issue waits, is filed after the plan's approval and
+/// no longer holds gate 4.
+#[test]
+fn it_a_waiting_split_is_filed_after_the_plan() {
+    let p = Project::new();
+    let gh = &p.gh;
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    p.ok(&["board", "set", "demo", "arch=skipped"]);
+    p.ok(&[
+        "board",
+        "log",
+        "demo",
+        "split=noted",
+        "--",
+        "RTU clients reconnect",
+    ]);
+    let waits = p.ferrule(&["issue", "post", "demo", "--split"]).text();
+    assert!(waits.starts_with("post=refused reason=no-issue"), "{waits}");
+    assert_eq!(p.field("demo", "issue"), "");
+
+    serve(
+        gh,
+        &find("Reconnect dropped Modbus clients"),
+        r#"[{"number":12,"title":"Reconnect dropped Modbus clients"}]"#,
+    );
+    serve(
+        gh,
+        &edit_issue("12", "Reconnect dropped Modbus clients"),
+        "",
+    );
+    adopted_issue(gh, "12");
+    p.ok(&["gate", "approve", "demo", "gate2"]);
+    let held = p.ferrule(&["prompt", "render", "demo", "gate4"]).text();
+    assert!(
+        held.starts_with("render=refused reason=step step=split "),
+        "{held}"
+    );
+
+    serve(gh, &find("RTU clients reconnect"), "[]");
+    gh.serve(
+        &[
+            "issue",
+            "create",
+            "--title",
+            "RTU clients reconnect",
+            "--body-file",
+            "-",
+            "--label",
+            "area:modbus",
+        ],
+        "https://github.com/o/r/issues/56\n",
+    );
+    serve_labels(gh, &["area:modbus"]);
+    serve_graph(gh, "56", &[], None, &[]);
+    serve_links(gh, "12");
+    serve_mutation(gh, SUB_ISSUE, 56, 12);
+    assert_eq!(
+        p.ok(&["issue", "post", "demo", "--split"]),
+        "issue=56 action=created"
+    );
+    let next = p.ferrule(&["prompt", "render", "demo", "gate4"]).text();
+    assert!(
+        next.starts_with("render=refused reason=step step=branch-review "),
+        "{next}"
+    );
+}
+
+/// GW-E-068, GW-E-069 — a replan approval stands when the config cannot be
+/// read: it prints `pr-body=failed`, exits 0 and names the file on stderr.
+#[test]
+fn it_a_replan_approval_stands_with_an_unreadable_config() {
+    let p = published_replan();
+    std::fs::write(p.root.join(".ferrule/ferrule.toml"), "not toml [").unwrap();
+    let out = p
+        .ferrule(&["stage", "replan", "demo", "approve", "--stops", "s1"])
+        .output();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.starts_with("replan=approved ") && text.ends_with("\npr-body=failed\n"),
+        "{text}"
+    );
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.starts_with("pr body: ") && error.contains("ferrule.toml"),
+        "{error}"
+    );
+    assert_eq!(p.field("demo.s1", "stop"), "yes");
 }

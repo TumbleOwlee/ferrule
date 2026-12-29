@@ -5,6 +5,7 @@ mod golden;
 
 use std::path::Path;
 
+use ferrule_core::artifacts::Artifact;
 use golden::{Run, seed_card, seed_log, seed_set};
 
 fn ferrule(root: &Path, cwd: &Path, args: &[&str]) -> String {
@@ -56,13 +57,13 @@ fn it_guide_marks_the_cards_done_steps() {
     assert!(!gate4.contains("(done)\n- **CI**"), "{gate4}");
 
     assert!(!gate4.starts_with("# "), "{gate4}");
-    let one = ok(root, &["guide", "stages", "--section", "per stage"]);
-    assert!(one.starts_with("## Per stage"), "{one}");
-    assert!(!one.contains("## Every stage"), "{one}");
+    let one = ok(root, &["guide", "stages", "--section", "stage steps"]);
+    assert!(one.starts_with("## Stage steps"), "{one}");
+    assert!(!one.contains("## Stage rules"), "{one}");
     let missing = ferrule(root, root, &["guide", "stages", "--section", "Nope"]);
     assert!(
         missing
-            .starts_with("guide=refused reason=unknown-section topic=stages section=Nope hint=pick a heading from the section= lines that follow\nsection=Every stage\n"),
+            .starts_with("guide=refused reason=unknown-section topic=stages section=Nope hint=pick a heading from the section= lines that follow\nsection=Stage rules\n"),
         "{missing}"
     );
     assert!(missing.ends_with("exit=1"), "{missing}");
@@ -182,7 +183,7 @@ fn it_guides_run_the_live_check_before_the_branch_review() {
     says(
         "stage-review",
         &[
-            "the implementer commits the last code stage first, `ferrule pr push demo`, the card stays `inreview`; then `ferrule run live-check demo start`, the live check, `ferrule run live-check demo end`; then the branch review",
+            "With `live-repo` on the run card:\n  1. The implementer commits the last code stage first.\n  2. `ferrule pr push demo`\n  3. The card stays `inreview`.\n  4. `ferrule run live-check demo start`\n  5. the live check\n  6. `ferrule run live-check demo end`\n  7. Then the branch review.",
             "`live-check=refused reason=open-stage` → commit and push the stage it names first.",
         ],
     );
@@ -201,12 +202,59 @@ fn it_guides_run_the_preflight_first() {
     says(
         "gate1",
         &[
-            "`ferrule run preflight` first: `preflight=refused` → stop, relay its `hint=` to the user, no card is made; then `ferrule run init",
+            "1. Run `ferrule run preflight` first.\n   - `preflight=refused` → stop and relay its `hint=` to the user. No card is made.\n2. Then run `ferrule run init",
         ],
     );
     says(
         "resume",
         &["Then `ferrule run preflight`: `preflight=refused` → stop and relay its `hint=`."],
+    );
+}
+
+/// GA-R-258 — the principles guide resumes the agent that skipped a step,
+/// without a stop for the user.
+#[test]
+fn it_principles_guide_sends_a_skipped_step_back() {
+    says(
+        "principles",
+        &[
+            "**A skipped step goes back to its agent.** `reason=step` names the step, and the hint names who does it.",
+            "Resume that agent, or do the step yourself when it is yours.",
+            "Then repeat the refused command.",
+            "The user gets no stop for it.",
+        ],
+    );
+}
+
+/// GA-R-262 — a question without a real reason goes back to its agent before
+/// the render, which counts the answers `gate next` expects.
+#[test]
+fn it_question_guide_sends_a_question_back_before_the_render() {
+    says(
+        "question",
+        &[
+            "`grep -E '^## [0-9]+\\.|^Why you:'",
+            "This is the one look into the file before the render.",
+            "A question without a real `Why you:` → send it back before the render.",
+            "rewrites `question.md` without it",
+            "Always pass `--agent`, because the check of the answers reads it.",
+            "the render logs `count=`. `ferrule gate next`, or `ferrule gate ready` for the architect, expects that many `(user)` lines",
+        ],
+    );
+}
+
+/// GA-R-266, GA-R-267 — `s0` takes a stop decision too, and a waived stop
+/// skips the prompt only.
+#[test]
+fn it_stage_review_guide_passes_a_waived_stop() {
+    says(
+        "stage-review",
+        &[
+            "For `s0`, `ferrule stage stop` always answers `auto`. Run it too.",
+            "Waived in advance by the user → skip the prompt, run `ferrule gate approve demo stage`, then commit and push.",
+            "A waiver skips only the prompt. For `reason=verification` the by-hand check still runs and its outcome is reported.",
+            "A general waiver never covers a `Needs user` item.",
+        ],
     );
 }
 
@@ -224,6 +272,19 @@ fn says(name: &str, phrases: &[&str]) {
     }
 }
 
+/// The top-level bullet of `text` that holds `needle`, with its sub-items.
+fn bullet<'a>(text: &'a str, needle: &str) -> &'a str {
+    let at = text
+        .find(needle)
+        .unwrap_or_else(|| panic!("no {needle}: {text}"));
+    let rest = &text[text[..at].rfind("\n- ").map_or(0, |i| i + 1)..];
+    let end = rest
+        .match_indices('\n')
+        .find(|(i, _)| !rest[i + 1..].starts_with(' '))
+        .map_or(rest.len(), |(i, _)| i);
+    &rest[..end]
+}
+
 /// GA-R-069 — the planner's stage table carries a tier and a risk per stage.
 #[test]
 fn it_planner_guide_proposes_a_tier_per_stage() {
@@ -232,7 +293,7 @@ fn it_planner_guide_proposes_a_tier_per_stage() {
         &[
             "| Stage | Title | Files | Blocked by | Tier | Risk |",
             "`Tier` is `own`, `batched` or `skipped`",
-            "A stage with a risk is never `skipped`; a stage marked `Stop` is `own`",
+            "A stage with a risk is never `skipped`. A stage marked `Stop` is `own`.",
         ],
     );
 }
@@ -242,7 +303,9 @@ fn it_planner_guide_proposes_a_tier_per_stage() {
 fn it_stages_guide_commits_a_batched_stage_without_a_stop() {
     says(
         "stages",
-        &["resume the implementer to commit, `ferrule pr push demo`, the card stays `inreview`"],
+        &[
+            "**`review=batch stages=s<a>,s<b>`**:\n1. Settle open questions (below).\n2. Resume the implementer to commit.\n3. `ferrule pr push demo`\n4. The card stays `inreview`.",
+        ],
     );
 }
 
@@ -252,8 +315,7 @@ fn it_stages_guide_runs_a_skipped_stage_through() {
     says(
         "stages",
         &[
-            "`review=none` → no review, no stop:",
-            "resume the implementer to commit, `ferrule pr push demo`, card → `done`, the next stage",
+            "**`review=none`** → no review, no stop:\n1. Settle open questions (below).\n2. Resume the implementer to commit.\n3. `ferrule pr push demo`\n4. Card → `done`, then the next stage.",
         ],
     );
 }
@@ -264,7 +326,7 @@ fn it_implementer_guide_batches_questions_before_review() {
     says(
         "implementer",
         &[
-            "Collect your open questions as you work and ask them in one batch before `status=inreview`; ask at once only when you are blocked: the stage cannot go on until the answer comes.",
+            "Collect your open questions as you work and ask them in one batch before `status=inreview`. Ask at once only when you are blocked: the stage cannot go on until the answer comes.",
         ],
     );
 }
@@ -274,7 +336,7 @@ fn it_implementer_guide_batches_questions_before_review() {
 fn it_stages_guide_asks_before_a_batched_or_skipped_commit() {
     says(
         "stages",
-        &["open implementer questions → one question stop before the commit"],
+        &["Open implementer questions → one question stop before the commit"],
     );
 }
 
@@ -299,7 +361,7 @@ fn it_stage_review_guide_relays_needs_user_after_the_first_pass() {
     says(
         "stage-review",
         &[
-            "First-pass `Needs user` items → relayed to the user at once, as a question batch, before any fix round; each answer is appended to `decisions.md` as a `(user)` line.",
+            "First-pass `Needs user` items → relayed to the user at once, as a question batch, before any fix round. Each answer is appended to `decisions.md` as a `(user)` line.",
         ],
     );
 }
@@ -310,7 +372,7 @@ fn it_stage_review_guide_rechecks_only_a_code_changing_answer() {
     says(
         "stage-review",
         &[
-            "An answer that changes code → the implementer commits the reviewed stage first, then applies the answer; the same reviewer's follow-up pass reads only the diff from that commit (`recheck <sha>`).",
+            "An answer that changes code:\n  1. The implementer commits the reviewed stage first.\n  2. Then it applies the answer.\n  3. The same reviewer's follow-up pass reads only the diff from that commit (`recheck <sha>`).",
             "An answer that changes no code → no review rerun",
         ],
     );
@@ -325,7 +387,7 @@ fn it_reviewer_guide_keeps_user_spec_changes() {
     );
     says(
         "spec-changes",
-        &["- **origin=user** → kept: the user asked for it; no `Needs user` item."],
+        &["- **origin=user** → kept: the user asked for it. No `Needs user` item."],
     );
 }
 
@@ -335,7 +397,7 @@ fn it_reviewer_guide_never_reraises_a_settled_item() {
     says(
         "reviewer",
         &[
-            "Never re-raise an item a `(user)` line of `decisions.md` settles. Resumed with `recheck <sha>`: read only `ferrule run diff demo --base <sha>` and `ferrule run diff demo --uncommitted` (the applied answer is uncommitted) and review that change alone.",
+            "Never re-raise an item a `(user)` line of `decisions.md` settles.\n\n- Resumed with `recheck <sha>`: read only `ferrule run diff demo --base <sha>` and `ferrule run diff demo --uncommitted` (the applied answer is uncommitted) and review that change alone.",
         ],
     );
 }
@@ -346,7 +408,7 @@ fn it_reviewer_guide_settles_answered_items_without_review() {
     says(
         "reviewer",
         &[
-            "Resumed with `settle` and the user's answers: re-read nothing, review nothing; rewrite `review.verdict.md` with each answered item moved off `Needs user`",
+            "Resumed with `settle` and the user's answers: re-read nothing, review nothing.\n  1. Rewrite `review.verdict.md` with each answered item moved off `Needs user`",
         ],
     );
     says(
@@ -401,7 +463,7 @@ fn it_reviewer_guide_batch_scope_reads_every_stage() {
     says(
         "reviewer",
         &[
-            "`batch s<a>,s<b>` (base = the commit before `s<a>`; reads the commits of every listed stage and the uncommitted fixes",
+            "`batch s<a>,s<b>`: base = the commit before `s<a>`. The review reads the commits of every listed stage and the uncommitted fixes",
         ],
     );
 }
@@ -411,7 +473,9 @@ fn it_reviewer_guide_batch_scope_reads_every_stage() {
 fn it_implementer_guide_reruns_no_workflow_suite() {
     says(
         "implementer",
-        &["Run a suite only to see a failure it reported go green, never again before your answer"],
+        &[
+            "Run a suite only to see a failure the workflow reported go green, never again before your answer",
+        ],
     );
 }
 
@@ -467,7 +531,7 @@ fn it_guides_widen_checks_before_an_unreviewed_commit() {
     says(
         "stages",
         &[
-            "a batched or skipped stage also the review-level steps over the crates its diff touches",
+            "For a batched or skipped stage it also runs the review-level steps over the crates its diff touches.",
         ],
     );
     says(
@@ -505,10 +569,7 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
     assert!(line.contains("ferrule guide show blocked"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--local <sha> --remote <sha>"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--local <sha> --remote <sha>");
     assert!(
         bullet.contains("ferrule prompt render demo blocked"),
         "{bullet}"
@@ -527,10 +588,7 @@ fn it_blocked_guide_rebases_or_pushes_again_after_a_divergence() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--local <sha> --remote <sha>"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--local <sha> --remote <sha>");
     assert!(
         bullet.contains("`1: a` → `ferrule run rebase demo --onto <remote>`"),
         "{bullet}"
@@ -561,10 +619,8 @@ fn it_stages_guide_sends_a_sha_refusal_to_the_sha_stop() {
     assert!(line.contains("never a re-plan"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--mismatch <why>");
+    assert!(bullet.starts_with("- A sha push refusal"), "{bullet}");
     assert!(
         bullet.contains("ferrule prompt render demo blocked"),
         "{bullet}"
@@ -579,10 +635,8 @@ fn it_blocked_guide_continues_or_pushes_again_after_a_sha_refusal() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--mismatch <why>");
+    assert!(bullet.starts_with("- A sha push refusal"), "{bullet}");
     assert!(bullet.contains("`1: a` →"), "{bullet}");
     assert!(
         bullet.contains("first stage in plan order whose card has no `commit=`"),
@@ -711,7 +765,7 @@ fn it_review_guides_take_the_merge_head_as_the_stage_base() {
     let reviewer = ok(root, &["guide", "show", "reviewer", "--slug", "demo"]);
     let line = reviewer
         .lines()
-        .find(|l| l.contains("Scope token from caller"))
+        .find(|l| l.contains("base = previous stage's commit"))
         .unwrap_or_else(|| panic!("{reviewer}"));
     assert!(line.contains("newest `merge=` head"), "{line}");
 }
@@ -800,7 +854,7 @@ fn it_reviewer_guide_reads_the_uncommitted_stage() {
         ),
         "{scope}"
     );
-    assert!(scope.contains("read every `??` path whole"), "{scope}");
+    assert!(scope.contains("Read every `??` path whole"), "{scope}");
     let specs = section("Spec changes");
     assert!(
         specs.contains("`ferrule run diff demo --uncommitted --specs`"),
@@ -822,17 +876,17 @@ fn it_reviewer_guide_reads_the_uncommitted_stage_in_stage_scope() {
         )
     };
     let scope = section("Scope");
-    let line = scope
-        .lines()
-        .find(|l| l.contains("**Scope `stage s<n>` or `branch`:**"))
+    let at = scope
+        .find("**Scope `stage s<n>` or `branch`:**")
         .expect("the stage scope's paragraph");
+    let line = scope[at..].split("\n\n").next().unwrap_or_default();
     assert!(
         line.contains(
             "`ferrule run diff demo --base <base>` and `ferrule run diff demo --uncommitted`"
         ),
         "{line}"
     );
-    assert!(line.contains("read every `??` path whole"), "{line}");
+    assert!(line.contains("Read every `??` path whole"), "{line}");
     let specs = section("Spec changes");
     assert!(
         specs.contains(
@@ -895,19 +949,19 @@ fn it_guides_state_the_tdd_and_standards_rules() {
         root,
         &["guide", "implementer", "--slug", "demo", "--section", "TDD"],
     );
-    assert!(tdd.contains("1. Write the stage's tests first; once each compiles (a stub of the code under test where needed), record its failure with `ferrule stage red demo <test>`, which runs it and logs the named test's failure."), "{tdd}");
+    assert!(tdd.contains("1. Write the stage's tests first.\n2. Once each test compiles (with a stub of the code under test where needed), record its failure with `ferrule stage red demo <test>`. The command runs the test and logs the named test's failure."), "{tdd}");
     assert!(
-        tdd.contains("2. Write the code until they pass, then log `green`."),
+        tdd.contains("3. Write the code until the tests pass, then log `green`."),
         "{tdd}"
     );
     assert!(
         tdd.contains(
-            "3. Never change a test or a spec entry to pass when the code is what is wrong."
+            "- Never change a test or a spec entry to pass when the code is what is wrong."
         ),
         "{tdd}"
     );
-    assert!(tdd.contains("4. A test that passes from the start pins existing behavior: mark it with `ferrule stage pins demo <test> -- <what it pins>`."), "{tdd}");
-    assert!(tdd.contains("For a test command declaring its test files and declaration pattern, `ferrule stage commit` refuses a new test without a proof (`reason=test-unproven`) and a removed or rewritten test without `--replaced <old>=<new>` (`reason=test-unreplaced`); a rewritten test may name itself and then needs a proof."), "{tdd}");
+    assert!(tdd.contains("- A test that passes from the start pins existing behavior. Mark it with `ferrule stage pins demo <test> -- <what it pins>`."), "{tdd}");
+    assert!(tdd.contains("For a test command declaring its test files and declaration pattern, `ferrule stage commit` refuses:\n- a new test without a proof → `reason=test-unproven`\n- a removed or rewritten test without `--replaced <old>=<new>` → `reason=test-unreplaced`\n\nA rewritten test may name itself and then needs a proof."), "{tdd}");
     let axes = ok(
         root,
         &[
@@ -1061,7 +1115,7 @@ fn it_plan_review_states_the_stage_title_rules() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "reviewer-plan", "--slug", "demo"]);
-    assert!(text.contains("imperative, verb first; ≤ 3 words, ≤ 20 characters; letters, digits, hyphens, spaces only; unique within the plan; no stage id"), "{text}");
+    assert!(text.contains("- every stage title:\n  - is imperative, verb first\n  - has ≤ 3 words and ≤ 20 characters\n  - has letters, digits, hyphens and spaces only\n  - is unique within the plan\n  - has no stage id\n"), "{text}");
     assert!(
         text.contains("`s0`, when present, is always `Land spec`"),
         "{text}"
@@ -1095,7 +1149,7 @@ fn it_reviewer_follow_up_names_the_plan_checks_topic() {
 /// GA-R-034, GA-R-035 — the implementer and its review get the same ID citation rule.
 #[test]
 fn it_implementer_and_reviewer_state_the_id_citation_rule() {
-    const RULE: &str = "test's doc comment lists every requirement or edge-case ID its assertions directly verify, and only those, before the summary (`/// AB-R-012, AB-R-157 — …`)";
+    const RULE: &str = "test's doc comment lists every requirement or edge-case ID its assertions directly verify, and only those. The IDs stand before the summary (`/// AB-R-012, AB-R-157 — …`).";
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
@@ -1285,8 +1339,8 @@ fn it_cleanup_guide_states_exemptions_and_notices() {
     }
 }
 
-/// RU-R-066, RU-R-069 — the cleanup guide states the waived notice and that a
-/// `ci-waived` line lets through a PR run with no `ci=` line.
+/// RU-R-066, GA-R-259 — the cleanup guide states the waived notice and does not
+/// repeat what the `no-ci` refusal's hint prints.
 #[test]
 fn it_cleanup_guide_states_the_ci_waiver() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1296,10 +1350,13 @@ fn it_cleanup_guide_states_the_ci_waiver() {
     for want in [
         "Done · demo · PR #<pr> ready · CI waived · cleaned up · archived",
         "no-ci",
-        "a ci-waived line also lets through a PR run with no ci= line",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
+    assert!(
+        !text.contains("also lets through a PR run with no ci= line"),
+        "{text}"
+    );
 }
 
 /// S4, RU-R-068 — the gate 4 guide has the workflow tell the user when checks
@@ -1310,17 +1367,20 @@ fn it_gate4_guide_waives_missing_checks_on_the_users_word() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "gate4", "--slug", "demo"]);
-    let line = text
-        .lines()
-        .find(|l| l.contains("reason=no-checks"))
-        .unwrap_or_else(|| panic!("no no-checks line: {text}"));
+    let from = text
+        .find("reason=no-checks")
+        .unwrap_or_else(|| panic!("no no-checks bullet: {text}"));
+    let to = text[from..]
+        .find("\n  - ")
+        .unwrap_or_else(|| panic!("no bullet after no-checks: {text}"));
+    let bullet = &text[from..from + to];
     for want in [
         "after retries",
         "tell the user",
-        "on the user's word only",
+        "On the user's word only",
         "ferrule board log demo ci-waived -- <why>",
     ] {
-        assert!(line.contains(want), "{want}: {line}");
+        assert!(bullet.contains(want), "{want}: {bullet}");
     }
 }
 
@@ -1504,7 +1564,7 @@ fn it_job_guides_state_what_their_job_needs() {
                 "`AGENTS.md` is already in your context",
                 "**`plan.md`:**",
                 "**`decisions.md`**",
-                "Resumed in the same scope",
+                "You are resumed in the same scope",
                 "Never approve a fix because it matches",
                 "Verdict: <clean — ready for approval",
             ][..],
@@ -1613,7 +1673,7 @@ fn it_reviewer_guide_hands_over_the_card_notes() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = rendered(root, "reviewer");
-    assert!(text.contains("The stage card's notes (`ferrule board show demo.s<n>`) — `files-outside=`, `test-pins` and `test-replaced` lines — point at changes worth a look"), "{text}");
+    assert!(text.contains("The stage card's notes (`ferrule board show demo.s<n>`) point at changes worth a look: `files-outside=`, `test-pins` and `test-replaced` lines."), "{text}");
     assert!(
         text.contains("the note itself never blocks and never reaches a user stop"),
         "{text}"
@@ -1686,7 +1746,7 @@ fn it_guides_bind_only_the_public_surface_of_sketches() {
         "{planner}"
     );
     let architect = rendered(root, "architect");
-    assert!(architect.contains("Only what `## Public surface` lists binds the plan and the code; the rest of a sketch guides them"), "{architect}");
+    assert!(architect.contains("Only what `## Public surface` lists binds the plan and the code. The rest of a sketch guides them."), "{architect}");
 }
 
 /// GA-R-134 — no guide topic names a `delta` review scope, stop or gate.
@@ -1729,7 +1789,7 @@ fn it_comprehension_guide_paraphrases_and_reports_gaps() {
         &[
             "## Paraphrase",
             "each section you cannot paraphrase",
-            "each term they use without defining it",
+            "each term the documents use without defining it",
         ],
     );
 }
@@ -1816,7 +1876,7 @@ fn it_design_checks_rerun_each_time_the_stop_is_reached() {
         "architecture",
         &[
             "every time it is reached",
-            "its next `ready` runs the design checks again",
+            "2. After its next `ready`, run `ferrule gate ready demo arch`.\n  3. Then run the design checks again.",
         ],
     );
     says("resume", &["spawns both `fe-checker` agents again"]);
@@ -2100,7 +2160,7 @@ fn it_guides_state_the_rules_for_text_people_read() {
     );
     let reviewer = whole("reviewer");
     assert!(
-        reviewer.contains("follows `## Text for people`; a violation is a minor"),
+        reviewer.contains("follows `## Text for people`. A violation is a minor"),
         "{reviewer}"
     );
 }
@@ -2158,7 +2218,7 @@ fn it_gate1_guide_diagnoses_a_bug_before_the_author() {
         "gate1",
         &[
             "**Bug:** a `/fe-feature` run whose goal or named issue describes wrong behavior",
-            "reads `ferrule guide show diagnosis` once the card exists, before `fe-author` is spawned.",
+            "→ read `ferrule guide show diagnosis` once the card exists, before you spawn `fe-author`.",
             "`/fe-request` skips this.",
         ],
     );
@@ -2277,8 +2337,8 @@ fn it_author_late_guide_shows_before_and_after_of_a_bug_fix() {
             "Before the fix: <the failing command and its output, in a fenced block>",
             "After the fix: <the same test and its passing output, in a fenced block>",
             "belongs to the PR of a bug fix",
-            "- `not-reproduced` — before: `not reproduced`.",
-            "- `skipped` — before: `not diagnosed`.",
+            "- `not-reproduced` → before: `not reproduced`.",
+            "- `skipped` → before: `not diagnosed`.",
             "Write no secret value (password, token, key) into the output you quote.",
         ],
     );
@@ -2358,7 +2418,7 @@ fn it_resume_guide_keeps_an_unfinished_scratch_checkout() {
         "resume",
         &[
             "starts `prototype for`: the prototype was interrupted.",
-            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 2).",
+            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 3).",
         ],
     );
 }
@@ -2414,7 +2474,8 @@ fn it_prober_saves_the_causes_untested_before_probing() {
         "prober-diagnosis",
         &[
             "Save the file with every cause marked `untested`.",
-            "Probe no cause before it is saved: steps 1 and 2 only reproduce and reduce.",
+            "Steps 1 and 2 only reproduce and reduce.",
+            "Test no cause before the list is saved with every cause marked `untested` and `ferrule run causes` answered `causes=done`.",
             "Replace each cause's `untested` mark with its result as soon as you have it.",
             "- <cause> — predicts <what> — <untested | confirmed | refuted: what was seen>",
         ],
@@ -2752,7 +2813,7 @@ fn it_author_guide_proposes_terms_and_asks_about_misuse() {
     says(
         "author",
         &[
-            "- **terms** — a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
+            "- **terms**: a term the request uses against its `GLOSSARY.md` entry: ask which meaning holds",
             "- **New terms**: each project term the brief introduces gets a row under `## Other spec changes`",
             "`GLOSSARY.md › Terms › `| <Term> | <meaning, one or two sentences> | <words to avoid, or —> |` ``",
             "The user approves it with the brief.",
@@ -2835,5 +2896,186 @@ fn it_competing_designs_finish_before_a_prototype_of_the_same_answer() {
     says(
         "architecture",
         &["A prototype picked in the same answer runs after the drafts and before this resume."],
+    );
+}
+
+/// GA-R-260 — the board guide lists every file a run directory can hold, each
+/// with its purpose.
+#[test]
+fn it_board_guide_lists_every_run_file() {
+    let text = topic("board");
+    let mut names: Vec<String> = Artifact::ALL
+        .iter()
+        .map(|a| match a {
+            Artifact::FollowUp(_) => "follow-up-<k>.md".to_owned(),
+            a => a.file_name().into_owned(),
+        })
+        .collect();
+    names.extend(["review.md", "design-<k>.md"].map(str::to_owned));
+    for name in names {
+        let start = format!("| `{name}` |");
+        let row = text
+            .lines()
+            .find(|l| l.starts_with(&start))
+            .unwrap_or_else(|| panic!("no row for {name}: {text}"));
+        let purpose = row[start.len()..].trim_end_matches('|').trim();
+        assert!(!purpose.is_empty(), "{row}");
+    }
+}
+
+/// A project's override replaces a section under the heading it names, and is
+/// appended when the topic has no such heading.
+#[test]
+fn it_an_override_replaces_a_kept_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let overrides = root.join(".ferrule/guide");
+    std::fs::create_dir_all(&overrides).unwrap();
+    let shown = |heading: &str| {
+        std::fs::write(
+            overrides.join("stages.md"),
+            format!("## {heading}\n\nOverride text.\n"),
+        )
+        .unwrap();
+        ok(root, &["guide", "show", "stages"])
+    };
+
+    let replaced = shown("Stage steps");
+    assert!(
+        replaced.contains("## Stage steps\n\nOverride text.\n"),
+        "{replaced}"
+    );
+    assert!(!replaced.contains("Tiers decide"), "{replaced}");
+
+    let appended = shown("Per stage");
+    assert!(appended.contains("Tiers decide"), "{appended}");
+    assert!(
+        appended.contains("## Per stage\n\nOverride text.\n"),
+        "{appended}"
+    );
+}
+
+/// The output of a review status line at `at` in a run with step checks.
+fn review_next(root: &Path, at: &str, words: &str) -> String {
+    let mut args = vec!["gate", "next", "r", at];
+    args.extend(words.split(' '));
+    ferrule(root, root, &args)
+}
+
+/// GA-R-257, GA-R-270, GA-E-074, GA-E-075 — a review status line names
+/// every axis it checked: `architecture` only with an `architecture.md`,
+/// `smells` only for the branch review.
+#[test]
+fn it_a_review_names_the_axes_it_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    ok(root, &["run", "init", "r"]);
+    seed_card(root, "r.s1", "inreview", &["tier=own"]);
+    let show = || ok(root, &["board", "show", "r"]);
+    let refused = |at: &str, words: &str| {
+        let before = show();
+        let out = review_next(root, at, words);
+        assert!(
+            out.starts_with("run-next=refused reason=step step=axes hint="),
+            "{at} {words}: {out}"
+        );
+        assert!(out.ends_with("\nexit=1"), "{out}");
+        assert_eq!(show(), before, "{at} {words}");
+    };
+    let passes = |at: &str, words: &str| {
+        let out = review_next(root, at, words);
+        assert!(out.ends_with("exit=0"), "{at} {words}: {out}");
+    };
+    let clean = "reviewed=s1 status=clean minors=0";
+    let findings = "reviewed=s1 status=findings count=2";
+    let stage = "axes=spec,standards,tests,docs";
+
+    refused("stage", clean);
+    refused("stage", findings);
+    for missing in ["spec", "standards", "tests", "docs"] {
+        let axes: Vec<&str> = ["spec", "standards", "tests", "docs"]
+            .into_iter()
+            .filter(|a| *a != missing)
+            .collect();
+        refused("stage", &format!("{clean} axes={}", axes.join(",")));
+    }
+    passes("stage", &format!("{findings} {stage}"));
+    passes("stage", &format!("{clean} {stage}"));
+
+    refused("gate3", &format!("status=clean minors=0 {stage}"));
+    refused("gate3", &format!("status=findings count=1 {stage}"));
+    passes("gate3", &format!("status=clean minors=0 {stage},smells"));
+
+    std::fs::write(root.join(".ferrule/runs/r/architecture.md"), "# r\n").unwrap();
+    refused("stage", &format!("{clean} {stage}"));
+    passes("stage", &format!("{clean} {stage},architecture"));
+    refused("gate3", &format!("status=clean minors=0 {stage},smells"));
+    passes(
+        "gate3",
+        &format!("status=clean minors=0 {stage},architecture,smells"),
+    );
+}
+
+/// GA-R-270, GA-E-074, GA-E-075 — the reviewer guide puts on the status
+/// line every axis checked in the scope so far, across the passes of one
+/// review.
+#[test]
+fn it_reviewer_guide_names_the_axes_of_all_passes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let text = ok(root, &["guide", "show", "reviewer"]);
+    for phrase in [
+        "axes=<axis>,…",
+        "every axis checked in this scope so far",
+        "`recheck` or settling pass",
+        "A fresh reviewer checks every axis itself.",
+        "`architecture` only with an `architecture.md`",
+        "`smells` only for scope `branch`",
+    ] {
+        assert!(text.contains(phrase), "lacks {phrase}: {text}");
+    }
+}
+
+/// GA-R-287, GA-R-288, GA-R-289 — the split guide notes a split when the user
+/// chooses it, files it once the tracking issue exists and settles it only on
+/// the user's word.
+#[test]
+fn it_split_guide_notes_files_and_settles() {
+    says(
+        "split",
+        &[
+            "As soon as the user chooses the split, log `ferrule board log demo split=noted -- <what is split off>`",
+            "It prints nothing → the split waits. Do step 6 now.",
+            "right after `ferrule gate approve demo gate2`, once per waiting split",
+            "| architect or planner with `status=split`, also in a re-plan | already, by that agent | the reason verbatim | that agent |",
+            "| reviewer, as a `Needs user` item | last, by the implementer |",
+            "`ferrule board log demo split=settled -- <why>`, only on the user's word",
+            "The user drops the split.",
+            "The user folds it in after it was noted.",
+            "The user files it by hand",
+            "It was noted twice in different words.",
+            "The run is or becomes an epic while the split waits.",
+            "`reason=unsupported`. Then do step 6, unless done while it waited.",
+        ],
+    );
+    let split = topic("split");
+    for gone in ["before `s0`", "after `s0`", "Before `s0`", "After `s0`"] {
+        assert!(!split.contains(gone), "{gone}: {split}");
+    }
+    says(
+        "gate2",
+        &[
+            "A `split=noted` line on the run card without its issue → `ferrule guide show split` steps 3 to 5",
+        ],
+    );
+    says(
+        "epic",
+        &[
+            "A `split=noted` line on the run card without its issue → settle it first, as `ferrule guide show split` says for an epic.",
+        ],
+    );
+    says(
+        "gate3",
+        &["| `posted=split` or `split=settled`, the latter only on the user's word |"],
     );
 }

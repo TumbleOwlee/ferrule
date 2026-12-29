@@ -1,7 +1,7 @@
 //! What a run posts to its tracker and CI host: the tracking issue, slice,
 //! split-off and follow-up issues, issue comments, the draft PR and its
 //! body. Every body is rendered in memory, stripped of attribution lines
-//! and posted. The number posted to is recorded on the parent card. An
+//! and posted. The number posted to is recorded on the run card. An
 //! open issue already titled exactly as the one to file is adopted, never
 //! filed twice, and an open PR of the run's branch is adopted, never
 //! opened twice, so a run resumed after a crash cannot duplicate one. Each
@@ -45,9 +45,9 @@ pub enum Error {
     Body(body::Error),
     /// An artifact the post needs is absent.
     Missing(PathBuf),
-    /// The parent card has no `issue` to post to or cite.
+    /// The run card has no `issue` to post to or cite.
     NoIssue,
-    /// The parent card has no `branch` to open a PR from.
+    /// The run card has no `branch` to open a PR from.
     NoBranch,
     /// No card for the run.
     Card,
@@ -241,10 +241,10 @@ pub enum Target {
     /// The run's tracking issue. An epic's is edited again to link its
     /// slices.
     Run,
-    /// Slice n's own issue, recorded at position n of the parent's
+    /// Slice n's own issue, recorded at position n of the run card's
     /// `slices:`.
     Slice(u32),
-    /// split-issue.md, appended to the parent's `split:`.
+    /// split-issue.md, appended to the run card's `split:`.
     Split,
     /// follow-up-k.md.
     FollowUp(u32),
@@ -289,7 +289,7 @@ pub fn numbers(list: Option<&str>) -> Vec<u64> {
 /// A `posted=` event's issue, sum and k.
 type Posted = (Option<ItemRef>, Option<String>, Option<u32>);
 
-/// The run's parent card, its artifacts and its hosts.
+/// The run card, its artifacts and its hosts.
 #[allow(
     clippy::struct_field_names,
     reason = "every struct that holds a `RunHandle` names the field `run`"
@@ -357,7 +357,7 @@ impl Run<'_> {
 }
 
 impl Run<'_> {
-    /// `pr=ready` is logged on the run's parent card.
+    /// `pr=ready` is logged on the run card.
     fn published(&self) -> Result<bool, Error> {
         Ok(self
             .run
@@ -463,7 +463,7 @@ mod tests {
     use crate::pr::feedback::Thread;
     use crate::remote::fake::{FakeHost, FakeTracker};
 
-    /// A board holding the parent card `r` with `fields`, a run directory
+    /// A board holding the run card `r` with `fields`, a run directory
     /// with issue.md, and a fake host shared with the caller.
     fn setup(fields: &[(&str, &str)]) -> (tempfile::TempDir, Board, Layout, FakeHost) {
         let dir = tempfile::tempdir().unwrap();
@@ -786,6 +786,7 @@ mod tests {
             .log(&Entry::Review {
                 result: crate::card::typed::Review::Clean,
                 scope: None,
+                stage: None,
                 round: None,
                 minors: 0,
             })

@@ -197,7 +197,7 @@ pub const VOCABULARY: &[Event] = &[
     ev(Both, "note", V::None, P::None, &[], Text::Required),
     ev(Both, "moved=", V::OneOf(STATES), P::None, &[], Text::No)
         .by("ferrule board move <card> <state>"),
-    ev(Stage, "minor=", V::Any, P::None, &[], Text::Yes),
+    ev(Stage, "minors-fixed=", V::Any, P::None, &[], Text::Yes),
     ev(Stage, "minor-moved=", V::Any, P::None, &[], Text::Yes),
     ev(
         Stage,
@@ -214,7 +214,7 @@ pub const VOCABULARY: &[Event] = &[
         "tier=",
         V::OneOf(&["own", "batched", "skipped"]),
         P::None,
-        &["promoted"],
+        &["review", "promoted"],
         Text::No,
     )
     .by("ferrule stage tier <slug> <n>"),
@@ -223,7 +223,7 @@ pub const VOCABULARY: &[Event] = &[
         "stop",
         V::None,
         P::None,
-        &["kind", "gate", "agent", "count"],
+        &["kind", "gate", "agent", "count", "user"],
         Text::No,
     )
     .by("ferrule prompt render <slug> <kind>"),
@@ -280,6 +280,14 @@ pub const VOCABULARY: &[Event] = &[
         Text::No,
     )
     .by("ferrule run live-check <slug> start|end"),
+    ev(
+        Parent,
+        "split=",
+        V::OneOf(&["noted", "settled"]),
+        P::None,
+        &[],
+        Text::Required,
+    ),
     ev(Parent, "abandoned", V::None, P::None, &[], Text::No)
         .by("ferrule run abandon <slug> --confirm"),
     ev(
@@ -325,10 +333,10 @@ pub const VOCABULARY: &[Event] = &[
         "review=",
         V::Any,
         P::None,
-        &["scope", "minors", "round"],
+        &["scope", "stage", "minors", "round"],
         Text::No,
     )
-    .by("ferrule gate next <slug> <stage|gate3> <status line>"),
+    .by("ferrule gate next <slug> <stage reviewed=s<n>|gate3> <status line>"),
     ev(
         Parent,
         "overturned",
@@ -339,7 +347,7 @@ pub const VOCABULARY: &[Event] = &[
     ),
     ev(Parent, "rebuild", V::None, P::None, &["reason"], Text::No)
         .by("ferrule run rebuild <issue> <pr>"),
-    ev(Parent, "follow-ups=", V::Any, P::None, &[], Text::No).by("ferrule pr push <slug>"),
+    ev(Parent, "follow-ups=", V::Any, P::None, &[], Text::No).by("ferrule pr publish <slug>"),
     ev(
         Parent,
         "posted=",
@@ -349,6 +357,7 @@ pub const VOCABULARY: &[Event] = &[
         Text::No,
     )
     .by("ferrule issue post <slug>"),
+    ev(Parent, "causes=", V::Any, P::None, &[], Text::No).by("ferrule run causes <slug>"),
     ev(Parent, "ci=", V::Any, P::None, &[], Text::No).by("ferrule ci wait <slug>"),
     ev(Parent, "ci-waived", V::None, P::None, &[], Text::Required),
     ev(
@@ -910,7 +919,7 @@ pub fn table_for(event: Option<&str>, kind: Option<Scope>) -> Option<String> {
         any = true;
         let scope = match e.scope {
             Stage => "stage",
-            Parent => "parent",
+            Parent => "run",
             Both => "both",
         };
         let values = match e.values {
@@ -1202,8 +1211,8 @@ mod tests {
             [arg(Some("reason"), "a b"), arg(Some("user"), "dl")]
         );
         assert_eq!(p.text, None);
-        let (name, p) = parse("minor=\"two words\" why");
-        assert_eq!(name, "minor=");
+        let (name, p) = parse("minor-moved=\"two words\" why");
+        assert_eq!(name, "minor-moved=");
         assert_eq!(p.value.as_deref(), Some("two words"));
         assert_eq!(p.text.as_deref(), Some("why"));
         let (name, p) = parse("bogus=x y z");
@@ -1262,10 +1271,11 @@ mod tests {
                 "follow-up",
                 "read",
                 "note",
-                "minor=",
+                "minors-fixed=",
                 "minor-moved=",
                 "files+=",
                 "spec-keep=",
+                "split=",
                 "overturned",
                 "ci-waived",
                 "issue-waived",

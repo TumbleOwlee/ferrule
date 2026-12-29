@@ -116,6 +116,12 @@
 
 **GW-E-024** — A code span or fenced block whose whole content is a bare stage id or a bare agent name is refused with `reason=stage-ref`.
 
+**GW-E-067** — An agent's name with a letter, digit or underscore directly before or after it names no agent. A hyphen there does not count.
+
+**GW-E-068** — When `ferrule.toml` is unreadable after `ferrule board move` moved a card or `ferrule stage replan <slug> approve` approved a re-plan, the change stands, the error goes to stderr and the exit code is 0.
+
+**GW-E-069** — In the case of GW-E-068, the command prints `pr-body=failed` when the run has a PR and no `pr-body=` line otherwise.
+
 ## Ready PR body
 
 **GW-E-026** — A published PR whose run reopens stages through the PR feedback route or a replan keeps the full body. It is never returned to the draft body.

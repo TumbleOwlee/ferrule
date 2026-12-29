@@ -3,6 +3,7 @@
 ## Commands
 
 - `ferrule board log <card> <event> [<arg>…] [-- <text>]` — every argument after the first `--` is the line's free text (BO-R-009)
+- `ferrule board vocab [--event <name>] [--kind <stage|run>]` — `parent` is an alias of `run`. The scope column says `stage`, `run` or `both` (BO-R-032, BO-E-019)
 - `ferrule board dump [--run <slug>] [--state <s>…] [--archived]` — read-only JSON dump of the board, printed compact on one line whatever `--format` says (BO-R-011, BO-R-019, BO-R-020, BO-R-023, BO-R-025)
 
 ## Stdout

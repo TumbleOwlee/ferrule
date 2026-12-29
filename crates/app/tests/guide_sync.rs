@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use ferrule_core::git::Underway;
 use ferrule_core::hook::guard::{self, Policy, ReadLimits};
+use ferrule_core::run::steps::Step;
 use golden::Run;
 
 /// Programs whose backticked uses in the guides must pass the shell guard.
@@ -629,4 +630,152 @@ fn it_heading_sections_have_one_source() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Each line, or table cell, of `text` with more than 60 words.
+fn overlong(name: &str, text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (at, line) in ferrule_core::markdown::classified(text).enumerate() {
+        if line.fenced {
+            continue;
+        }
+        let pieces: Vec<&str> = if line.text.trim_start().starts_with('|') {
+            line.text.split('|').collect()
+        } else {
+            vec![line.text]
+        };
+        for piece in pieces {
+            let n = piece.split_whitespace().count();
+            if n > 60 {
+                out.push(format!("{name}:{} {n} words", at + 1));
+            }
+        }
+    }
+    out
+}
+
+/// `n` words on one line.
+fn words(n: usize) -> String {
+    vec!["word"; n].join(" ")
+}
+
+/// GA-R-255 — no line of a shipped guide, agent file or skill has more than
+/// 60 words.
+#[test]
+fn it_guide_lines_hold_at_most_60_words() {
+    let mut problems = Vec::new();
+    for (name, text) in sources() {
+        if !name.starts_with("guide/") && !name.starts_with("install/claude/") {
+            continue;
+        }
+        problems.extend(overlong(&name, &text));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// GA-R-255 — a line over the limit is named with its file and line.
+#[test]
+fn it_an_overlong_line_is_named_with_file_and_line() {
+    let text = format!("# Title\n\n{}\n{}\n", words(60), words(61));
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:4 61 words"]);
+}
+
+/// GA-E-067 — in a table the limit applies to each cell, not to the row.
+#[test]
+fn it_a_table_row_counts_per_cell() {
+    let text = format!(
+        "  | {} | {} |\n| short | {} |\n",
+        words(40),
+        words(40),
+        words(61)
+    );
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:2 61 words"]);
+}
+
+/// GA-E-068 — a code block has no word limit.
+#[test]
+fn it_a_code_block_has_no_word_limit() {
+    let text = format!("```sh\n{}\n```\n{}\n", words(61), words(61));
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:4 61 words"]);
+}
+
+/// GA-R-256 — the guide of whoever does a step names the line the step
+/// leaves.
+#[test]
+fn it_guides_name_the_line_of_each_step() {
+    let table = [
+        (Step::Causes, "prober-diagnosis", "causes=<n>"),
+        (Step::Answers, "author", "(user)"),
+        (Step::Answers, "architect", "(user)"),
+        (Step::Answers, "planner", "(user)"),
+        (Step::PlanReview, "gate2", "plan-review="),
+        (Step::PlanReview, "replan", "plan-review="),
+        (Step::Minors, "planner", "minors=<n>"),
+        (Step::Minors, "implementer", "minors-fixed=<n>"),
+        (Step::Minors, "verify", "minors-fixed=<n>"),
+        (Step::Tier, "stages", "tier="),
+        (Step::Review, "stage-review", "review="),
+        (Step::StopDecision, "stage-review", "stop="),
+        (Step::StageApproval, "stage-review", "approved=stage"),
+        (Step::Axes, "reviewer", "axes=<axis>,…"),
+        (Step::LiveCheck, "gate3", "live-check=closed"),
+        (Step::BranchReview, "gate3", "review="),
+        (Step::Gauntlet, "gate3", "gauntlet="),
+        (
+            Step::SpecSync,
+            "author-late",
+            "synced from the branch at <sha>:",
+        ),
+        (Step::FollowUps, "author-late", "follow-ups=<n>"),
+        (Step::Split, "split", "posted=split"),
+        (Step::Split, "gate3", "posted=split"),
+    ];
+    for step in Step::ALL {
+        assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");
+        for line in step.leaves() {
+            assert!(
+                table.iter().any(|row| row.0 == step && row.2 == *line),
+                "{step:?} {line} has no row"
+            );
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (step, topic, line) in table {
+        let text = Run::new(["guide", "show", topic])
+            .env("CLAUDE_PROJECT_DIR", dir.path())
+            .cwd(dir.path())
+            .text()
+            .replace('`', "");
+        assert!(text.contains(line), "{step:?}: {topic} lacks {line}");
+    }
+}
+
+/// No shipped text and no spec calls the card of a run the parent card.
+#[test]
+fn it_texts_say_run_card() {
+    fn read(dir: &std::path::Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                read(&path, found);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+            if text.contains("parent card") || text.contains("parent-card") {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut found = Vec::new();
+    for dir in [
+        "docs/specs",
+        "crates/core/guide",
+        "crates/core/install",
+        "crates/app/src",
+        "crates/core/src",
+    ] {
+        read(&root.join(dir), &mut found);
+    }
+    assert!(found.is_empty(), "{found:?}");
 }

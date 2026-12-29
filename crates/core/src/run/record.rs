@@ -1,4 +1,4 @@
-//! A run's parent card read by what its fields mean. Typed reads treat an
+//! A run card read by what its fields mean. Typed reads treat an
 //! empty field as absent. [`RunRecord::field`] reads the stored value.
 //! [`RunRecord::text`] reads an empty value as none.
 //! Nothing is cached, so a read after a write sees the write.
@@ -57,6 +57,11 @@ impl RunRecord<'_> {
             Some("slice") => RunKind::Slice,
             _ => RunKind::Plain,
         })
+    }
+
+    /// The run's slug.
+    pub(crate) fn slug(&self) -> &str {
+        self.slug
     }
 
     /// Whether the run has a card.

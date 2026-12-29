@@ -2,12 +2,44 @@
 
 ## Approval prompt
 
-Every stop is one message rendered by `ferrule prompt render {slug} <kind> [--<flag> …]` and relayed verbatim; the orchestrator composes none of it. It picks the files the stop shows from the cards (`spec-diff.md` while the brief is unapproved or its rev moved since the last approval), opens them in the viewer, quotes their lines in fixed order, adds what approving will do, and logs the stop. Kinds and their arguments: `ferrule prompt render --help`; each stop's topic names its call.
+Every stop is one message. `ferrule prompt render {slug} <kind> [--<flag> …]` renders it, and you relay it verbatim. The orchestrator composes none of it.
 
-Two shapes, one answer grammar each:
-- **Approval** — gate, architecture, epic, stage and re-plan stops. Ends in `Approving will:`, `Options:` (numbered, when the stop has any) and `Answer: approve [<n>[: <value>] …] · change <what> · stop`. `approve 2` takes option 2; `change` goes to the agent that wrote the file; `stop` halts and keeps the board (`ferrule guide show resume`). A `Needs user` item is answered in the same reply by its option letter (`approve · a`; several items: one letter each, in order) and relayed with the approval. `re-plan: <why>` is accepted at any stage stop, at gate 4's stop and in reply to an auto-continue line (`ferrule guide show replan`).
-- **Question** — an agent's decision batch, a blocked stage, a stage's meaningful spec changes. Numbered decisions, lettered options, `Answer: <1: a · 2: b · …> · other <text>`.
+The render does this:
+1. It picks the files the stop shows from the cards. It shows `spec-diff.md` while the brief is unapproved or its rev moved since the last approval.
+2. It opens them in the viewer.
+3. It quotes their lines in fixed order.
+4. It adds what approving will do.
+5. It logs the stop.
 
-Notices (`auto`, `gate2-notice`, `replan-notice`) are one line, no answer awaited, never logged as a stop.
+`ferrule prompt render --help` lists the kinds and their arguments. Each stop's topic names its call.
 
-Approved → `ferrule gate approve {slug} <gate> [--<flag> …]` first (gate ∈ `gate1`, `arch`, `epic`, `gate2`, `stage`, `replan`, `gate4`): it records the gate's date on the parent card (approved again: the date is kept, `action=recorded`), does what that gate's topic says approval does, and logs `spec-rev=`/`arch-rev=` for the files the stop showed and `decisions-seen=` for `decisions.md`, so the next stop shows only the files that moved and confirms only the decisions written since. A gate approved before the one it follows (`reason=order missing=<gate>`: run the approval the hint names first) or while the parent card is in a state it is not approved in (`reason=state`) is refused and writes nothing; `ferrule gate approve --help` has the table.
+### Shapes
+
+A stop has one of two shapes, with one answer grammar each:
+
+| Shape | Used for | Content | Answer line |
+|---|---|---|---|
+| **Approval** | gate, architecture, epic, stage and re-plan stops | Ends in `Approving will:`, `Options:` (numbered, when the stop has any) and the answer line | `Answer: approve [<n>[: <value>] …] · change <what> · stop` |
+| **Question** | an agent's decision batch, a blocked stage, a stage's meaningful spec changes | Numbered decisions, lettered options | `Answer: <1: a · 2: b · …> · other <text>` |
+
+In an approval answer:
+- `approve 2` → takes option 2.
+- `change` → goes to the agent that wrote the file.
+- `stop` → halts and keeps the board (`ferrule guide show resume`).
+- A `Needs user` item → answered in the same reply by its option letter (`approve · a`) and relayed with the approval. Several items take one letter each, in order.
+- `re-plan: <why>` → accepted at any stage stop, at gate 4's stop and in reply to an auto-continue line (`ferrule guide show replan`).
+
+Notices (`auto`, `gate2-notice`, `replan-notice`) are one line. No answer is awaited. They are never logged as a stop.
+
+### Recording
+
+Approved → first run `ferrule gate approve {slug} <gate> [--<flag> …]`, with gate ∈ `gate1`, `arch`, `epic`, `gate2`, `stage`, `replan`, `gate4`. It does this:
+- It records the gate's date on the run card. Approved again → the date is kept (`action=recorded`).
+- It does what that gate's topic says approval does.
+- It logs `spec-rev=` and `arch-rev=` for the files the stop showed, and `decisions-seen=` for `decisions.md`. So the next stop shows only the files that moved and confirms only the decisions written since.
+
+It refuses and writes nothing:
+- A gate approved before the one it follows (`reason=order missing=<gate>`).
+- A run card in a state the gate is not approved in (`reason=state`).
+
+`ferrule gate approve --help` has the table of gates.

@@ -24,6 +24,7 @@
 ## Stage done move
 
 - `card-move=refused reason=unverified from=inreview to=done commit=<sha> hint=<fix>` — `commit=` the stage card's last `commit=`, not verified (GW-R-101, GW-R-102).
+- `card-move=refused reason=step step=<name> stage=s<n> hint=<fix>`, checked after `reason=commit` and before `reason=unverified`, today's refusal of a commit that no push and no passed full gauntlet covers (GA-R-264 to GA-R-268, GA-E-076)
 
 ## ferrule stage red
 
@@ -125,3 +126,4 @@
 - `body=refused reason=no-merge-risk` of `ferrule pr body <slug> full` (GW-R-168)
 - `publish=refused reason=no-merge-risk` of `ferrule pr publish` (GW-R-168)
 - `pr-body=refused reason=no-merge-risk` of `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` and `ferrule stage replan <slug> approve` (GW-E-066)
+- `pr-body=failed` of `ferrule board move` and `ferrule stage replan <slug> approve`, exit 0, details on stderr: the host cannot be reached or `ferrule.toml` is unreadable (GW-E-068, GW-E-069)

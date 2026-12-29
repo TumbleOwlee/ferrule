@@ -26,7 +26,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// A main checkout with run `ss`: its parent card in inprogress, s0 done,
+/// A main checkout with run `ss`: its run card in inprogress, s0 done,
 /// `stages` more stages open, its worktree on `feat/ss`, and a plan summary
 /// asking for verification beyond unit tests on s3.
 struct Scratch {
@@ -281,7 +281,7 @@ fn it_stage_tier_batch_of_two_closes_at_the_second() {
 fn it_stage_tier_skipped_stage_has_no_review() {
     let s = tiered(&["skipped"]);
     assert_eq!(tier_of(&s, 1), "tier=skipped review=none");
-    assert!(s.last_line("ss.s1").ends_with("tier=skipped"));
+    assert!(s.last_line("ss.s1").ends_with("tier=skipped review=none"));
 }
 
 /// GA-R-074 — a batch closes at three stages.
@@ -354,7 +354,7 @@ fn it_stage_tier_spec_change_promotes_the_stage() {
     assert_eq!(tier_of(&s, 1), "tier=own review=stage promoted=spec-change");
     assert!(
         s.last_line("ss.s1")
-            .ends_with("tier=own promoted=spec-change")
+            .ends_with("tier=own review=stage promoted=spec-change")
     );
     assert_eq!(tier_of(&s, 1), "tier=own review=stage promoted=spec-change");
 }
@@ -401,7 +401,7 @@ fn it_stage_tier_after_blocker_gives_own_review() {
     );
     assert!(
         s.last_line("ss.s1")
-            .ends_with("tier=own promoted=batch-blocker")
+            .ends_with("tier=own review=stage promoted=batch-blocker")
     );
 }
 
@@ -2711,9 +2711,9 @@ $ run reconcile ss --local
 reconcile=clean next=s1
 exit=0
 $ gate next ss gate3 status=clean minors=0
-logged: review=clean
+logged: review=clean stage=s2
 next=stage-stop
-run: ferrule stage stop ss s1 --threads <n>
+run: ferrule stage stop ss s2 --threads <n>
 do: run the stage stop decision with the PR thread count
 guide: ferrule guide show stage-review --slug ss
 exit=0
@@ -2734,7 +2734,7 @@ gate2: 2026-10-03
 2026-10-05T09:00 pushed=aaa1111
 2026-10-05T09:00 rebase=bbb2222
 2026-10-05T09:00 posted=follow-up issue=77 k=1
-2026-10-05T09:00 review=clean
+2026-10-05T09:00 review=clean stage=s2
 exit=0
 $ pr body ss draft
 # Retry

@@ -146,8 +146,6 @@
 
 **RU-R-068** — The gate 4 guide states that when `ferrule ci wait` still answers `no-checks` after retries, the workflow tells the user and logs `ci-waived` only on the user's word.
 
-**RU-R-069** — The cleanup guide states that a `ci-waived` line also lets through a PR run with no `ci=` line.
-
 **RU-R-070** — The `ferrule run cleanup` help states the CI refusals of RU-R-061 and RU-R-062 and the waivers of RU-R-063 and RU-R-064.
 
 **RU-R-071** — The `ferrule run metrics` help names every case in which the metrics line records `ci=-`: an epic run (RU-R-078), the runs of RU-R-012, an abandoned run (RU-R-055) and a run waived with no `ci=` line (RU-R-065).

@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 
 use clap::{Subcommand, ValueEnum};
 use ferrule_core::card::board::{self, Cause, State};
+use ferrule_core::card::typed::Name;
 use ferrule_core::card::vocab;
 use ferrule_core::config::Config;
 use ferrule_core::git;
 use ferrule_core::pr::publish;
 use ferrule_core::project;
 use ferrule_core::refusal::{Exit, Refusal};
+use ferrule_core::run::steps;
 use ferrule_core::run::testproof::TestCheck;
 use ferrule_core::store::Site;
 use ferrule_core::store::{Board, Error as StoreError, Origin};
@@ -25,8 +27,9 @@ use super::{exit, internal, refuse};
 pub enum CardKind {
     /// A stage card, `<slug>.s<n>`.
     Stage,
-    /// A run's parent card, `<slug>`.
-    Parent,
+    /// A run card, `<slug>`.
+    #[value(alias = "parent")]
+    Run,
 }
 
 /// What `board show` prints of a card.
@@ -72,8 +75,8 @@ pub enum CardState {
 
 const EVENTS_AFTER_LONG_HELP: &str = "\
 Output:
-  <card> <at> <event> ...    One log line per match across the run's parent
-                             card and all its stage cards, in the order
+  <card> <at> <event> ...    One log line per match across the run card and
+                             all its stage cards, in the order
                              they were logged. Nothing when no line
                              matches.
 Filters: --event <name> keeps that event's lines (`follow-up`, `spec-delta`,
@@ -89,11 +92,11 @@ See: ferrule guide show board";
 
 const BOARD_AFTER_LONG_HELP: &str = "\
 Output:
-  <state> <id>  <title>      One line per card, parents before their stages.
+  <state> <id>  <title>      One line per card, run cards before their stages.
                              The title is the card's `title` field, if any.
                              Nothing when there is no board yet.
 Filters: --state keeps the cards in that state (repeat for several).
---run <slug> keeps that run's parent and its stages. Both together keep the
+--run <slug> keeps that run card and its stages. Both together keep the
 cards that match both.
 Exit codes: 0 ok, 4 internal error.
 Examples:
@@ -181,9 +184,9 @@ Fields (`ferrule board set` takes the same):
                                  `ferrule gate approve <slug> gate2` creates
                                  the stage cards and sets title, blocked-by,
                                  files, branch and stop itself.
-  parent card <slug>             kind, epic, slices, issue, pr, branch,
+  run card <slug>                kind, epic, slices, issue, pr, branch,
                                  gate1, skipped, arch, no-arch, gate2, gate4,
-                                 split, upstream, artifacts, worktree. The workflow
+                                 split, artifacts, worktree. The workflow
                                  sets these itself, so do not set them by
                                  hand: gate1, arch, gate2 and
                                  gate4 (`ferrule gate approve`), branch
@@ -202,13 +205,16 @@ Output:
 Refusals:
   card-set=refused reason=card   No such card. Check it with
                                  `ferrule board list`
+  card-set=refused reason=step   An important step was skipped. Carries
+                                 step=<name>. The hint names who does it.
+                                 Nothing is written
   card-set=reject reason=key key=<k>
                                  <k> is not a field of this kind of card. The
                                  hint lists the allowed ones, also under
                                  Fields in `ferrule board new --help` (do not
                                  hand-set the ones the workflow commands
                                  write: gate1, arch, gate2, gate4,
-                                 branch, issue, pr, slices, split).
+                                 branch, issue, pr, slices, split, steps).
                                  Every key is checked first, so nothing is
                                  written
   card-set=reject reason=arg arg=<a>
@@ -217,8 +223,9 @@ Refusals:
   card-set=reject reason=owned key=<k>
                                  Only a ferrule command gives <k> a value
                                  (gate2, gate4, branch, worktree,
-                                 issue, pr). The hint names it. `<k>=`
-                                 clears one. Nothing is written
+                                 issue, pr, steps). The hint names it.
+                                 `<k>=` clears one, except steps.
+                                 Nothing is written
 Every refusal ends in `hint=<fix>`.
 Exit codes: 0 ok, 1 refused (card), 2 rejected input, 4 internal error.
 See: ferrule guide show board";
@@ -235,13 +242,20 @@ Output:
   pr-body=refused reason=no-merge-risk hint=<fix>
                                  pr.md of a published PR has no `## Merge risk`
                                  section. The PR keeps its body.
-  pr-body=failed                 The host could not be reached. The move
+  pr-body=failed                 The host could not be reached or
+                                 ferrule.toml is unreadable. The move
                                  stands (details on stderr).
 Refusals:
   card-move=refused reason=card  No such card. Check it with
                                  `ferrule board list`
   card-move=refused reason=<r> from=<s> to=<s> hint=<fix>
                                  The board forbids the move. Nothing changes.
+  card-move=refused reason=step  An important step was skipped. Carries
+                                 step=<name> and stage=s<n>. The hint names
+                                 who does it. Checked for a committed stage
+                                 moved to done, before reason=unverified. A
+                                 stage with a stop= line waits for
+                                 approved=stage
 Reasons:
   transition                     Not an allowed move for this kind of card. The
                                  hint names the moves allowed from its state:
@@ -249,10 +263,10 @@ Reasons:
                                            inprogress -> inreview
                                            inreview -> done | inprogress
                                            done -> inprogress
-                                   parent: open -> inprogress (gate2 set), or
-                                             inreview (epic only)
-                                           inprogress <-> inreview
-                                           done -> nowhere
+                                   run card: open -> inprogress (gate2 set), or
+                                               inreview (epic only)
+                                             inprogress <-> inreview
+                                             done -> nowhere
   blocked-by                     A stage moved to inprogress while a card in its
                                  `blocked-by` is not done
   commit                         A stage moved to done with no `commit=` in its
@@ -260,7 +274,7 @@ Reasons:
   unverified                     A stage moved to done whose `commit=` sha no
                                  run `pushed=` or `gauntlet=pass` covers.
                                  `ferrule pr push` logs the `pushed=` that does
-  gate2                          The parent moved to inprogress before its
+  gate2                          The run card moved to inprogress before its
                                  `gate2` field is set. `ferrule gate approve`
 Exit codes: 0 ok, 1 refused (no such card), 2 refused (reason),
 4 internal error.
@@ -281,7 +295,7 @@ Reasons:
   key                            A `key=value` the event does not take (a
                                  `stop` also needs `kind=`)
   scope                          The event is for the other card kind (stage
-                                 or parent)
+                                 or run)
   value                          A value, positional word or `-- text` the
                                  event does not accept: an empty or quoted
                                  value, a value outside the event's set, text
@@ -319,7 +333,7 @@ Examples:
 const VOCAB_AFTER_LONG_HELP: &str = "\
 Output:
   A table, one event per line, with the columns
-  scope       stage, parent or both: the cards the event may be logged on
+  scope       stage, run or both: the cards the event may be logged on
   event       The name. A trailing `=` means the value follows it (`commit=`)
   values      For a valued event: `any` or the allowed values, `|`-separated
   positional  Words before the keys: `id,kind` (a spec ID, then added,
@@ -330,7 +344,7 @@ Output:
   owner       `agent` for an event `board log` takes. `ferrule` for one only a
               ferrule command logs (`board log` refuses it, reason=owner)
 Filters: --event <name> keeps that event (with or without its `=`). --kind
-stage|parent keeps the events that card kind takes (`both` events count for
+stage|run keeps the events that card kind takes (`both` events count for
 either).
 Refusals:
   vocab=none hint=no such event for this card kind; ferrule board vocab lists them all
@@ -341,7 +355,9 @@ See: ferrule guide show board";
 const IMPORT_AFTER_LONG_HELP: &str = "\
 Output:
   import=ok cards=<n>            All <n> cards were loaded (frontmatter, log).
-                                 A stage card's `worktree` field is skipped.
+                                 Skipped: the run card fields `gate3`, `lane`,
+                                 `upstream`, `with-arch` and `with-plan`, and a
+                                 stage card's `worktree`.
 Refusals:
   import=refused reason=invalid detail=\"<text>\" hint=<fix>
                                  Nothing was loaded. <text> is
@@ -371,7 +387,7 @@ pub enum BoardCommand {
         /// Only cards in this state. Repeat for several.
         #[arg(long, value_enum)]
         state: Vec<CardState>,
-        /// Only this run's cards: its parent and its stages.
+        /// Only this run's cards: its run card and its stages.
         #[arg(long, value_name = "SLUG")]
         run: Option<String>,
     },
@@ -388,7 +404,7 @@ pub enum BoardCommand {
         #[arg(long)]
         archived: bool,
     },
-    /// Print the log lines of a run's parent and stage cards.
+    /// Print the log lines of a run card and its stage cards.
     #[command(after_long_help = EVENTS_AFTER_LONG_HELP)]
     Events {
         /// The run's slug.
@@ -618,7 +634,7 @@ pub fn run(command: &BoardCommand, style: Option<Style>, out: &mut impl Write) -
         BoardCommand::Vocab { event, kind } => {
             let scope = kind.map(|k| match k {
                 CardKind::Stage => vocab::Scope::Stage,
-                CardKind::Parent => vocab::Scope::Parent,
+                CardKind::Run => vocab::Scope::Parent,
             });
             if let Some(table) = vocab::table_for(event.as_deref(), scope) {
                 write!(out, "{table}")?;
@@ -691,6 +707,11 @@ fn move_card(card: &str, to: State, out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("card-move"));
     };
+    if to == State::Done
+        && let Some(skipped) = skipped_step(&s, card)?
+    {
+        return refuse(out, &skipped.refusal("card-move"));
+    }
     let cwd = std::env::current_dir()?;
     let contains = |c: &str, h: &str| git::is_ancestor(&cwd, c, h);
     match s.write(|w| w.move_card(card, to, &board::now(), &contains)) {
@@ -703,6 +724,27 @@ fn move_card(card: &str, to: State, out: &mut impl Write) -> io::Result<u8> {
             None => Err(internal(e)),
         },
     }
+}
+
+/// The step a committed stage in review lacks before it is done. Any other
+/// card gets the board's own answer.
+fn skipped_step(s: &Board, card: &str) -> io::Result<Option<steps::Skipped>> {
+    let id = board::CardId::parse(card);
+    let Some(n) = id.stage.and_then(|n| n.parse().ok()) else {
+        return Ok(None);
+    };
+    let layout = super::layout();
+    let config = Config::load(&layout.root).unwrap_or_default();
+    s.read(|r| {
+        let committed =
+            r.state(card)? == Some(State::InReview) && !r.events(card, &[Name::Commit])?.is_empty();
+        if !committed {
+            return Ok(None);
+        }
+        let point = steps::Point::StageDone(n);
+        steps::skipped(&r.run(&layout, id.run), &config, point)
+    })
+    .map_err(internal)
 }
 
 fn show(card: &str, part: &ShowPart, style: Option<Style>, out: &mut impl Write) -> io::Result<u8> {
@@ -855,19 +897,25 @@ fn bad_key(verb: &'static str, key: &str, card: &str) -> Refusal {
         .exit(Exit::Usage)
 }
 
-/// A value for a key only ferrule commands set, refused naming the
-/// command. Clearing one is not refused. A key the card's kind does not take
-/// is skipped: the board refuses it as a key.
+/// A value for a key only ferrule commands set, refused naming the command.
+/// `board set` may clear such a key unless the board says it stays. A key
+/// the card's kind does not take is skipped: the board refuses it as a key.
 fn owned(verb: &'static str, card: &str, fields: &[(String, String)]) -> Option<Refusal> {
     let id = board::CardId::parse(card);
     let mut taken = fields.iter().filter(|(k, _)| board::allowed(&id, k));
     taken.find_map(|(k, v)| {
-        let by = board::field_owner(k).filter(|_| !v.is_empty())?;
+        let hint = if !v.is_empty() {
+            format!("only ferrule sets {k}, with `{}`", board::field_owner(k)?)
+        } else if verb == "card-set" && !board::clearable(k) {
+            format!("{k} stays set: it turns on the step checks of the run")
+        } else {
+            return None;
+        };
         Some(
             Refusal::new(verb, "owned")
                 .reject()
                 .field("key", k)
-                .hint(format!("only ferrule sets {k}, with `{by}`"))
+                .hint(hint)
                 .exit(Exit::Usage),
         )
     })
@@ -916,6 +964,19 @@ fn set(card: &str, fields: &[String], out: &mut impl Write) -> io::Result<u8> {
     let Some(mut s) = store()? else {
         return refuse(out, &Refusal::card("card-set"));
     };
+    if fields
+        .iter()
+        .any(|(k, v)| k == "diagnosis" && v == "reproduced")
+    {
+        let layout = super::layout();
+        let config = Config::load(&layout.root).unwrap_or_default();
+        let skipped = s
+            .read(|r| steps::skipped(&r.run(&layout, card), &config, steps::Point::Diagnosed))
+            .map_err(internal)?;
+        if let Some(skipped) = skipped {
+            return refuse(out, &skipped.refusal("card-set"));
+        }
+    }
     match s.write(|w| w.set_all(card, &fields)) {
         Ok(()) => Ok(exit::OK),
         Err(e) => match &e.cause {
@@ -966,8 +1027,20 @@ pub(crate) fn run_on<T>(
 /// run has a PR. A failure to reach the host does not undo the move.
 #[allow(clippy::redundant_closure_for_method_calls)]
 pub(crate) fn sync_body(s: &mut Board, card: &str, out: &mut impl Write) -> io::Result<()> {
-    let config = super::config()?;
-    match run_on(s, &config, publish::run_of(card), |r| r.sync_body()) {
+    let run = publish::run_of(card);
+    // The card has moved by now, so a config that cannot be read fails the
+    // sync, not the command.
+    let config = match super::config() {
+        Ok(config) => config,
+        Err(e) => {
+            eprintln!("pr body: {e}");
+            if s.read(|r| r.field(run, "pr")).map_err(internal)?.is_some() {
+                writeln!(out, "pr-body=failed")?;
+            }
+            return Ok(());
+        }
+    };
+    match run_on(s, &config, run, |r| r.sync_body()) {
         Ok(Some(sync)) => writeln!(out, "{sync}"),
         Ok(None) => Ok(()),
         Err(e) => {

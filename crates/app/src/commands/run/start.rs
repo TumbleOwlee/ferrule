@@ -11,6 +11,7 @@ use ferrule_core::run::live::{self, LiveRefused};
 use ferrule_core::run::merge::{self as core_merge, Merged};
 use ferrule_core::run::preflight::{self, Preflight};
 use ferrule_core::run::rebase::{self as core_rebase, Rebased};
+use ferrule_core::run::steps;
 use ferrule_core::run::{self as core_run, Error, diverged, gate, rebuild};
 
 use crate::commands::board::{create_store, run_on, store};
@@ -146,6 +147,20 @@ pub(super) fn merge(slug: &str, base: Option<&str>, out: &mut impl Write) -> io:
         Err(Error::Card) => refuse(out, &Refusal::card("merge")),
         Err(Error::Sql(e)) => Err(internal(e)),
         Err(e @ Error::Board(_)) => Err(internal(e)),
+    }
+}
+
+pub(super) fn causes(slug: &str, out: &mut impl Write) -> io::Result<u8> {
+    let Some(mut s) = store()? else {
+        return refuse(out, &Refusal::card("causes"));
+    };
+    match steps::record_causes(&mut s, &layout(), slug, &board::now()) {
+        Ok(Ok(n)) => {
+            writeln!(out, "causes=done n={n}")?;
+            Ok(exit::OK)
+        }
+        Ok(Err(refused)) => refuse(out, &refused.refusal()),
+        Err(e) => Err(internal(e)),
     }
 }
 

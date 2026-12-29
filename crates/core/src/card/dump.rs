@@ -28,7 +28,7 @@ pub struct RunEntry {
     /// The run's slug.
     pub slug: String,
     /// `None` for stage cards on the board without their run card, and for
-    /// an archive without a parent card file.
+    /// an archive without a run card file.
     pub card: Option<CardEntry>,
     /// The stage cards in stage order.
     pub stages: Vec<CardEntry>,
@@ -128,7 +128,7 @@ pub fn waiting(events: &[Event]) -> Option<&Event> {
         .enumerate()
         .rev()
         .find(|(_, e)| matches!(e.typed(), Typed::Stop { .. }))?;
-    let Typed::Stop { kind, gate } = stop.typed() else {
+    let Typed::Stop { kind, gate, .. } = stop.typed() else {
         return None;
     };
     let later = &events[at + 1..];
@@ -198,7 +198,7 @@ fn live(
         let waiting = match waiting(&events) {
             Some(stop) => {
                 let (kind, gate) = match stop.typed() {
-                    Typed::Stop { kind, gate } => {
+                    Typed::Stop { kind, gate, .. } => {
                         (kind.map(str::to_owned), gate.map(str::to_owned))
                     }
                     _ => (None, None),
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(slugs(&read(&s, None, &[], false)), ["a", "b", "c"]);
     }
 
-    /// BO-R-013 — events of the parent and stage cards, oldest first.
+    /// BO-R-013 — events of the run card and stage cards, oldest first.
     #[test]
     fn ut_dump_events_oldest_first() {
         let mut s = Board::memory().unwrap();

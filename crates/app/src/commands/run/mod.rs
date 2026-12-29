@@ -206,7 +206,7 @@ Output:
       The board is back: the slug comes from the PR's branch, the stage cards
       from its `## Stages` lines (a ticked line is a done stage with its
       commit), the worktree is re-added and the run files are rewritten
-      (never plan.md). The parent logs `rebuild reason=board-missing` and
+      (never plan.md). The run card logs `rebuild reason=board-missing` and
       `pr=draft`. Each done stage logs its `commit=<sha>`. `next` is the
       first stage not done. Run `ferrule run reconcile <slug>` before resuming.
       The stage cards take their tier and stop mark from the marker, own and
@@ -240,6 +240,21 @@ Refusals (nothing is written):
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show resume";
+
+/// Shown after `ferrule run causes --help`.
+const CAUSES_AFTER_LONG_HELP: &str = "\
+Output:
+  causes=done n=<n>              `causes=<n>` is on the run card
+Refusals:
+  causes=refused reason=card     No such run. Check the slug with
+                                 `ferrule board list`
+  causes=refused reason=missing  The run has no diagnosis.md
+  causes=refused reason=count    Not 3 to 5 causes with a prediction. A cause
+                                 without one is not counted
+  causes=refused reason=tested   A cause is not marked `untested`
+The reason lines end in ` hint=<fix>`. A refusal logs nothing.
+Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
+See: ferrule guide show diagnosis";
 
 /// Shown after `ferrule run scratch --help`.
 const SCRATCH_AFTER_LONG_HELP: &str = "\
@@ -378,7 +393,7 @@ Output, one line (recorded, a rerun replaces the run's line):
   kind=<plain|epic|slice|request> reviews=plan:<n>,stage:<n>,batch:<n>,branch:<n>
   time=brief:<m>,arch:<m>,plan:<m>,stages:<m>,branch:<m>,pr:<m> ci=<code>
     start, end       First logged event and now. First-red the first test-red
-    stops            `stop kind=` lines on the parent. Question, approval,
+    stops            `stop kind=` lines on the run card. Question, approval,
                      stage and blocked count them by kind
     replans          `replan from=` lines. Overturned sums `count=` of the
                      `overturned` lines. Reads counts `read path=` lines
@@ -414,7 +429,7 @@ See: ferrule guide show cleanup";
 const STATUS_AFTER_LONG_HELP: &str = "\
 Output, local only (no host call):
   run=<slug> state=<s> branch=<b> issue=<n> pr=<n> pr-state=<draft|ready> gates=<g,…>
-                                 The parent card: `-` for a field not set.
+                                 The run card: `-` for a field not set.
                                  Gates lists the set ones of gate1, arch,
                                  no-arch and gate2.
   stage=s<n> state=<s> commit=<sha|-> title=<title>
@@ -424,9 +439,9 @@ Output, local only (no host call):
                                  Commits since main_branch and files with
                                  uncommitted changes. `worktree=missing
                                  path=<path>` when it is not there.
-  gauntlet=<pass|fail> ...       The parent's last gauntlet line, `-` if none
+  gauntlet=<pass|fail> ...       The run card's last gauntlet line, `-` if none
                                  or if a rebase= was logged after it.
-  ci=<code|->                    The parent's last `ci=`.
+  ci=<code|->                    The run card's last `ci=`.
   last=<card> <at> <event> ...   The run's last logged line. Left out when
                                  the run has logged nothing.
 Refusals (exit 1):
@@ -489,7 +504,7 @@ pub enum RunCommand {
     /// Check the code host's CLI before a run starts.
     #[command(after_long_help = PREFLIGHT_AFTER_LONG_HELP)]
     Preflight,
-    /// Start a run: its parent card and directory.
+    /// Start a run: its run card and directory.
     ///
     /// With `--issue`, also the issue's request, its brief and, for a
     /// slice, its epic.
@@ -641,6 +656,12 @@ pub enum RunCommand {
         /// The run's slug.
         slug: Slug,
     },
+    /// Log the causes of a bug, listed in diagnosis.md before one is tested.
+    #[command(after_long_help = CAUSES_AFTER_LONG_HELP)]
+    Causes {
+        /// The run's slug.
+        slug: Slug,
+    },
     /// Add a throwaway checkout of the main branch, or delete it.
     #[command(after_long_help = SCRATCH_AFTER_LONG_HELP)]
     Scratch {
@@ -688,6 +709,7 @@ pub fn run(command: &RunCommand, out: &mut impl Write) -> io::Result<u8> {
         RunCommand::Rebuild { issue, pr } => start::rebuild(issue, pr, out),
         RunCommand::Abandon { slug, confirm } => finish::abandon(slug, *confirm, out),
         RunCommand::Cleanup { slug } => finish::cleanup(slug, out),
+        RunCommand::Causes { slug } => start::causes(slug, out),
         RunCommand::Scratch { slug, remove } => finish::scratch(slug, *remove, out),
         RunCommand::Export { slug, archive, to } => {
             finish::export(slug, *archive, to.as_deref(), out)

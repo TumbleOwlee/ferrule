@@ -41,7 +41,7 @@ impl Board {
         assert_eq!(self.ferrule(args).text(), "exit=0", "{args:?}");
     }
 
-    /// A fresh `ns`: parent in inprogress with `arch`, a brief of `size`
+    /// A fresh `ns`: run card in inprogress with `arch`, a brief of `size`
     /// new entries (`-` for no brief), a plan summary with s0 and `rows`
     /// more stages, and a verdict.
     fn reset(&mut self, size: &str, arch: &str, rows: u32, verdict: &str) {
@@ -106,7 +106,7 @@ impl Board {
         self.transcript.push('\n');
     }
 
-    /// The parent card's log lines.
+    /// The run card's log lines.
     fn log_dump(&mut self) {
         self.transcript.push_str("log:\n");
         let shown = self.ferrule(&["board", "show", "ns"]).output();
@@ -610,7 +610,7 @@ fn it_next_stage_review_routes_minors() {
     b.finish("run-next-stage");
 }
 
-/// The parent card's log lines starting `review=`.
+/// The run card's log lines starting `review=`.
 fn review_lines(b: &Board) -> Vec<String> {
     let shown = b.ferrule(&["board", "show", "ns"]).output();
     String::from_utf8_lossy(&shown.stdout)
@@ -634,14 +634,14 @@ fn it_stage_review_logs_scope_and_round() {
     assert_eq!(
         review_lines(&b),
         [
-            "review=3-open scope=stage round=1",
-            "review=1-open scope=stage round=2"
+            "review=3-open scope=stage stage=s2 round=1",
+            "review=1-open scope=stage stage=s2 round=2"
         ]
     );
     b.next(&["ns", "stage", "status=clean", "minors=0"]);
     assert_eq!(
         review_lines(&b).last().map(String::as_str),
-        Some("review=clean scope=stage")
+        Some("review=clean scope=stage stage=s2")
     );
 }
 
@@ -652,7 +652,7 @@ fn it_batch_review_logs_scope_batch() {
     b.reset("-", "2026-10-02", 3, "clean");
     seed_card(b.root(), "ns.s1", "inreview", &["tier=batched"]);
     b.next(&["ns", "stage", "status=clean", "minors=0"]);
-    assert_eq!(review_lines(&b), ["review=clean scope=batch"]);
+    assert_eq!(review_lines(&b), ["review=clean scope=batch stage=s1"]);
 }
 
 /// RU-E-039 — the same findings count again, with nothing in between, is
@@ -665,7 +665,10 @@ fn it_stage_review_same_count_counted_once() {
     b.ok(&["board", "new", "ns.s2", "--state", "inreview"]);
     b.next(&["ns", "stage", "status=findings", "count=2", "minors=0"]);
     b.next(&["ns", "stage", "status=findings", "count=2", "minors=0"]);
-    assert_eq!(review_lines(&b), ["review=2-open scope=stage round=1"]);
+    assert_eq!(
+        review_lines(&b),
+        ["review=2-open scope=stage stage=s2 round=1"]
+    );
 }
 
 /// RU-R-075 — gate 1 logs the spawn of the agent it sends the brief to.
@@ -768,7 +771,7 @@ fn it_next_usage() {
     b.finish("run-next-usage");
 }
 
-/// The parent card's log, one line per entry.
+/// The run card's log, one line per entry.
 fn log_of(b: &Board) -> String {
     let shown = b.ferrule(&["board", "show", "ns"]).output();
     let shown = String::from_utf8_lossy(&shown.stdout).into_owned();

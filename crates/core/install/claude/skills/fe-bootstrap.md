@@ -8,7 +8,7 @@ description: Once per repository after `ferrule setup install` — read the code
 
 **Concise, compact, facts only.**
 
-`ferrule setup install` wrote only workflow rules (`docs/specs/README.md` holds the ID and numbering rules). Everything about this project is yours to draft and the user's to approve — one file at a time, each shown before it is written.
+`ferrule setup install` wrote only workflow rules (`docs/specs/README.md` holds the ID and numbering rules). Everything about this project is yours to draft and the user's to approve. Draft one file at a time, and show each file before you write it.
 
 The documents you draft are text for people: `## Text for people` below binds them.
 
@@ -16,11 +16,16 @@ The documents you draft are text for people: `## Text for people` below binds th
 2. **`PRD.md`** — what the product does, for whom, its capabilities as a list. Ask what the code cannot tell.
 3. **`ARCHITECTURE.md`** — packages or modules, their responsibilities, the data flow, the concurrency model if any.
 4. **`GLOSSARY.md`** — one table, `Term`, `Meaning`, `Avoid`: the project's own terms from the code and the documents so far, each in one or two sentences, with the words not to use for it. Ask the user where two words mean the same thing.
-5. **Spec areas** — one directory per capability under `docs/specs/<area>/`: `requirements.md` and `edge-cases.md`, entries under the ID scheme of `docs/specs/README.md` (a prefix per area). Describe what the code does today, observable behavior only; ask the user where the code and their intent differ, never guess. Add one row per area to the README's area table.
+5. **Spec areas** — one directory per capability under `docs/specs/<area>/`:
+   - Write `requirements.md` and `edge-cases.md`, entries under the ID scheme of `docs/specs/README.md` (a prefix per area).
+   - Describe what the code does today, observable behavior only.
+   - Ask the user where the code and their intent differ. Never guess.
+   - Add one row per area to the README's area table.
 6. **Gauntlet** — `.ferrule/ferrule.toml`'s `[[gauntlet.step]]`s: format check, lint, tests, coverage when the project measures it. Run `ferrule ci gauntlet` on a scratch run to prove them.
 7. **Guide overrides** — `.ferrule/guide/implementer.md` with a `## Checks` section naming the project's fast checks (formatter, linter, the tests of a changed package). `ferrule guide check` must pass.
 8. **`AGENTS.md`** — the project's rules outside the ferrule block: build, test, conventions, where to look for what.
-
-Commit with `ferrule stage commit --no-run -m <msg>` on a branch, push with `ferrule pr push --no-run`, and tell the user the branch to open the PR from.
+9. **Commit** with `ferrule stage commit --no-run -m <msg>` on a branch.
+10. **Push** with `ferrule pr push --no-run`.
+11. **Tell** the user the branch to open the PR from.
 
 <!-- include: human-text -->

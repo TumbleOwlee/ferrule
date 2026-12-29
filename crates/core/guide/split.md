@@ -2,6 +2,34 @@
 
 ## Split
 
-A change needed only for something outside the goal; the user's choice at a question or a `Needs user` item. Before `s0` the raising agent (architect, planner) has already narrowed the entry when it answers `status=split reason=…`; after `s0` the reviewer only raised it, and the implementer narrows it last (below). Orchestrator resumes `fe-author` with the reason verbatim (after `s0`: the verdict item and the `review.md` path); it writes `split-issue.md`. Orchestrator files it with `ferrule issue post {slug} --split` — at once if the tracking issue is filed, else right after `ferrule gate approve {slug} gate2`; on GitHub it sets the issue it came from as the new issue's `parent` (no `Split from` line) and, for a slice run, files it in the same milestone, noting it in the milestone's changelog; without milestones it appends `Split from #<issue>` as the body's last line (a slice run: see `ferrule guide show epic`); the number to the parent card's `split:`. Then post one notice line `Split · {slug} · <IDs> · #<m> filed`, then resumes the architect or planner that raised it — after `s0`, the implementer with `split <ID>: narrow it`, gauntlet, the usual review. The new issue is its own later run.
+A split is a change needed only for something outside the goal. The user chooses it at a question or a `Needs user` item.
 
-**Fold in** — the user's explicit override of a split: the raising agent rewrites the `Goal:` line to the widened scope (after `s0`: it is a meaningful change, kept).
+| Raised by | Narrowed | `fe-author` gets | Resume at the end |
+|---|---|---|---|
+| architect or planner with `status=split`, also in a re-plan | already, by that agent | the reason verbatim | that agent |
+| reviewer, as a `Needs user` item | last, by the implementer | the verdict item and the `review.md` path | the implementer with `split <ID>: narrow it`, then gauntlet and the usual review |
+
+1. As soon as the user chooses the split, log `ferrule board log {slug} split=noted -- <what is split off>`, in at most 12 words. A repeated note keeps the same words.
+2. `ferrule board field {slug} issue` shows whether the tracking issue is filed:
+   - It prints nothing → the split waits. Do step 6 now. Do steps 3 to 5 right after `ferrule gate approve {slug} gate2`, once per waiting split.
+   - It prints the issue → go on with step 3.
+3. Resume `fe-author` with what the table names. It writes `split-issue.md`. The file holds one split, so file it before the next one is written.
+4. File it with `ferrule issue post {slug} --split`. It logs `posted=split`. The command does this:
+   - On GitHub it sets the issue it came from as the new issue's `parent` (no `Split from` line).
+   - For a slice run on GitHub it files it in the same milestone, noting it in the milestone's changelog.
+   - Without milestones it appends `Split from #<issue>` as the body's last line (a slice run: see `ferrule guide show epic`).
+   - It records the number on the run card's `split:`.
+5. Post one notice line `Split · {slug} · <IDs> · #<m> filed`.
+6. Resume the agent the table names.
+
+A noted split that needs no issue from ferrule is settled with `ferrule board log {slug} split=settled -- <why>`, only on the user's word:
+
+- The user drops the split.
+- The user folds it in after it was noted.
+- The user files it by hand, because `ferrule issue post` answers `reason=unsupported`. Then do step 6, unless done while it waited.
+- It was noted twice in different words. Settle the extra note.
+- The run is or becomes an epic while the split waits. An epic has no gate 2, so ask the user at once: drop it, take it into a slice, or file it by hand.
+
+The new issue is its own later run.
+
+**Fold in** is the user's explicit override of a split. The raising agent rewrites the `Goal:` line to the widened scope. A split raised by a reviewer is then a meaningful change, kept. Chosen at the question itself, it needs no note.

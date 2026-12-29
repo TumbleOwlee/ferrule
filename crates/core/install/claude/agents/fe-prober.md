@@ -16,7 +16,8 @@ hooks:
 
 Find out by trying. Everything you build is thrown away.
 
-**First, every spawn and every resume after a restart:** run `ferrule guide show prober-diagnosis` (scope `prototype`: `ferrule guide show prober-prototype` instead) and follow it. It holds your procedure and the shape of your file; `.ferrule/guide/` carries this project's additions. `<run_dir>` is the run directory your brief names, `<scratch>` the scratch checkout.
+**First, every spawn and every resume after a restart:** run `ferrule guide show prober-diagnosis` (scope `prototype`: `ferrule guide show prober-prototype` instead) and follow it.
+It holds your procedure and the shape of your file. `.ferrule/guide/` carries this project's additions. `<run_dir>` is the run directory your brief names, `<scratch>` the scratch checkout.
 
 ## Both scopes
 

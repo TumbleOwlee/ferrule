@@ -31,8 +31,8 @@ Output:
       `design-check scope=<s> findings=<n> fixed=<n> round=<k>`.
       `action=recorded`: the gate was approved already. Its date is kept
       (gate2 still does whatever is missing: worktree, stage cards).
-Gates, the parent card field each dates, what must come first and the
-parent states each is approved in:
+Gates, the run card field each dates, what must come first and the
+run card states each is approved in:
   gate1    gate1   -                         open
   arch     arch    -                         open
   epic     arch    kind: epic (gate1 --epic) open
@@ -47,7 +47,7 @@ parent states each is approved in:
   `--epic` records `kind: epic`. `stage replan start`
   removes gate4: the run is approved there anew.
   gate2 files the issue and adds the worktree first, then writes its
-  fields, the parent's move and the stage cards in one transaction: a
+  fields, the run card's move and the stage cards in one transaction: a
   refused move leaves none of them.
 Refusals:
   approve=refused reason=card      No such run. Check the slug with
@@ -56,7 +56,7 @@ Refusals:
                                    A gate it follows is not approved. The hint
                                    names the approval to run first
   approve=refused reason=state state=<state>
-                                   The parent card is in a state the gate is
+                                   The run card is in a state the gate is
                                    not approved in (table above)
   approve=refused reason=epic      gate1 --epic on a run past gate 1: arch or
                                    gate2 recorded, or stage cards exist
@@ -75,7 +75,7 @@ Refusals:
                                    that is no risk. Nothing is written
   approve=refused reason=worktree detail=\"<git's error>\"
                                    gate2: `git worktree add` failed
-  approve=refused reason=move      gate2: the parent card cannot move to
+  approve=refused reason=move      gate2: the run card cannot move to
                                    inprogress
   approve=refused reason=no-issue|no-branch
                                    gate2: filing the issue failed
@@ -110,7 +110,17 @@ Statuses each position takes:
   ci            ci=<exit code of gh pr checks>
   checks        done, none. The result files decide, not the status
 findings needs count=<n>. clean and findings count=0 need minors=<n>.
+At stage, a run with step checks needs reviewed=s<n>, the stage the reviewer
+read, for a batch its closing stage.
+The planner's ready after a plan review with minors carries minors=<n>, the
+number it fixed.
+At stage and gate3, a run with step checks needs axes=<axis>,…, the axes the
+review checked: spec, standards, tests, docs, architecture with an
+architecture.md, and smells at gate3.
+At gate4, its ready needs follow-ups=<n>, the number of follow-up-<k>.md
+drafts.
 Example: ferrule gate next <slug> gate2 status=ready file=plan.md
+         ferrule gate next <slug> stage reviewed=s2 status=clean minors=0
 
 Output, in order:
   logged: <event>       An event logged on the card. Repeating the newest
@@ -133,6 +143,11 @@ Why next=stop stops:
 Refusals, each ending in ` hint=<fix>`:
   run-next=refused reason=card                              exit 1
   run-next=refused reason=unknown at=<pos> status=<word>    exit 2
+  run-next=refused reason=reviewed at=stage                 exit 2
+      reviewed= is missing or names no stage of the run. Nothing is logged
+  run-next=refused reason=step                              exit 1
+      An important step was skipped. Carries step=<name>. The hint names who
+      does it. Nothing is logged
 A status line that lacks a needed key prints a usage line on stderr, exit 2.
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.";
 
@@ -176,6 +191,8 @@ Output:
       card: no such run. order: `epic` on a run that is not an epic. state:
       the run is not open. answered: the `arch` field already holds a value.
       Nothing is removed.
+  ready=refused reason=step
+      An important step was skipped. Carries step=<name>. Nothing is removed
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 
 Example:
@@ -185,8 +202,8 @@ Example:
 pub enum GateCommand {
     /// Record an approved gate.
     ///
-    /// `gate2` also files the issue, adds the worktree, moves the parent
-    /// card to inprogress and creates the stage cards.
+    /// `gate2` also files the issue, adds the worktree, moves the run card
+    /// to inprogress and creates the stage cards.
     #[command(after_long_help = APPROVE_AFTER_LONG_HELP)]
     Approve(ApproveArgs),
     /// Record a `change` answer at the architecture or epic stop.

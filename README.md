@@ -179,6 +179,7 @@ Agents run most commands. You are likely to type `board list`, `run status` and 
 | `ferrule run merge <slug> [--base <ref>]` | Merge the base into the run's branch, or record a merge made by hand |
 | `ferrule run rebuild <issue> <pr>` | Recreate a lost board from the issue, the draft PR and git |
 | `ferrule run scratch <slug> [--remove]` | Add a throwaway checkout of the main branch, or delete it |
+| `ferrule run causes <slug>` | Log the causes of a bug, listed in `diagnosis.md` before one is tested |
 | `ferrule run cleanup <slug>` | Remove the worktree, scratch checkout and branch, and archive the run |
 | `ferrule run abandon <slug> [--confirm]` | List what abandoning the run removes. With `--confirm`, close the PR, delete the branches, worktree and scratch checkout, and archive the run |
 | `ferrule run metrics [<slug>]` | Print a run's metrics, or those of every recorded run |

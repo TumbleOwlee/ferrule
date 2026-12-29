@@ -28,6 +28,7 @@ use crate::prompt;
 use crate::refusal::Refusal;
 use crate::remote::{self, Hosts, IssueTracker, ItemRef};
 use crate::run::check;
+use crate::run::steps::{self, Asker, Point, Skipped};
 use crate::run::tier::{self, Risk, Tier, TierRefused};
 use crate::store::{Board, Reader};
 
@@ -38,6 +39,8 @@ pub enum GateRefusal {
     Exists,
     /// No such run or stage card.
     Card,
+    /// A step before this one was skipped.
+    Skipped(Skipped),
     /// plan.md is missing from the run directory.
     NoPlan,
     /// plan.md has no stage table.
@@ -48,7 +51,7 @@ pub enum GateRefusal {
     Usage,
     /// `git worktree add` failed.
     Worktree(git::GitError),
-    /// The parent card cannot move to inprogress.
+    /// The run card cannot move to inprogress.
     Move,
     /// No replan was started since the last approval.
     NoReplan,
@@ -60,12 +63,12 @@ pub enum GateRefusal {
         /// The flags its approval takes.
         flags: &'static str,
     },
-    /// A gate approved while the parent card is in a state it is not
+    /// A gate approved while the run card is in a state it is not
     /// approved in.
     State {
         /// The gate to approve.
         gate: Gate,
-        /// The parent card's state.
+        /// The run card's state.
         state: State,
     },
     /// `gate1 --epic` on a run past gate 1.
@@ -113,6 +116,7 @@ impl GateRefusal {
         match self {
             GateRefusal::Exists => "exists",
             GateRefusal::Card => "card",
+            GateRefusal::Skipped(_) => "step",
             GateRefusal::NoPlan => "no-plan",
             GateRefusal::NoStages | GateRefusal::NoStageLeft => "no-stages",
             GateRefusal::Usage => "usage",
@@ -135,6 +139,7 @@ impl GateRefusal {
     pub fn refusal(&self, verb: &'static str, slug: &str) -> Refusal {
         let r = Refusal::new(verb, self.as_str());
         match self {
+            GateRefusal::Skipped(skipped) => skipped.refusal(verb),
             GateRefusal::Exists => r.hint(format!(
                 "the run exists; resume it with `ferrule run reconcile {slug}`"
             )),
@@ -149,7 +154,7 @@ impl GateRefusal {
                 .detail(&e.stderr)
                 .hint("git could not add the worktree; check `git worktree list` and --branch"),
             GateRefusal::Move => r.hint(format!(
-                "the parent card cannot move to inprogress; see `ferrule board show {slug}`"
+                "the run card cannot move to inprogress; see `ferrule board show {slug}`"
             )),
             GateRefusal::NoReplan => r.hint(format!(
                 "no replan is pending; start one: ferrule stage replan {slug} start"
@@ -160,7 +165,7 @@ impl GateRefusal {
             GateRefusal::State { gate, state } => {
                 let states: Vec<&str> = gate.states().iter().map(|s| s.as_str()).collect();
                 r.field("state", state).hint(format!(
-                    "{} is approved only while the parent card is {}; see `ferrule run status {slug}`",
+                    "{} is approved only while the run card is {}; see `ferrule run status {slug}`",
                     gate.as_str(),
                     states.join(" or ")
                 ))
@@ -357,7 +362,7 @@ fn blocker_text(cites: &[String], unreadable: u32) -> String {
         .unwrap_or_else(|| join(0))
 }
 
-/// Creates the parent card and the run's directory. With an issue the user
+/// Creates the run card and the run's directory. With an issue the user
 /// named, stores its request and any brief it carries. On a tracker with
 /// milestones an issue in one is a slice of it: the card records `kind:
 /// slice`, `milestone` and `slice`, the milestone's description is
@@ -422,6 +427,7 @@ pub fn init(
             });
         }
     }
+    fields.push(("steps".to_owned(), "checked".to_owned()));
     let card = NewCard {
         id: slug.to_owned(),
         state: State::Open,
@@ -487,7 +493,7 @@ impl Gate {
         }
     }
 
-    /// The parent card field the approval dates. `None` for the stops
+    /// The run card field the approval dates. `None` for the stops
     /// that recur.
     #[must_use]
     pub fn field(self) -> Option<&'static str> {
@@ -500,7 +506,7 @@ impl Gate {
         }
     }
 
-    /// The parent card states the gate is approved in.
+    /// The run card states the gate is approved in.
     #[must_use]
     pub fn states(self) -> &'static [State] {
         match self {
@@ -799,7 +805,7 @@ pub struct Approved {
 
 /// Gate 2's work, in order: the issue filed or rewritten and the worktree
 /// and branch (both idempotent), then one board transaction: the dates,
-/// branch, the parent moved, the stage cards created. A refused
+/// branch, the run card moved, the stage cards created. A refused
 /// move leaves no gate 2 field and no stage card.
 #[allow(clippy::too_many_arguments)]
 fn approve_gate2(
@@ -893,9 +899,9 @@ fn refused_move(e: WriteError) -> Error {
 }
 
 /// Records `approval`: its date, what was shown, and
-/// at gate 2 the issue, the worktree, the parent's move and the stage
+/// at gate 2 the issue, the worktree, the run card's move and the stage
 /// cards. Refused before anything is written when a gate it follows is
-/// not approved or the parent card is in a state the gate is not approved
+/// not approved or the run card is in a state the gate is not approved
 /// in. Approving a gate again keeps its date (`recorded`).
 pub fn approve(
     db: &mut Board,
@@ -1103,6 +1109,15 @@ pub fn ready(
     now: &str,
 ) -> Result<Ready, Error> {
     db.read(|r| stop_open(r, slug, gate))?;
+    let config = Config::load(&layout.root).unwrap_or_default();
+    let point = Point::AgentReady {
+        asker: Asker::Architect,
+        minors: None,
+    };
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, point))?;
+    if let Some(skipped) = skipped {
+        return Err(Error::Refused(GateRefusal::Skipped(skipped)));
+    }
     let (run, step) = check::Loop::load(layout, slug).ready(verdict);
     // The files change last, so their failure logs nothing.
     let removed = db.write(|w| {
@@ -1127,7 +1142,7 @@ fn replan_from(r: &Reader<'_>, slug: &str) -> rusqlite::Result<u32> {
 }
 
 /// Starts a re-plan: logs `replan from=s<n>` and snapshots plan.md as
-/// plan.prev.md. Asked at gate 4, the parent moves back to inprogress.
+/// plan.prev.md. Asked at gate 4, the run card moves back to inprogress.
 /// The board changes are one transaction, the log line last: a refused
 /// move clears no gate.
 pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> Result<u32, Error> {
@@ -1170,7 +1185,7 @@ pub fn replan_start(db: &mut Board, layout: &Layout, slug: &str, now: &str) -> R
 
 /// The re-plan approved: the uncommitted stage cards from `from` on are
 /// replaced by the new plan's, their `spec-delta … added` lines re-logged on
-/// the parent so the IDs stay retired, and `replan=approved` logged. A table
+/// the run card so the IDs stay retired, and `replan=approved` logged. A table
 /// that adds no stage retires them and returns `(from, 0)`. Refused when no
 /// stage would remain.
 pub fn replan_approve(
@@ -1261,6 +1276,24 @@ pub fn replan_approve(
 mod tests {
     use super::*;
     use crate::card::board::testing as board;
+
+    /// Pins that `run init` marks every kind of run to have its steps
+    /// checked.
+    #[test]
+    fn ut_init_marks_the_run_checked() {
+        let (_dir, mut db, layout) = setup();
+        let t = tracker(|_| {});
+        for (slug, request) in [("plain", false), ("req", true)] {
+            let spec = Init {
+                issue: None,
+                request,
+                start_blocked: false,
+            };
+            init(&mut db, &layout, &t, slug, spec, "2026-10-01T09:00").unwrap();
+            let steps = db.read(|r| r.field(slug, "steps")).unwrap();
+            assert_eq!(steps.as_deref(), Some("checked"), "{slug}");
+        }
+    }
 
     #[test]
     fn ut_plan_stage_table() {

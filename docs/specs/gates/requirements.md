@@ -36,11 +36,11 @@
 
 ## Stage gate
 
-**GA-R-001** — `ferrule gate approve <slug> stage` is approved while the parent card is `inprogress` or `inreview`.
+**GA-R-001** — `ferrule gate approve <slug> stage` is approved while the run card is `inprogress` or `inreview`.
 
-**GA-R-002** — `ferrule gate approve <slug> stage` is refused with `reason=state` while the parent card is in any other state.
+**GA-R-002** — `ferrule gate approve <slug> stage` is refused with `reason=state` while the run card is in any other state.
 
-**GA-R-003** — The `ferrule gate approve` help lists `inprogress` and `inreview` as the parent states of the stage gate.
+**GA-R-003** — The `ferrule gate approve` help lists `inprogress` and `inreview` as the run card states of the stage gate.
 
 **GA-R-004** — The stage-review guide directs the last code stage to commit and push the stage, or its review fixes when that stage closes a batch, before gate 4, whether or not its stage stop is shown.
 
@@ -103,6 +103,14 @@
 **GA-R-102** — The auto-continue notice that follows a minors fix step states how many minors were fixed.
 
 **GA-R-103** — `ferrule gate next <slug> stage` logs `review=clean scope=stage` on the run card for a clean stage review and `review=clean scope=batch` for a clean batch review.
+
+**GA-R-281** — `ferrule gate next <slug> stage` names the stage of its status line's `reviewed=s<n>` in the `review=` line it logs. For a batch review the status line names the closing stage.
+
+**GA-R-282** — In a run that gets the refusal of GA-R-257, `ferrule gate next <slug> stage` refuses a status line without `reviewed=` with `reason=reviewed`, logging nothing.
+
+**GA-R-283** — `ferrule gate next <slug> stage` refuses a `reviewed=` that names no stage of the run with `reason=reviewed`, logging nothing.
+
+**GA-R-284** — A branch review's `review=` line names the run's highest-numbered stage while that stage is not `done`, and no stage otherwise.
 
 ## Review rules
 
@@ -268,6 +276,72 @@
 
 **GA-R-235** — The plan review checks the stage cut against GA-R-233 and GA-R-234.
 
+**GA-R-255** — No line of a shipped guide, agent file or skill has more than 60 words.
+
+**GA-R-256** — A guide requires each important step to leave a line in a file its agent writes, in the agent's status line or on the card. A step is important when skipping it changes the result and no command notices.
+
+**GA-R-259** — A guide does not repeat what a refusal's hint prints, except a rule that needs the user's word.
+
+**GA-R-260** — The board guide lists every file a run directory can hold, each with its purpose in one line.
+
+**GA-R-287** — The split guide states that the workflow logs `split=noted` on the run card as soon as the user chooses a split.
+
+**GA-R-288** — The split guide states that a split raised before the tracking issue is filed gets its own issue right after the plan's approval, and that the agent that raised it goes on at once.
+
+**GA-R-289** — The split guide states that `split=settled` is logged only on the user's word, for a noted split that needs no issue from ferrule.
+
+## Step checks
+
+**GA-R-257** — Ferrule refuses the step after an important step while the line of GA-R-256 is missing, changing nothing.
+
+**GA-R-258** — After a refusal of GA-R-257, the workflow resumes the agent that skipped the step, without a stop for the user.
+
+**GA-R-261** — `ferrule board set <slug> diagnosis=reproduced` refuses with `step=causes` while the run card has no `causes=` line. That value says that the agent found a command that shows the bug.
+
+**GA-R-262** — `ferrule gate next` at gate 1, gate 2 and a re-plan, and `ferrule gate ready`, refuse an agent's `ready` or `no-diff` with `step=answers` while `decisions.md` has gained fewer `(user)` lines than that agent's last `question.md` had questions. A `(user)` line records one answer of the user.
+
+**GA-R-263** — `ferrule prompt render` of a gate 2 or re-plan stop or notice refuses with `step=plan-review` while no plan review is logged since the run or its last re-plan started.
+
+**GA-R-264** — `ferrule board move <stage> done` refuses with `step=tier` while the stage card has no `tier=` line.
+
+**GA-R-265** — `ferrule board move <stage> done` refuses a stage whose `tier=` line has `review=stage` or `review=batch` with `step=review` while the last `review=` line that names the stage is missing or has open findings.
+
+**GA-R-266** — `ferrule board move <stage> done` refuses a stage whose `tier=` line has `review=stage` or `review=batch` with `step=stop-decision` while its card has neither an `auto=` nor a `stop=` line.
+
+**GA-R-267** — `ferrule board move <stage> done` refuses a stage whose last stop decision is a `stop=` line with `step=stage-approval` while no `approved=stage` follows that line. `ferrule gate approve <slug> stage` logs it on the run card when the user approves a stage.
+
+**GA-R-268** — `ferrule board move <stage> done` refuses with `step=minors` while the last `review=` line that names the stage has `minors=` above 0 and the stage's card has no `minors-fixed=` line after it, except as GA-R-285 says.
+
+**GA-R-285** — After a branch review, a later `minors-fixed=` line on any stage card of the run satisfies GA-R-268.
+
+**GA-R-269** — `ferrule gate next` at gate 2 and a re-plan refuses the planner's `ready` that follows a plan review with minor findings with `step=minors` while the status line has no `minors=`, the number of minors the planner fixed.
+
+**GA-R-270** — `ferrule gate next` at the stage and gate 3 positions refuses with `step=axes` while the reviewer's status line has no `axes=` or its list lacks one of `spec`, `architecture`, `standards`, `tests`, `docs` and `smells`.
+
+**GA-R-271** — `ferrule prompt render <slug> gate4` refuses with `step=live-check` while the run card has a `live-repo` and its last `live-check=` line is not `closed`.
+
+**GA-R-272** — `ferrule prompt render <slug> gate4` refuses with `step=gauntlet` while the last `gauntlet=` line of the run card does not name the head of the run's branch.
+
+**GA-R-273** — `ferrule gate next <slug> gate4` refuses `ready` with `step=spec-sync` while `spec-diff.md` has no sync line, or `docs/specs/` changed after the commit that line names. The sync copies the branch's final spec entries into `spec-diff.md`, which the PR text is built from.
+
+**GA-R-274** — `ferrule gate next <slug> gate4` refuses `ready` with `step=follow-ups` while the status line's `follow-ups=` is missing or differs from the number of `follow-up-<k>.md` files, the issue drafts for what the run noticed outside its goal.
+
+**GA-R-275** — Every refusal of GA-R-257 has `reason=step` and names the step as `step=<name>`.
+
+**GA-R-276** — `ferrule run causes <slug>` logs `causes=<n>` on the run card when `diagnosis.md` lists 3 to 5 causes, each with a prediction and marked `untested`.
+
+**GA-R-277** — `ferrule run causes <slug>` refuses a `diagnosis.md` that is missing, lists fewer than 3 or more than 5 causes with a prediction, or marks a cause as anything but `untested`, logging nothing.
+
+**GA-R-278** — The gate 4 stop names the failed step when the full gauntlet failed on the head of the run's branch.
+
+**GA-R-279** — `ferrule prompt render <slug> gate4` refuses with `step=branch-review` while the run has no branch review since its last re-plan started, or the last one left findings that are not resolved.
+
+**GA-R-280** — `ferrule prompt render <slug> gate4` refuses with `step=minors` while the last branch review left minor findings and no `minors-fixed=` line on any stage card follows it.
+
+**GA-R-286** — `ferrule prompt render <slug> gate4` refuses with `step=split` while the run card has more `split=noted` lines than `posted=split` and `split=settled` lines together.
+
+**GA-R-290** — `ferrule board set` refuses to clear the field `steps` with `reason=owned`, changing nothing.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.
@@ -292,9 +366,9 @@
 
 **GA-R-192** — Re-plan approve retires every stage card from `from` on that has no `commit=`, whatever its state, `inprogress` and `inreview` included.
 
-**GA-R-193** — Re-plan approve re-logs every retired card's `spec-delta … added` line on the parent card with `-- retired`, whether or not the new table adds a stage.
+**GA-R-193** — Re-plan approve re-logs every retired card's `spec-delta … added` line on the run card with `-- retired`, whether or not the new table adds a stage.
 
-**GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the parent card.
+**GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the run card.
 
 **GA-R-195** — The PR body re-rendered by re-plan approve lists no retired stage.
 
@@ -458,7 +532,7 @@
 
 **GA-R-164** — The `ferrule hook checker` help states that the guard refuses every Bash write except a rewrite of the run's `check-comprehension.md` or `check-zoom-out.md` (GA-R-151).
 
-**GA-R-165** — Each check that produced a result logs one `design-check` event on the parent card once the architecture stop it preceded is answered (GA-R-158, GA-R-161: the combined early stop and the epic stop count as that stop).
+**GA-R-165** — Each check that produced a result logs one `design-check` event on the run card once the architecture stop it preceded is answered (GA-R-158, GA-R-161: the combined early stop and the epic stop count as that stop).
 
 **GA-R-166** — An event's `findings` counts that check's findings the stop showed, marked ones included, and `changed` counts those a `change` answer at the stop names. Any other answer logs `changed=0`.
 

@@ -28,13 +28,15 @@
 
 **BO-R-029** — A command whose own log line the board rejects ends with an internal error (exit 4) that names the event and the reject reason. `ferrule board log` and a stage commit that is already made are excepted.
 
+**BO-R-032** — `ferrule board vocab` prints `run` as the scope of an event that only a run card takes.
+
 ## Board dump
 
 **BO-R-011** — `ferrule board dump` prints one JSON document holding `version` and `runs`, one entry per run on the board.
 
 **BO-R-012** — A run entry holds its run card's id, state and fields as an object in stored order.
 
-**BO-R-013** — A run entry holds the events of its parent and stage cards, oldest first, each with its card, time, name without a valued event's trailing `=`, value, free text, keyed arguments as an object where a repeated key keeps its last value, and positional words as a list.
+**BO-R-013** — A run entry holds the events of its run card and stage cards, oldest first, each with its card, time, name without a valued event's trailing `=`, value, free text, keyed arguments as an object where a repeated key keeps its last value, and positional words as a list.
 
 **BO-R-014** — A run entry's `waiting` is the run's last `stop` event when no later event answers it, and `null` otherwise.
 

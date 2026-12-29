@@ -23,7 +23,7 @@ use crate::spec::{
 };
 use crate::stage_list::{self, StageLine, Status, Word};
 use crate::store::Reader;
-use crate::{artifacts, git, markdown, remote};
+use crate::{artifacts, git, install, markdown, remote};
 
 /// Why a body was not assembled.
 #[derive(Debug)]
@@ -120,14 +120,11 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const AGENTS: [&str; 6] = [
-    "fe-author",
-    "fe-architect",
-    "fe-planner",
-    "fe-implementer",
-    "fe-reviewer",
-    "orchestrator",
-];
+/// The names a PR or issue text may not say: every installed agent and
+/// the orchestrator.
+fn banned_names() -> impl Iterator<Item = String> {
+    install::agent_names().chain(["orchestrator".to_owned()])
+}
 
 /// `s` when its trimmed content is a whole stage id or an agent name.
 fn bare(s: &str) -> Option<String> {
@@ -136,7 +133,26 @@ fn bare(s: &str) -> Option<String> {
         return Some(t.to_owned());
     }
     let lower = t.to_ascii_lowercase();
-    AGENTS.contains(&lower.as_str()).then_some(lower)
+    banned_names().any(|a| a == lower).then_some(lower)
+}
+
+/// The agent name that comes first in `line` as a whole word.
+fn agent_word(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    let b = lower.as_bytes();
+    banned_names()
+        .filter_map(|a| {
+            let at = lower.match_indices(&a).map(|(i, _)| i).find(|&i| {
+                (i == 0 || !is_word(b[i - 1])) && b.get(i + a.len()).is_none_or(|&c| !is_word(c))
+            })?;
+            Some((at, a))
+        })
+        .min()
+        .map(|(_, a)| a)
+}
+
+fn is_word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
 }
 
 /// `text` without its "Original request" blocks.
@@ -183,13 +199,8 @@ pub fn stage_ref(text: &str) -> Option<String> {
         if let Some(t) = stage_word(&visible) {
             return Some(t);
         }
-        let lower = visible.to_ascii_lowercase();
-        if let Some((_, agent)) = AGENTS
-            .iter()
-            .filter_map(|a| lower.find(a).map(|j| (j, *a)))
-            .min()
-        {
-            return Some(agent.to_owned());
+        if let Some(agent) = agent_word(&visible) {
+            return Some(agent);
         }
     }
     block.and_then(|buf| bare(&buf))
@@ -218,13 +229,12 @@ fn visible(line: &str) -> String {
 /// `s<digits>` as a whole word.
 fn stage_word(line: &str) -> Option<String> {
     let b = line.as_bytes();
-    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
     for i in 0..b.len() {
-        if b[i] != b's' || (i > 0 && word(b[i - 1])) {
+        if b[i] != b's' || (i > 0 && is_word(b[i - 1])) {
             continue;
         }
         let d = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if d > 0 && b.get(i + 1 + d).is_none_or(|&c| !word(c)) {
+        if d > 0 && b.get(i + 1 + d).is_none_or(|&c| !is_word(c)) {
             return Some(line[i..=i + d].to_owned());
         }
     }
@@ -252,7 +262,7 @@ fn finish(text: &str) -> Result<String, Error> {
     Ok(out)
 }
 
-/// The run's artifacts and parent card.
+/// The run's artifacts and run card.
 struct Ctx<'a> {
     r: &'a Reader<'a>,
     run: RunRecord<'a>,
@@ -1080,6 +1090,42 @@ mod tests {
         assert!(out.contains("- fixed (chosen)"), "{out}");
         let out = listed(None);
         assert!(out.contains("- gone (chosen)"), "{out}");
+    }
+
+    /// GW-R-169, GW-E-067 — every installed agent's name is refused as a
+    /// whole word only, the first one of a line.
+    #[test]
+    fn ut_only_a_whole_agent_name_is_named() {
+        assert_eq!(
+            stage_ref("ask fe-prober, then fe-checker").as_deref(),
+            Some("fe-prober")
+        );
+        assert_eq!(
+            stage_ref("`fe-checker` and fe-prober").as_deref(),
+            Some("fe-checker")
+        );
+        assert_eq!(
+            stage_ref("the coffee-author and fe-checker's note").as_deref(),
+            Some("fe-checker")
+        );
+        // A hyphen ends a word.
+        assert_eq!(
+            stage_ref("see fe-author-late here").as_deref(),
+            Some("fe-author")
+        );
+        assert_eq!(
+            stage_ref("an orchestrator-only step").as_deref(),
+            Some("orchestrator")
+        );
+        for longer in [
+            "coffee-author",
+            "fe-authoring",
+            "orchestrators",
+            "fe-checker_2",
+        ] {
+            assert_eq!(stage_ref(&format!("a {longer} here")), None, "{longer}");
+            assert_eq!(stage_ref(&format!("a `{longer}` here")), None, "{longer}");
+        }
     }
 
     /// GW-R-080, GW-R-081, GW-E-024 — code is skipped unless its whole content

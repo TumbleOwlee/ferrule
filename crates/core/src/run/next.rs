@@ -8,7 +8,7 @@
 )]
 
 use crate::artifacts::Artifact;
-use crate::card::board::{self, Cause, Event, WriteError};
+use crate::card::board::{self, Cause, Event, State, WriteError};
 use crate::card::entry::Entry;
 use crate::card::typed::{Grant, Name, Review, Typed};
 use crate::card::vocab;
@@ -19,6 +19,7 @@ use crate::refusal::{Exit, Refusal};
 use crate::run::check::{self, AfterChecks};
 use crate::run::handle::RunHandle;
 use crate::run::record::RunKind;
+use crate::run::steps::{self, Asker, Point, Skipped};
 use crate::run::stops::{self, EarlyStops};
 use crate::run::tier::ReviewPoint;
 use crate::store::Board;
@@ -76,11 +77,18 @@ pub struct Status {
     pub minors: Option<String>,
     /// `size=`: `epic` for a brief too big for one run.
     pub size: Option<String>,
+    /// `reviewed=`: the stage a stage review read, `s<n>`, for a batch its
+    /// closing stage.
+    pub reviewed: Option<String>,
+    /// `follow-ups=`: how many follow-up drafts the PR text names.
+    pub follow_ups: Option<String>,
+    /// `axes=`: the axes a review checked.
+    pub axes: Option<String>,
 }
 
 impl Status {
-    /// Reads `status=`, `count=`, `issue=`, `ci=`, `minors=`, `size=` from any number of
-    /// whitespace-separated words. Other tokens are ignored.
+    /// Reads the keys of [`Status`] from any number of whitespace-separated
+    /// words. Other tokens are ignored.
     #[must_use]
     pub fn parse(words: &[String]) -> Self {
         let mut s = Status::default();
@@ -93,6 +101,9 @@ impl Status {
                     "ci" => &mut s.ci,
                     "minors" => &mut s.minors,
                     "size" => &mut s.size,
+                    "reviewed" => &mut s.reviewed,
+                    "follow-ups" => &mut s.follow_ups,
+                    "axes" => &mut s.axes,
                     _ => continue,
                 };
                 *slot = Some(v.to_owned());
@@ -148,6 +159,13 @@ pub enum Error {
     Usage,
     /// The run has no card.
     Card,
+    /// A step before this answer was skipped.
+    Skipped(Skipped),
+    /// A stage status line names no stage of the run.
+    Reviewed {
+        /// The run's slug.
+        slug: String,
+    },
     /// A status `at` does not take.
     Unknown(String),
     /// A board write that failed, such as a log line the vocabulary rejects:
@@ -166,6 +184,15 @@ impl Error {
     pub fn refusal(&self, at: At) -> Option<Refusal> {
         match self {
             Error::Card => Some(Refusal::card("run-next")),
+            Error::Skipped(s) => Some(s.refusal("run-next")),
+            Error::Reviewed { slug } => Some(
+                Refusal::new("run-next", "reviewed")
+                    .field("at", at.as_str())
+                    .hint(format!(
+                        "name the reviewed stage, for a batch its closing stage: `ferrule gate next {slug} stage reviewed=s<n> <status line>`"
+                    ))
+                    .exit(Exit::Usage),
+            ),
             Error::Unknown(word) => Some(
                 Refusal::new("run-next", "unknown")
                     .field("at", at.as_str())
@@ -183,6 +210,8 @@ impl std::fmt::Display for Error {
         match self {
             Error::Usage => f.write_str("the status line lacks what this position needs"),
             Error::Card => f.write_str("the run has no card"),
+            Error::Skipped(s) => write!(f, "step {} was skipped", s.step.name()),
+            Error::Reviewed { .. } => f.write_str("the status line names no stage of the run"),
             Error::Unknown(w) => write!(f, "status {w} is not taken here"),
             Error::Board(e) => write!(f, "{e}"),
             Error::Sql(e) => write!(f, "state database: {e}"),
@@ -197,7 +226,11 @@ impl std::error::Error for Error {
             Error::Board(e) => Some(e),
             Error::Sql(e) => Some(e),
             Error::Io(e) => Some(e),
-            Error::Usage | Error::Card | Error::Unknown(_) => None,
+            Error::Usage
+            | Error::Card
+            | Error::Skipped(_)
+            | Error::Reviewed { .. }
+            | Error::Unknown(_) => None,
         }
     }
 }
@@ -235,6 +268,8 @@ struct Ctx<'a> {
     run: RunHandle<'a>,
     /// The point of the run the status line comes from, such as gate 2 or CI.
     at: At,
+    /// The stage a stage review's status line names.
+    reviewed: Option<u32>,
     out: Vec<String>,
 }
 
@@ -316,7 +351,7 @@ fn marks(e: &Event) -> bool {
 
 /// Whether the newest event of the cycle, a question stop and a
 /// pre-authorized re-plan aside, is a plan review that left minors.
-fn minors_pending(events: &[Event]) -> bool {
+pub(crate) fn minors_pending(events: &[Event]) -> bool {
     events
         .iter()
         .rfind(|e| {
@@ -335,6 +370,12 @@ fn minors_pending(events: &[Event]) -> bool {
         })
 }
 
+/// The events after the newest `replan from=` line, all without one.
+pub(crate) fn since_replan(events: &[Event]) -> &[Event] {
+    let from = events.iter().rposition(is_replan).map_or(0, |i| i + 1);
+    &events[from..]
+}
+
 /// A `replan from=…` line.
 fn is_replan(e: &Event) -> bool {
     matches!(e.typed(), Typed::Replan { from: Some(_) })
@@ -343,6 +384,97 @@ fn is_replan(e: &Event) -> bool {
 /// A status line's number. 0 when absent or unreadable.
 fn number(v: Option<&str>) -> u64 {
     v.and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
+/// The newest line of a branch review, which is any review line whose scope
+/// is neither a stage nor a batch.
+pub(crate) fn last_branch_review(events: &[Event]) -> Option<&Event> {
+    events.iter().rfind(|e| is_branch_review(e))
+}
+
+fn is_branch_review(e: &Event) -> bool {
+    matches!(e.typed(), Typed::Review { .. }) && !matches!(e.arg("scope"), Some("stage" | "batch"))
+}
+
+/// Refuses an agent's answer while a step before it is missing.
+fn check_steps(
+    db: &Board,
+    layout: &Layout,
+    slug: &str,
+    at: At,
+    word: &str,
+    status: &Status,
+) -> Result<(), Error> {
+    let point = match (at, word) {
+        (At::Gate1, "ready" | "no-diff") => Point::AgentReady {
+            asker: Asker::Author,
+            minors: None,
+        },
+        (At::Gate2 | At::Replan, "ready") => Point::AgentReady {
+            asker: Asker::Planner,
+            minors: status.minors.as_deref(),
+        },
+        (At::Stage | At::Gate3, "findings" | "clean") => Point::Reviewed {
+            branch: at == At::Gate3,
+            axes: status.axes.as_deref(),
+        },
+        (At::Gate4, "ready") => Point::PrText {
+            follow_ups: status.follow_ups.as_deref(),
+        },
+        _ => return Ok(()),
+    };
+    let config = Config::load(&layout.root).unwrap_or_default();
+    let skipped = db.read(|r| steps::skipped(&r.run(layout, slug), &config, point))?;
+    skipped.map_or(Ok(()), |s| Err(Error::Skipped(s)))
+}
+
+/// The stage a stage review's status line names. A run with step checks has
+/// to name it.
+fn reviewed_stage(
+    db: &Board,
+    layout: &Layout,
+    slug: &str,
+    at: At,
+    word: &str,
+    status: &Status,
+) -> Result<Option<u32>, Error> {
+    if at != At::Stage || !matches!(word, "findings" | "clean") {
+        return Ok(None);
+    }
+    let unnamed = || Error::Reviewed {
+        slug: slug.to_owned(),
+    };
+    let (stages, checked) = db.read(|r| {
+        let run = r.run(layout, slug);
+        Ok::<_, rusqlite::Error>((run.stages()?, run.field("steps")?))
+    })?;
+    let Some(named) = status.reviewed.as_deref() else {
+        return match checked.as_deref() {
+            Some("checked") => Err(unnamed()),
+            _ => Ok(None),
+        };
+    };
+    stages
+        .iter()
+        .find(|c| named == format!("s{}", c.n))
+        .map(|c| Some(c.n))
+        .ok_or_else(unnamed)
+}
+
+/// The stage the review being taken read. A run without step checks may not
+/// name it, and then it is the lowest one not done.
+fn under_review(c: &Ctx) -> rusqlite::Result<Option<u32>> {
+    match c.reviewed {
+        Some(n) => Ok(Some(n)),
+        None => c.run.read(|r| r.open_stage()),
+    }
+}
+
+/// The stage a branch review is the review point of: the run's highest
+/// numbered one, while it is not done.
+fn last_stage_open(c: &Ctx) -> rusqlite::Result<Option<u32>> {
+    let last = c.run.read(|r| r.stages())?.into_iter().max_by_key(|s| s.n);
+    Ok(last.filter(|s| s.state != State::Done).map(|s| s.n))
 }
 
 /// Decides the next step. Returns the lines to print.
@@ -358,12 +490,13 @@ pub fn next(
     if db.read(|r| r.state(slug))?.is_none() {
         return Err(Error::Card);
     }
+    check_steps(db, layout, slug, at, &word, status)?;
+    let reviewed = reviewed_stage(db, layout, slug, at, &word, status)?;
     let events = db.read(|r| r.events(slug, &[]))?;
     let window: &[Event] = if at == At::Gate2 {
         &events
     } else {
-        let from = events.iter().rposition(is_replan).map_or(0, |i| i + 1);
-        &events[from..]
+        since_replan(&events)
     };
     let plan_reviews: Vec<&str> = window
         .iter()
@@ -387,6 +520,7 @@ pub fn next(
     let mut c = Ctx {
         run: RunHandle::new(db, layout, slug, now),
         at,
+        reviewed,
         out: Vec::new(),
     };
     let mut branch_clean = false;
@@ -542,7 +676,7 @@ fn plan_review(
 /// Whether the open stage's review point is a batch: the scope a stage
 /// review's events carry, `stage` when no stage is open.
 fn review_scope(c: &Ctx) -> rusqlite::Result<&'static str> {
-    let Some(n) = c.run.read(|r| r.open_stage())? else {
+    let Some(n) = under_review(c)? else {
         return Ok("stage");
     };
     let main =
@@ -573,11 +707,15 @@ fn is_stage_review(e: &Event) -> bool {
 /// round and logs nothing again.
 fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
     let scope = review_scope(c)?;
+    let stage = under_review(c)?;
+    let name = stage.map(|n| format!("s{n}"));
+    // A line without `stage=` was logged before reviews named their stage.
+    let same_stage = |e: &Event| e.arg("stage").is_none_or(|s| Some(s) == name.as_deref());
     let events = c.run.read(|r| r.events(&[]))?;
     let retried = events
         .iter()
         .rfind(|e| marks(e))
-        .filter(|e| is_stage_review(e) && e.arg("scope") == Some(scope))
+        .filter(|e| is_stage_review(e) && e.arg("scope") == Some(scope) && same_stage(e))
         .and_then(|e| match e.typed() {
             Typed::Review {
                 result: Review::Open(n),
@@ -593,6 +731,7 @@ fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
             .iter()
             .rposition(|e| {
                 is_stage_review(e)
+                    && same_stage(e)
                     && matches!(
                         e.typed(),
                         Typed::Review {
@@ -604,12 +743,13 @@ fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
             .map_or(0, |i| i + 1);
         1 + events[since..]
             .iter()
-            .filter(|e| is_stage_review(e))
+            .filter(|e| is_stage_review(e) && same_stage(e))
             .count()
     };
     c.log(&Entry::Review {
         result: Review::Open(count),
         scope: Some(scope),
+        stage,
         round: Some(round),
         minors: 0,
     })?;
@@ -623,15 +763,16 @@ fn stage_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
 /// fix when it left any.
 fn stage_clean(c: &mut Ctx, minors: u64) -> Result<(), Error> {
     let scope = review_scope(c)?;
+    let stage = under_review(c)?;
     c.log(&Entry::Review {
         result: Review::Clean,
         scope: Some(scope),
+        stage,
         round: None,
         minors,
     })?;
     announce(c, "stage-stop", None, minors);
-    let n = c.run.read(|r| r.open_stage())?;
-    stage_stop_lines(c, n);
+    stage_stop_lines(c, stage);
     Ok(())
 }
 
@@ -671,9 +812,11 @@ fn minors_step(c: &mut Ctx, minors: u64, then: &str, reason: Option<&str>, fixer
 }
 
 fn branch_findings(c: &mut Ctx, count: u64) -> Result<(), Error> {
+    let stage = last_stage_open(c)?;
     c.log(&Entry::Review {
         result: Review::Open(count),
         scope: Some("branch"),
+        stage,
         round: None,
         minors: 0,
     })?;
@@ -849,7 +992,7 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
     let mut first: Option<String> = None;
     let reviews = window
         .iter()
-        .filter(|e| !matches!(e.arg("scope"), Some("stage" | "batch")))
+        .filter(|e| is_branch_review(e))
         .filter_map(|e| match e.typed() {
             Typed::Review { result, .. } => Some(result),
             _ => None,
@@ -861,13 +1004,16 @@ fn branch_resolved(c: &mut Ctx, window: &[Event], minors: u64) -> Result<(), Err
             first = v.open_findings();
         }
     }
+    let stage = last_stage_open(c)?;
     c.log(&Entry::Review {
         result: first.map_or(Review::Clean, |n| Review::resolving(&n)),
         scope: None,
+        stage,
         round: None,
         minors,
     })?;
-    if let Some(n) = c.run.read(|r| r.open_stage())? {
+    let open = c.run.read(|r| r.open_stage())?;
+    if let Some(n) = stage.or(open) {
         announce(c, "stage-stop", None, minors);
         stage_stop_lines(c, Some(n));
     } else {
@@ -950,6 +1096,7 @@ mod tests {
         let mut c = Ctx {
             run: RunHandle::new(&mut db, &layout, "ns", "2026-10-05T09:00"),
             at: At::Gate3,
+            reviewed: None,
             out: Vec::new(),
         };
         let window = board::events(c.run.db, "ns", &[]).unwrap();
@@ -981,6 +1128,7 @@ mod tests {
             let mut c = Ctx {
                 run: RunHandle::new(&mut db, &layout, "ns", "2026-10-05T09:00"),
                 at: At::Stage,
+                reviewed: None,
                 out: Vec::new(),
             };
             stage_findings(&mut c, 2).unwrap();
@@ -991,6 +1139,56 @@ mod tests {
                 .collect();
             assert_eq!(got, want.iter().collect::<Vec<_>>(), "{stored}");
         }
+    }
+
+    /// Pins that a stage review and a branch review name the stage that is
+    /// still open, and no stage once all are done.
+    #[test]
+    fn ut_review_names_the_open_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Board::memory().unwrap();
+        board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+        board::create(&mut db, "ns.s1", State::Done, &[], "t").unwrap();
+        board::create(&mut db, "ns.s2", State::InReview, &[], "t").unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut c = Ctx {
+            run: RunHandle::new(&mut db, &layout, "ns", "2026-10-05T09:00"),
+            at: At::Stage,
+            reviewed: None,
+            out: Vec::new(),
+        };
+        stage_findings(&mut c, 1).unwrap();
+        stage_clean(&mut c, 0).unwrap();
+        branch_findings(&mut c, 2).unwrap();
+        let logged: Vec<&str> = c
+            .out
+            .iter()
+            .filter_map(|l| l.strip_prefix("logged: "))
+            .collect();
+        assert_eq!(
+            logged,
+            [
+                "review=1-open scope=stage stage=s2 round=1",
+                "review=clean scope=stage stage=s2",
+                "review=2-open scope=branch stage=s2",
+            ]
+        );
+        let mut db = Board::memory().unwrap();
+        board::create(&mut db, "ns", State::InProgress, &[], "t").unwrap();
+        board::create(&mut db, "ns.s1", State::Done, &[], "t").unwrap();
+        let mut c = Ctx {
+            run: RunHandle::new(&mut db, &layout, "ns", "2026-10-05T09:00"),
+            at: At::Stage,
+            reviewed: None,
+            out: Vec::new(),
+        };
+        branch_findings(&mut c, 3).unwrap();
+        assert!(
+            c.out
+                .contains(&"logged: review=3-open scope=branch".to_owned()),
+            "{:?}",
+            c.out
+        );
     }
 
     /// Pins what the next step makes of an empty field: a CI failure names
@@ -1033,6 +1231,7 @@ mod tests {
         let mut c = Ctx {
             run: RunHandle::new(&mut db, &layout, "ns", "2026-10-05T09:00"),
             at: At::Gate2,
+            reviewed: None,
             out: Vec::new(),
         };
         let late = "2026-10-05T09:00".repeat(12);

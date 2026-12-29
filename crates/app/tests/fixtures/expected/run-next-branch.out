@@ -1,19 +1,19 @@
 $ gate next ns gate3 status=findings file=.claude/tasks/artifacts/ns/review.md summary=.claude/tasks/artifacts/ns/review.verdict.md count=2 user=0 minors=0 stage=[s2]
-logged: review=2-open scope=branch
+logged: review=2-open scope=branch stage=s2
 next=fix
 do: resume the implementer on the findings, then the gauntlet and the same reviewer's follow-up
 guide: ferrule guide show stage-review --slug ns
 exit=0
 $ gate next ns gate3 status=clean file=.claude/tasks/artifacts/ns/review.md summary=.claude/tasks/artifacts/ns/review.verdict.md count=0 user=0 minors=0 stage=[s2]
-logged: review=2-resolved
+logged: review=2-resolved stage=s2
 next=stage-stop
 run: ferrule stage stop ns s2 --threads <n>
 do: run the stage stop decision with the PR thread count
 guide: ferrule guide show stage-review --slug ns
 exit=0
 log:
-2026-10-05T09:00 review=2-open scope=branch
-2026-10-05T09:00 review=2-resolved
+2026-10-05T09:00 review=2-open scope=branch stage=s2
+2026-10-05T09:00 review=2-resolved stage=s2
 $ gate next ns gate3 status=findings file=.claude/tasks/artifacts/ns/review.md summary=.claude/tasks/artifacts/ns/review.verdict.md count=0 user=1 minors=0
 logged: review=clean
 next=pr reason=needs-user

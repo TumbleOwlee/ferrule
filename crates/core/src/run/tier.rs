@@ -266,21 +266,36 @@ pub fn decide(
     } else {
         st.planned
     };
+    // The stage's new tier is not logged yet, so it is handed in.
+    let now_tier = StageTier {
+        planned: st.planned,
+        effective: tier,
+        promoted: promotion,
+    };
+    let point = db.read(|r| point_of(r, &wt, slug, stage, &config.main_branch, now_tier))?;
+    let word = match point {
+        ReviewPoint::Stage(_) => "stage",
+        ReviewPoint::Batch(_) => "batch",
+        ReviewPoint::None => "none",
+    };
     let same = db
         .read(|r| r.last_event(&card, &[Name::Tier]))?
         .is_some_and(|e| {
-            matches!(e.typed(), Typed::Tier { tier: t, promoted }
-                if t == tier && promoted == promotion.map(Promotion::as_str))
+            matches!(e.typed(), Typed::Tier { tier: t, promoted, review }
+                if t == tier
+                    && promoted == promotion.map(Promotion::as_str)
+                    && review == Some(word))
         });
     if !same {
         let entry = Entry::Tier {
             tier,
+            point: point.clone(),
             promoted: promotion,
         };
         db.write(|w| Ok::<_, Error>(w.record(&card, &entry, now)?))?;
     }
     let mut line = format!("tier={} review=", tier.as_str());
-    match db.read(|r| review_point(r, &wt, slug, stage, &config.main_branch))? {
+    match point {
         ReviewPoint::Stage(_) => line.push_str("stage"),
         ReviewPoint::None => line.push_str("none"),
         ReviewPoint::Batch(v) => {
@@ -325,6 +340,21 @@ pub fn effective(r: &Reader<'_>, slug: &str, stage: u32) -> rusqlite::Result<Sta
     })
 }
 
+/// Whether the worktree changes `docs/specs` since the commit `base`,
+/// untracked files included. `None` when git cannot compare with `base`.
+#[must_use]
+pub fn specs_changed_since(wt: &Path, base: &str) -> Option<bool> {
+    let tracked = git::out(wt, &["diff", "--name-only", base, "--", "docs/specs"])?;
+    Some(!tracked.trim().is_empty() || untracked_specs(wt))
+}
+
+fn untracked_specs(wt: &Path) -> bool {
+    git::out(wt, &["ls-files", "-z", "--others", "--exclude-standard"])
+        .unwrap_or_default()
+        .split('\0')
+        .any(|p| p.starts_with("docs/specs/"))
+}
+
 /// Whether the worktree changes `docs/specs` since `base` (`HEAD` when
 /// `None`), untracked files included, never for stage 0, which lands the
 /// brief's spec text.
@@ -333,22 +363,7 @@ pub fn spec_changed(wt: &Path, stage: u32, base: Option<&str>) -> bool {
     if stage == 0 {
         return false;
     }
-    let tracked = git::out(
-        wt,
-        &[
-            "diff",
-            "--name-only",
-            base.unwrap_or("HEAD"),
-            "--",
-            "docs/specs",
-        ],
-    )
-    .is_some_and(|o| !o.trim().is_empty());
-    tracked
-        || git::out(wt, &["ls-files", "-z", "--others", "--exclude-standard"])
-            .unwrap_or_default()
-            .split('\0')
-            .any(|p| p.starts_with("docs/specs/"))
+    specs_changed_since(wt, base.unwrap_or("HEAD")).unwrap_or_else(|| untracked_specs(wt))
 }
 
 /// Changed lines between `base` and the commit `to`.
@@ -381,12 +396,29 @@ pub fn review_point(
     stage: u32,
     main: &str,
 ) -> rusqlite::Result<ReviewPoint> {
+    let current = effective(r, slug, stage)?;
+    point_of(r, wt, slug, stage, main, current)
+}
+
+/// The review point after `stage`, whose tier is `current`.
+fn point_of(
+    r: &Reader<'_>,
+    wt: &Path,
+    slug: &str,
+    stage: u32,
+    main: &str,
+    current: StageTier,
+) -> rusqlite::Result<ReviewPoint> {
     let cards = r.stages(slug)?;
     let mut open: Vec<u32> = Vec::new();
     let mut open_base: Option<String> = None;
     for (i, card) in cards.iter().enumerate().filter(|(_, c)| c.n <= stage) {
         let k = card.n;
-        let t = effective(r, slug, k)?;
+        let t = if k == stage {
+            current
+        } else {
+            effective(r, slug, k)?
+        };
         match t.effective {
             Tier::Skipped => {
                 if k == stage {
@@ -461,6 +493,60 @@ mod tests {
         }
         assert_eq!(Tier::parse("never"), None);
         assert_eq!(Risk::parse("none"), None);
+    }
+
+    /// GA-R-273 — a commit git does not know gives no answer, a known one
+    /// does.
+    #[test]
+    fn ut_specs_changed_since_an_unknown_commit_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let wt = dir.path();
+        for args in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "i",
+            ],
+        ] {
+            assert!(crate::git::ok(wt, args), "{args:?}");
+        }
+        assert_eq!(specs_changed_since(wt, "0123abc"), None);
+        assert_eq!(specs_changed_since(wt, "HEAD"), Some(false));
+        std::fs::create_dir_all(wt.join("docs/specs")).unwrap();
+        std::fs::write(wt.join("docs/specs/a.md"), "x").unwrap();
+        assert_eq!(specs_changed_since(wt, "HEAD"), Some(true));
+    }
+
+    /// Pins that a changed review point is logged, also with the same tier.
+    #[test]
+    fn ut_tier_logs_a_changed_review_point() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let mut db = Board::memory().unwrap();
+        let now = "2026-10-05T09:00";
+        let batched = [("tier".to_owned(), "batched".to_owned())];
+        board::create(&mut db, "r", board::State::InProgress, &[], now).unwrap();
+        board::create(&mut db, "r.s1", board::State::InReview, &batched, now).unwrap();
+        let config = Config::default();
+        let tier = |db: &mut Board| decide(db, &layout, &config, "r", 1, false, now).unwrap();
+        assert_eq!(tier(&mut db), "tier=batched review=batch stages=s1");
+        assert_eq!(tier(&mut db), "tier=batched review=batch stages=s1");
+        board::create(&mut db, "r.s2", board::State::Open, &batched, now).unwrap();
+        assert_eq!(tier(&mut db), "tier=batched review=none");
+        let logged: Vec<Option<String>> = db
+            .read(|r| r.events("r.s1", &[Name::Tier]))
+            .unwrap()
+            .iter()
+            .map(|e| e.arg("review").map(str::to_owned))
+            .collect();
+        assert_eq!(logged, [Some("batch".to_owned()), Some("none".to_owned())]);
     }
 
     /// GA-R-070 — overrides parse in order; a bad stage or tier is named.

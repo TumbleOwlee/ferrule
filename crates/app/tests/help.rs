@@ -129,6 +129,17 @@ const SOURCES: &[(&str, &[&str])] = &[
     ("crates/core/src/run/rebuild.rs", &["run rebuild"]),
     ("crates/core/src/run/scratch.rs", &["run scratch"]),
     (
+        "crates/core/src/run/steps.rs",
+        &[
+            "run causes",
+            "board set",
+            "gate next",
+            "gate ready",
+            "prompt render",
+            "board move",
+        ],
+    ),
+    (
         "crates/app/src/commands/board.rs",
         &[
             "board events",
@@ -196,6 +207,7 @@ const SOURCES: &[(&str, &[&str])] = &[
         &[
             "run abandon",
             "run cleanup",
+            "run causes",
             "run diff",
             "run export",
             "run init",
@@ -229,6 +241,7 @@ const SOURCES: &[(&str, &[&str])] = &[
     (
         "crates/app/src/commands/run/start.rs",
         &[
+            "run causes",
             "run init",
             "run live-check",
             "run preflight",
@@ -288,6 +301,10 @@ const IGNORED: &[(&str, &str)] = &[
     (
         "crates/app/src/commands/board.rs:schema=",
         "the dev-copy notice, described by `ferrule --help`",
+    ),
+    (
+        "crates/core/src/card/vocab.rs:reviewed=s",
+        "part of the command a refusal's hint prints",
     ),
     (
         "crates/core/src/run/next.rs:arch=skipped",
