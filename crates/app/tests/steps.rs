@@ -1032,3 +1032,158 @@ fn it_the_pr_text_names_its_follow_ups() {
     unfinished(root, "follow-ups", &PR_TEXT);
     goes_through(&next(root, "gate4", &["status=ready", "follow-ups=1"]));
 }
+
+/// A finished run whose only step still open can be `split`.
+fn branch_reviewed() -> tempfile::TempDir {
+    let dir = finishing();
+    logged(dir.path(), "r", "review=clean");
+    dir
+}
+
+/// Logs a split line the way the split guide does.
+fn split(root: &Path, value: &str, text: &str) {
+    let value = format!("split={value}");
+    goes_through(&ferrule(root, &["board", "log", "r", &value, "--", text]));
+}
+
+/// The line `ferrule issue post r --split` logs.
+fn filed(root: &Path, issue: u32) {
+    logged(
+        root,
+        "r",
+        &format!("posted=split issue={issue} sum=abc{issue}"),
+    );
+}
+
+/// GA-R-286 — a noted split holds gate 4 until it is filed, and the hint
+/// names both ways out.
+#[test]
+fn it_gate_4_needs_every_noted_split_filed() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    holds(root, "split");
+    let hint = gate4(root);
+    assert!(
+        hint.contains("`ferrule issue post r --split` logs posted=split")
+            && hint.contains("Only on the user's word")
+            && hint.contains("`ferrule board log r split=settled -- <why>`"),
+        "{hint}"
+    );
+    // Filing is not the end of a reviewer's split.
+    let after = "A split a reviewer raised, once filed, then goes on with step 6 of \
+                 `ferrule guide show split`, the gauntlet and a fresh branch review";
+    assert!(hint.ends_with(&format!("{after}\nexit=1")), "{hint}");
+    filed(root, 56);
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — a run without a split is not held.
+#[test]
+fn it_a_run_without_a_split_reaches_gate_4() {
+    let dir = branch_reviewed();
+    goes_through(&gate4(dir.path()));
+}
+
+/// GA-R-286 — a split noted before the plan's approval and filed after it
+/// lets gate 4 go on.
+#[test]
+fn it_a_split_before_the_plan_reaches_gate_4() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    logged(root, "r", "approved=gate2");
+    filed(root, 56);
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — a split noted after the plan's approval.
+#[test]
+fn it_a_split_after_the_plan_reaches_gate_4() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    logged(root, "r", "approved=gate2");
+    split(root, "noted", "RTU clients reconnect");
+    filed(root, 56);
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — a re-plan neither forgets a split nor counts it again.
+#[test]
+fn it_a_split_in_a_replan_reaches_gate_4() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    logged(root, "r", "replan from=s2");
+    logged(root, "r", "review=clean");
+    split(root, "noted", "RTU clients reconnect");
+    filed(root, 56);
+    goes_through(&gate4(root));
+
+    split(root, "noted", "TCP keepalive");
+    logged(root, "r", "replan from=s2");
+    logged(root, "r", "review=clean");
+    holds(root, "split");
+    filed(root, 57);
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — each of two waiting splits needs its own issue.
+#[test]
+fn it_two_waiting_splits_reach_gate_4() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    split(root, "noted", "TCP keepalive");
+    filed(root, 56);
+    holds(root, "split");
+    filed(root, 57);
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — `split=settled` stands for a split that needs no issue from
+/// ferrule: dropped, folded in, filed by hand or noted twice.
+#[test]
+fn it_a_settled_split_reaches_gate_4() {
+    for why in ["the user dropped it", "folded in", "filed by hand"] {
+        let dir = branch_reviewed();
+        let root = dir.path();
+        split(root, "noted", "RTU clients reconnect");
+        holds(root, "split");
+        split(root, "settled", why);
+        goes_through(&gate4(root));
+    }
+
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    split(root, "noted", "reconnect of RTU clients");
+    filed(root, 56);
+    holds(root, "split");
+    split(root, "settled", "noted twice");
+    goes_through(&gate4(root));
+}
+
+/// GA-R-286 — one split filed again, after its draft changed, is not too
+/// many.
+#[test]
+fn it_a_split_filed_twice_reaches_gate_4() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    filed(root, 56);
+    logged(root, "r", "posted=split issue=56 sum=def");
+    goes_through(&gate4(root));
+}
+
+/// GA-E-079 — the same note twice is one split, a second text is another.
+#[test]
+fn it_a_split_noted_twice_counts_once() {
+    let dir = branch_reviewed();
+    let root = dir.path();
+    split(root, "noted", "RTU clients reconnect");
+    split(root, "noted", "RTU clients reconnect");
+    filed(root, 56);
+    goes_through(&gate4(root));
+    split(root, "noted", "TCP keepalive");
+    holds(root, "split");
+}

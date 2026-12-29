@@ -3035,3 +3035,47 @@ fn it_reviewer_guide_names_the_axes_of_all_passes() {
         assert!(text.contains(phrase), "lacks {phrase}: {text}");
     }
 }
+
+/// GA-R-287, GA-R-288, GA-R-289 — the split guide notes a split when the user
+/// chooses it, files it once the tracking issue exists and settles it only on
+/// the user's word.
+#[test]
+fn it_split_guide_notes_files_and_settles() {
+    says(
+        "split",
+        &[
+            "As soon as the user chooses the split, log `ferrule board log demo split=noted -- <what is split off>`",
+            "It prints nothing → the split waits. Do step 6 now.",
+            "right after `ferrule gate approve demo gate2`, once per waiting split",
+            "| architect or planner with `status=split`, also in a re-plan | already, by that agent | the reason verbatim | that agent |",
+            "| reviewer, as a `Needs user` item | last, by the implementer |",
+            "`ferrule board log demo split=settled -- <why>`, only on the user's word",
+            "The user drops the split.",
+            "The user folds it in after it was noted.",
+            "The user files it by hand",
+            "It was noted twice in different words.",
+            "The run is or becomes an epic while the split waits.",
+            "`reason=unsupported`. Then do step 6, unless done while it waited.",
+        ],
+    );
+    let split = topic("split");
+    for gone in ["before `s0`", "after `s0`", "Before `s0`", "After `s0`"] {
+        assert!(!split.contains(gone), "{gone}: {split}");
+    }
+    says(
+        "gate2",
+        &[
+            "A `split=noted` line on the run card without its issue → `ferrule guide show split` steps 3 to 5",
+        ],
+    );
+    says(
+        "epic",
+        &[
+            "A `split=noted` line on the run card without its issue → settle it first, as `ferrule guide show split` says for an epic.",
+        ],
+    );
+    says(
+        "gate3",
+        &["| `posted=split` or `split=settled`, the latter only on the user's word |"],
+    );
+}

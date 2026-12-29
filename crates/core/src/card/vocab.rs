@@ -280,6 +280,14 @@ pub const VOCABULARY: &[Event] = &[
         Text::No,
     )
     .by("ferrule run live-check <slug> start|end"),
+    ev(
+        Parent,
+        "split=",
+        V::OneOf(&["noted", "settled"]),
+        P::None,
+        &[],
+        Text::Required,
+    ),
     ev(Parent, "abandoned", V::None, P::None, &[], Text::No)
         .by("ferrule run abandon <slug> --confirm"),
     ev(
@@ -1267,6 +1275,7 @@ mod tests {
                 "minor-moved=",
                 "files+=",
                 "spec-keep=",
+                "split=",
                 "overturned",
                 "ci-waived",
                 "issue-waived",

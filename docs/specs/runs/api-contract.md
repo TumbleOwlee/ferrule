@@ -83,15 +83,15 @@
 - `live-repo` — the repository named at gate 2. Set only by ferrule, `ferrule board set` refuses a value (GA-R-062, RU-E-018)
 - `plan-stop: yes` — set by `ferrule gate approve <slug> arch --plan-stop`. Only ferrule sets it (GA-R-129)
 - `diagnosis` — `reproduced`, `not-reproduced` or `skipped` on the run card of a bug fix (GA-R-248)
-- `steps: checked`, set by `ferrule run init`. Only ferrule sets it. A run without it never gets a step refusal (GA-R-257, GA-E-069, GA-E-073)
+- `steps: checked`, set by `ferrule run init`. Only ferrule sets it, `ferrule board set` refuses a value and an empty value (GA-R-290). A run without it never gets a step refusal (GA-R-257, GA-E-069, GA-E-073)
 
 ## Card events
 
-- `issue-waived` — parent-card event with a required reason (RU-R-005)
-- `ci-waived` — parent-card event with a required reason (RU-R-063, RU-R-064)
-- `blocked-start` — parent-card event naming the open blockers the user approved starting with (RU-R-034)
-- `live-check=open` and `live-check=closed` — parent-card events only ferrule logs (RU-R-043, RU-R-044)
-- `abandoned` — parent-card event only ferrule logs (RU-R-047)
+- `issue-waived` — run-card event with a required reason (RU-R-005)
+- `ci-waived` — run-card event with a required reason (RU-R-063, RU-R-064)
+- `blocked-start` — run-card event naming the open blockers the user approved starting with (RU-R-034)
+- `live-check=open` and `live-check=closed` — run-card events only ferrule logs (RU-R-043, RU-R-044)
+- `abandoned` — run-card event only ferrule logs (RU-R-047)
 - `approved=<gate>` — run-card event logged by `ferrule gate approve` (RU-R-075)
 
 ## ferrule issue post output

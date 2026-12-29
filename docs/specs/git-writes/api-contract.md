@@ -126,3 +126,4 @@
 - `body=refused reason=no-merge-risk` of `ferrule pr body <slug> full` (GW-R-168)
 - `publish=refused reason=no-merge-risk` of `ferrule pr publish` (GW-R-168)
 - `pr-body=refused reason=no-merge-risk` of `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` and `ferrule stage replan <slug> approve` (GW-E-066)
+- `pr-body=failed` of `ferrule board move` and `ferrule stage replan <slug> approve`, exit 0, details on stderr: the host cannot be reached or `ferrule.toml` is unreadable (GW-E-068, GW-E-069)

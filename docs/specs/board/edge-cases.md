@@ -39,3 +39,11 @@
 **BO-E-015** — When a stage card file holds a `worktree` field, `ferrule board import` loads the card without that field.
 
 **BO-E-016** — A `worktree` value that a stage card already holds cannot be cleared with `ferrule board set`.
+
+**BO-E-017** — When a run card file holds an `upstream` field, `ferrule board import` loads the card without that field.
+
+**BO-E-018** — `ferrule board show` still prints an `upstream` value that a run card already holds.
+
+## Card log
+
+**BO-E-019** — `ferrule board vocab --kind parent` answers like `--kind run`.

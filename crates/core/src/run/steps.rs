@@ -1,6 +1,8 @@
 //! The steps ferrule checks: an important step leaves a line, and ferrule
 //! refuses the step after it while the line is missing.
 
+use std::collections::BTreeSet;
+
 use crate::artifacts::{self, Artifact, By};
 use crate::card::board::Event;
 use crate::card::entry::Entry;
@@ -47,11 +49,13 @@ pub enum Step {
     SpecSync,
     /// The follow-up drafts the PR text counts.
     FollowUps,
+    /// The issue of each split the user chose.
+    Split,
 }
 
 impl Step {
     /// Every step ferrule checks.
-    pub const ALL: [Step; 14] = [
+    pub const ALL: [Step; 15] = [
         Step::Causes,
         Step::Answers,
         Step::PlanReview,
@@ -66,6 +70,7 @@ impl Step {
         Step::Gauntlet,
         Step::SpecSync,
         Step::FollowUps,
+        Step::Split,
     ];
 
     /// The word after `step=`.
@@ -86,6 +91,7 @@ impl Step {
             Step::Gauntlet => "gauntlet",
             Step::SpecSync => "spec-sync",
             Step::FollowUps => "follow-ups",
+            Step::Split => "split",
         }
     }
 
@@ -106,6 +112,7 @@ impl Step {
             Step::Gauntlet => &["gauntlet="],
             Step::SpecSync => &["synced from the branch at <sha>:"],
             Step::FollowUps => &["follow-ups=<n>"],
+            Step::Split => &["posted=split"],
         }
     }
 }
@@ -236,6 +243,9 @@ impl Skipped {
             ),
             Step::FollowUps => format!(
                 "resume fe-author: write one follow-up-<k>.md per thing noticed outside the goal, then answer `status=ready` with {line}, the number of those files"
+            ),
+            Step::Split => format!(
+                "resume fe-author: write split-issue.md for a noted split that has no issue yet, then `ferrule issue post {slug} --split` logs {line}. Only on the user's word, for a split dropped, folded in, filed by hand or noted twice: `ferrule board log {slug} split=settled -- <why>`. A split a reviewer raised, once filed, then goes on with step 6 of `ferrule guide show split`, the gauntlet and a fresh branch review"
             ),
         };
         let mut refusal = Refusal::new(verb, "step").field("step", self.step.name());
@@ -434,6 +444,9 @@ fn unfinished(
     config: &Config,
     events: &[Event],
 ) -> Result<Option<Step>, store::Error> {
+    if split_waits(events) {
+        return Ok(Some(Step::Split));
+    }
     let live_checked = events
         .iter()
         .rev()
@@ -466,6 +479,24 @@ fn unfinished(
 
     let gauntlet_due = !config.gauntlet.step.is_empty() && gauntlet_on_head(run, events)?.is_none();
     Ok(gauntlet_due.then_some(Step::Gauntlet))
+}
+
+/// Whether a noted split has neither its issue nor a `split=settled` line,
+/// which is logged only on the user's word. A split noted twice in the same
+/// words is one.
+fn split_waits(events: &[Event]) -> bool {
+    let mut noted = BTreeSet::new();
+    let mut done = 0;
+    for event in events {
+        match event.typed() {
+            Typed::Split { settled: false } => {
+                noted.insert(event.text.as_deref());
+            }
+            Typed::Split { settled: true } | Typed::Posted { what: "split", .. } => done += 1,
+            _ => {}
+        }
+    }
+    noted.len() > done
 }
 
 /// The newest `gauntlet=` line of the run card, if it names the head of the

@@ -19,6 +19,7 @@ A feature is too big for one run when the author answered `size=epic`, or the ar
    - Approved → `ferrule gate approve {slug} epic`. It records `arch`, and `gate1` while pending.
    - Change requested → `ferrule gate change {slug} epic -- <the user's answer>`, then relay its `do:` line verbatim to the same agent.
 5. **On approval, in order**, with no further stop. On GitHub a GitHub epic is a milestone and slices are the issues in it.
+   A `split=noted` line on the run card without its issue → settle it first, as `ferrule guide show split` says for an epic.
    1. File the milestone: `ferrule issue post {slug} [--reuse <n>]` prints `milestone=<m>` and records `milestone`.
       - The milestone description holds the brief and skeleton and ends in `## Changelog`.
       - No epic issue is filed.

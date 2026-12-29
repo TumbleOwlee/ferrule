@@ -36,11 +36,11 @@
 
 ## Stage gate
 
-**GA-R-001** — `ferrule gate approve <slug> stage` is approved while the parent card is `inprogress` or `inreview`.
+**GA-R-001** — `ferrule gate approve <slug> stage` is approved while the run card is `inprogress` or `inreview`.
 
-**GA-R-002** — `ferrule gate approve <slug> stage` is refused with `reason=state` while the parent card is in any other state.
+**GA-R-002** — `ferrule gate approve <slug> stage` is refused with `reason=state` while the run card is in any other state.
 
-**GA-R-003** — The `ferrule gate approve` help lists `inprogress` and `inreview` as the parent states of the stage gate.
+**GA-R-003** — The `ferrule gate approve` help lists `inprogress` and `inreview` as the run card states of the stage gate.
 
 **GA-R-004** — The stage-review guide directs the last code stage to commit and push the stage, or its review fixes when that stage closes a batch, before gate 4, whether or not its stage stop is shown.
 
@@ -284,6 +284,12 @@
 
 **GA-R-260** — The board guide lists every file a run directory can hold, each with its purpose in one line.
 
+**GA-R-287** — The split guide states that the workflow logs `split=noted` on the run card as soon as the user chooses a split.
+
+**GA-R-288** — The split guide states that a split raised before the tracking issue is filed gets its own issue right after the plan's approval, and that the agent that raised it goes on at once.
+
+**GA-R-289** — The split guide states that `split=settled` is logged only on the user's word, for a noted split that needs no issue from ferrule.
+
 ## Step checks
 
 **GA-R-257** — Ferrule refuses the step after an important step while the line of GA-R-256 is missing, changing nothing.
@@ -332,6 +338,10 @@
 
 **GA-R-280** — `ferrule prompt render <slug> gate4` refuses with `step=minors` while the last branch review left minor findings and no `minors-fixed=` line on any stage card follows it.
 
+**GA-R-286** — `ferrule prompt render <slug> gate4` refuses with `step=split` while the run card has more `split=noted` lines than `posted=split` and `split=settled` lines together.
+
+**GA-R-290** — `ferrule board set` refuses to clear the field `steps` with `reason=owned`, changing nothing.
+
 ## Plan gate
 
 **GA-R-062** — The repository for a live check is named at gate 2.
@@ -356,9 +366,9 @@
 
 **GA-R-192** — Re-plan approve retires every stage card from `from` on that has no `commit=`, whatever its state, `inprogress` and `inreview` included.
 
-**GA-R-193** — Re-plan approve re-logs every retired card's `spec-delta … added` line on the parent card with `-- retired`, whether or not the new table adds a stage.
+**GA-R-193** — Re-plan approve re-logs every retired card's `spec-delta … added` line on the run card with `-- retired`, whether or not the new table adds a stage.
 
-**GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the parent card.
+**GA-R-194** — A re-plan approve that retires cards without adding any logs `replan=approved` on the run card.
 
 **GA-R-195** — The PR body re-rendered by re-plan approve lists no retired stage.
 
@@ -522,7 +532,7 @@
 
 **GA-R-164** — The `ferrule hook checker` help states that the guard refuses every Bash write except a rewrite of the run's `check-comprehension.md` or `check-zoom-out.md` (GA-R-151).
 
-**GA-R-165** — Each check that produced a result logs one `design-check` event on the parent card once the architecture stop it preceded is answered (GA-R-158, GA-R-161: the combined early stop and the epic stop count as that stop).
+**GA-R-165** — Each check that produced a result logs one `design-check` event on the run card once the architecture stop it preceded is answered (GA-R-158, GA-R-161: the combined early stop and the epic stop count as that stop).
 
 **GA-R-166** — An event's `findings` counts that check's findings the stop showed, marked ones included, and `changed` counts those a `change` answer at the stop names. Any other answer logs `changed=0`.
 

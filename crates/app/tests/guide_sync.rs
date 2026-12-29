@@ -727,6 +727,8 @@ fn it_guides_name_the_line_of_each_step() {
             "synced from the branch at <sha>:",
         ),
         (Step::FollowUps, "author-late", "follow-ups=<n>"),
+        (Step::Split, "split", "posted=split"),
+        (Step::Split, "gate3", "posted=split"),
     ];
     for step in Step::ALL {
         assert!(table.iter().any(|row| row.0 == step), "{step:?} has no row");

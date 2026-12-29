@@ -79,11 +79,13 @@ pub enum Name {
     Causes,
     /// `minors-fixed=`
     MinorsFixed,
+    /// `split=`
+    Split,
 }
 
 impl Name {
     /// Every name.
-    pub const ALL: [Name; 35] = [
+    pub const ALL: [Name; 36] = [
         Name::Commit,
         Name::Gauntlet,
         Name::Pushed,
@@ -119,6 +121,7 @@ impl Name {
         Name::Tier,
         Name::Causes,
         Name::MinorsFixed,
+        Name::Split,
     ];
 
     /// The name as stored, `=` included for a valued event.
@@ -160,6 +163,7 @@ impl Name {
             Name::Tier => "tier=",
             Name::Causes => "causes=",
             Name::MinorsFixed => "minors-fixed=",
+            Name::Split => "split=",
         }
     }
 
@@ -519,6 +523,12 @@ pub enum Typed<'a> {
     Causes(&'a str),
     /// The minors of a review were fixed, `minors-fixed=<n>`.
     MinorsFixed(&'a str),
+    /// A split noted, or settled without an issue of ferrule's,
+    /// `split=noted|settled`.
+    Split {
+        /// Settled, not noted.
+        settled: bool,
+    },
     /// Every other line.
     Other,
 }
@@ -546,6 +556,7 @@ impl Typed<'_> {
             Typed::ArchRev(_) => Name::ArchRev,
             Typed::Causes(_) => Name::Causes,
             Typed::MinorsFixed(_) => Name::MinorsFixed,
+            Typed::Split { .. } => Name::Split,
             Typed::DecisionsSeen(_) => Name::DecisionsSeen,
             Typed::SpecKeep => Name::SpecKeep,
             Typed::Review { .. } => Name::Review,
@@ -593,6 +604,13 @@ impl Event {
                 open: match value? {
                     "open" => true,
                     "closed" => false,
+                    _ => return None,
+                },
+            },
+            Name::Split => Typed::Split {
+                settled: match value? {
+                    "noted" => false,
+                    "settled" => true,
                     _ => return None,
                 },
             },

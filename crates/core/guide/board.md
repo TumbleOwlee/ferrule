@@ -95,6 +95,7 @@ Stage field `title` = the stage's display name, from the `## Shared` stage table
   - `blocked-start -- <blockers>` comes from `ferrule run init … --start-blocked`, the user's approval to start a slice with open blockers.
 - A free-text remark on any card (a rename, a correction) is `note -- <text>`, never starting with an event's name. `ferrule board log` refuses that with `reason=typed use=<event>`.
 - A mid-run addition to a stage's `files` is logged on its card as `files+=<path>[, <path>] user=approved reason=…`.
+- `split=noted` and `split=settled` record a split the user chose (`ferrule guide show split`). The orchestrator logs both, the second only on the user's word.
 - A minor handed to another stage is logged as `minor-moved=<verdict line>`, on the stage that gave it up.
 - `follow-ups=[<n>, …]` on the parent card lists the filed follow-up issues. `ferrule pr publish` logs it.
 - Every line is stamped in UTC, so a resumed session can order events across cards.

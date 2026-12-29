@@ -7708,3 +7708,72 @@ fn it_push_without_a_worktree_says_dirty() {
     let got = push_text(&p);
     assert!(got.starts_with("push=refused reason=dirty hint="), "{got}");
 }
+
+/// GA-R-286 — the commands of the split guide, in its order: a split noted
+/// before the tracking issue waits, is filed after the plan's approval and
+/// no longer holds gate 4.
+#[test]
+fn it_a_waiting_split_is_filed_after_the_plan() {
+    let p = Project::new();
+    let gh = &p.gh;
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    p.ok(&["board", "set", "demo", "arch=skipped"]);
+    p.ok(&[
+        "board",
+        "log",
+        "demo",
+        "split=noted",
+        "--",
+        "RTU clients reconnect",
+    ]);
+    let waits = p.ferrule(&["issue", "post", "demo", "--split"]).text();
+    assert!(waits.starts_with("post=refused reason=no-issue"), "{waits}");
+    assert_eq!(p.field("demo", "issue"), "");
+
+    serve(
+        gh,
+        &find("Reconnect dropped Modbus clients"),
+        r#"[{"number":12,"title":"Reconnect dropped Modbus clients"}]"#,
+    );
+    serve(
+        gh,
+        &edit_issue("12", "Reconnect dropped Modbus clients"),
+        "",
+    );
+    adopted_issue(gh, "12");
+    p.ok(&["gate", "approve", "demo", "gate2"]);
+    let held = p.ferrule(&["prompt", "render", "demo", "gate4"]).text();
+    assert!(
+        held.starts_with("render=refused reason=step step=split "),
+        "{held}"
+    );
+
+    serve(gh, &find("RTU clients reconnect"), "[]");
+    gh.serve(
+        &[
+            "issue",
+            "create",
+            "--title",
+            "RTU clients reconnect",
+            "--body-file",
+            "-",
+            "--label",
+            "area:modbus",
+        ],
+        "https://github.com/o/r/issues/56\n",
+    );
+    serve_labels(gh, &["area:modbus"]);
+    serve_graph(gh, "56", &[], None, &[]);
+    serve_links(gh, "12");
+    serve_mutation(gh, SUB_ISSUE, 56, 12);
+    assert_eq!(
+        p.ok(&["issue", "post", "demo", "--split"]),
+        "issue=56 action=created"
+    );
+    let next = p.ferrule(&["prompt", "render", "demo", "gate4"]).text();
+    assert!(
+        next.starts_with("render=refused reason=step step=branch-review "),
+        "{next}"
+    );
+}

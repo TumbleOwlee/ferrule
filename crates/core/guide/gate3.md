@@ -27,8 +27,9 @@ The review already ran as the last code stage's review point (`ferrule guide sho
 
 `ferrule prompt render {slug} gate4` needs each line that applies:
 
-| Line on the parent card | Needed when |
+| Line on the run card | Needed when |
 |---|---|
+| `posted=split` or `split=settled`, the latter only on the user's word | once per `split=noted` line |
 | `live-check=closed` | `live-repo` is set |
 | `review=` | always, from a branch review since the last re-plan |
 | `gauntlet=` | `ferrule.toml` names a gauntlet step, and the line names the branch's head |

@@ -58,4 +58,6 @@ It prints `approve=done gate=gate2 issue=<n> worktree=… stages=<count>`.
 - `approve=refused reason=no-stages` → the planner's table is missing or malformed: resume the planner.
 - Every `approve=refused` line ends in `hint=<fix>`.
 
+A `split=noted` line on the run card without its issue → `ferrule guide show split` steps 3 to 5, once per waiting split.
+
 Then spawn the implementer (`ferrule guide show stages`).

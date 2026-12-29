@@ -112,7 +112,7 @@
 ## Step refusals
 
 - `<command>=refused reason=step step=<name> [stage=s<n>] hint=<who does what>`, exit 1. `<command>` is `run-next` for `ferrule gate next`, `ready` for `ferrule gate ready`, `render` for `ferrule prompt render`, `card-set` for `ferrule board set` and `card-move` for `ferrule board move` (GA-R-257, GA-R-275)
-- the step names: `causes`, `answers`, `plan-review`, `tier`, `review`, `stop-decision`, `stage-approval`, `minors`, `axes`, `live-check`, `branch-review`, `gauntlet`, `spec-sync`, `follow-ups` (GA-R-261 to GA-R-274, GA-R-279, GA-R-280)
+- the step names: `causes`, `answers`, `plan-review`, `tier`, `review`, `stop-decision`, `stage-approval`, `minors`, `axes`, `live-check`, `branch-review`, `gauntlet`, `spec-sync`, `follow-ups`, `split` (GA-R-261 to GA-R-274, GA-R-279, GA-R-280, GA-R-286)
 
 ## Card events
 
@@ -127,6 +127,7 @@
 - `causes=<n>` on the run card, logged by `ferrule run causes` (GA-R-276)
 - `minors-fixed=<n>` on a stage card, logged by the implementer. After a batch review it goes on the card of the closing stage. After a branch review it goes on the card of the stage the implementer worked on last, and any stage card counts (GA-R-285). It replaces the event `minor=`, which no guide names and no command reads (GA-R-268, GA-R-280)
 - `stop kind=question agent=<agent> count=<n> user=<n>`: the number of questions in `question.md` and of `(user)` lines of `decisions.md` when it was shown (GA-R-262)
+- `split=noted -- <what is split off>` and `split=settled -- <why>` on the run card, logged with `ferrule board log`, `split=settled` only on the user's word (GA-R-286, GA-R-287, GA-R-289)
 
 ## ferrule hook checker
 

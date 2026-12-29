@@ -40,6 +40,8 @@
 
 **GA-E-078** — A run that never gets the refusal of GA-R-257 takes a stage status line without `reviewed=`. Its `review=` line names the lowest stage that is not `done`.
 
+**GA-E-079** — Two `split=noted` lines with the same text count as one in GA-R-286.
+
 ## Plan gate
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.

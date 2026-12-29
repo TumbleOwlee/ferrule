@@ -80,10 +80,12 @@ Refusals:
                        or fix the slug
   render=refused reason=step
                        exit 1. gate2, gate2-notice, replan and replan-notice
-                       without a plan review. gate4 without live-check=closed
-                       for a live-repo, a settled branch review, its minors
-                       fixed or a full gauntlet on the head. Carries
-                       step=<name>. Nothing is logged and no file is opened
+                       without a plan review. gate4 without posted=split, or
+                       split=settled on the user's word, for a noted split,
+                       live-check=closed for a live-repo, a settled branch
+                       review, its minors fixed or a full gauntlet on the head.
+                       Carries step=<name>. Nothing is logged and no file is
+                       opened
   prompt render: a flag this kind needs is missing. See --help
                        exit 2. Add --stage (auto) or --from (replan-notice)
   prompt show: ...     the viewer step refused. See `ferrule prompt show`
