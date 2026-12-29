@@ -634,12 +634,6 @@ fn it_heading_sections_have_one_source() {
 /// The guides and installed files outside the rewrite so far. They still
 /// hold a line over the limit.
 const NOT_REWRITTEN: &[&str] = &[
-    "guide/implementer.md",
-    "guide/implementer-resume.md",
-    "guide/planner-replan.md",
-    "guide/shared/planner-output.md",
-    "guide/shared/planner-rules.md",
-    "guide/shared/planner-start.md",
     "guide/reviewer.md",
     "guide/reviewer-plan.md",
     "guide/shared/reviewer-inputs.md",

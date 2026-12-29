@@ -246,7 +246,7 @@ fn it_planner_guide_proposes_a_tier_per_stage() {
         &[
             "| Stage | Title | Files | Blocked by | Tier | Risk |",
             "`Tier` is `own`, `batched` or `skipped`",
-            "A stage with a risk is never `skipped`; a stage marked `Stop` is `own`",
+            "A stage with a risk is never `skipped`. A stage marked `Stop` is `own`.",
         ],
     );
 }
@@ -279,7 +279,7 @@ fn it_implementer_guide_batches_questions_before_review() {
     says(
         "implementer",
         &[
-            "Collect your open questions as you work and ask them in one batch before `status=inreview`; ask at once only when you are blocked: the stage cannot go on until the answer comes.",
+            "Collect your open questions as you work and ask them in one batch before `status=inreview`. Ask at once only when you are blocked: the stage cannot go on until the answer comes.",
         ],
     );
 }
@@ -426,7 +426,9 @@ fn it_reviewer_guide_batch_scope_reads_every_stage() {
 fn it_implementer_guide_reruns_no_workflow_suite() {
     says(
         "implementer",
-        &["Run a suite only to see a failure it reported go green, never again before your answer"],
+        &[
+            "Run a suite only to see a failure the workflow reported go green, never again before your answer",
+        ],
     );
 }
 
@@ -900,19 +902,19 @@ fn it_guides_state_the_tdd_and_standards_rules() {
         root,
         &["guide", "implementer", "--slug", "demo", "--section", "TDD"],
     );
-    assert!(tdd.contains("1. Write the stage's tests first; once each compiles (a stub of the code under test where needed), record its failure with `ferrule stage red demo <test>`, which runs it and logs the named test's failure."), "{tdd}");
+    assert!(tdd.contains("1. Write the stage's tests first.\n2. Once each test compiles (with a stub of the code under test where needed), record its failure with `ferrule stage red demo <test>`. The command runs the test and logs the named test's failure."), "{tdd}");
     assert!(
-        tdd.contains("2. Write the code until they pass, then log `green`."),
+        tdd.contains("3. Write the code until the tests pass, then log `green`."),
         "{tdd}"
     );
     assert!(
         tdd.contains(
-            "3. Never change a test or a spec entry to pass when the code is what is wrong."
+            "- Never change a test or a spec entry to pass when the code is what is wrong."
         ),
         "{tdd}"
     );
-    assert!(tdd.contains("4. A test that passes from the start pins existing behavior: mark it with `ferrule stage pins demo <test> -- <what it pins>`."), "{tdd}");
-    assert!(tdd.contains("For a test command declaring its test files and declaration pattern, `ferrule stage commit` refuses a new test without a proof (`reason=test-unproven`) and a removed or rewritten test without `--replaced <old>=<new>` (`reason=test-unreplaced`); a rewritten test may name itself and then needs a proof."), "{tdd}");
+    assert!(tdd.contains("- A test that passes from the start pins existing behavior. Mark it with `ferrule stage pins demo <test> -- <what it pins>`."), "{tdd}");
+    assert!(tdd.contains("For a test command declaring its test files and declaration pattern, `ferrule stage commit` refuses:\n- a new test without a proof → `reason=test-unproven`\n- a removed or rewritten test without `--replaced <old>=<new>` → `reason=test-unreplaced`\n\nA rewritten test may name itself and then needs a proof."), "{tdd}");
     let axes = ok(
         root,
         &[
