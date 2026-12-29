@@ -14,13 +14,13 @@ It stays small:
 - it adds no dependency to the project
 - it has at most about 200 lines
 
-It needs more → stop and answer `status=blocked reason=<which limit, and why>`. Never trim the question to make it fit.
+The prototype needs more → stop and answer `status=blocked reason=<which limit, and why>`. Never trim the question to make it fit.
 
 No tests, no error handling beyond what the question needs, no polish. Run it once yourself before you hand it over.
 
 ## Output
 
-`{run_dir}/question.md`, then `status=question`:
+Write `{run_dir}/question.md`, then answer `status=question`:
 
 ```
 # {slug} — questions (prototype)

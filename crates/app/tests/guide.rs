@@ -350,7 +350,7 @@ fn it_reviewer_guide_never_reraises_a_settled_item() {
     says(
         "reviewer",
         &[
-            "Never re-raise an item a `(user)` line of `decisions.md` settles. Resumed with `recheck <sha>`: read only `ferrule run diff demo --base <sha>` and `ferrule run diff demo --uncommitted` (the applied answer is uncommitted) and review that change alone.",
+            "Never re-raise an item a `(user)` line of `decisions.md` settles.\n\n- Resumed with `recheck <sha>`: read only `ferrule run diff demo --base <sha>` and `ferrule run diff demo --uncommitted` (the applied answer is uncommitted) and review that change alone.",
         ],
     );
 }
@@ -361,7 +361,7 @@ fn it_reviewer_guide_settles_answered_items_without_review() {
     says(
         "reviewer",
         &[
-            "Resumed with `settle` and the user's answers: re-read nothing, review nothing; rewrite `review.verdict.md` with each answered item moved off `Needs user`",
+            "Resumed with `settle` and the user's answers: re-read nothing, review nothing.\n  1. Rewrite `review.verdict.md` with each answered item moved off `Needs user`",
         ],
     );
     says(
@@ -416,7 +416,7 @@ fn it_reviewer_guide_batch_scope_reads_every_stage() {
     says(
         "reviewer",
         &[
-            "`batch s<a>,s<b>` (base = the commit before `s<a>`; reads the commits of every listed stage and the uncommitted fixes",
+            "`batch s<a>,s<b>`: base = the commit before `s<a>`. The review reads the commits of every listed stage and the uncommitted fixes",
         ],
     );
 }
@@ -718,7 +718,7 @@ fn it_review_guides_take_the_merge_head_as_the_stage_base() {
     let reviewer = ok(root, &["guide", "show", "reviewer", "--slug", "demo"]);
     let line = reviewer
         .lines()
-        .find(|l| l.contains("Scope token from caller"))
+        .find(|l| l.contains("base = previous stage's commit"))
         .unwrap_or_else(|| panic!("{reviewer}"));
     assert!(line.contains("newest `merge=` head"), "{line}");
 }
@@ -807,7 +807,7 @@ fn it_reviewer_guide_reads_the_uncommitted_stage() {
         ),
         "{scope}"
     );
-    assert!(scope.contains("read every `??` path whole"), "{scope}");
+    assert!(scope.contains("Read every `??` path whole"), "{scope}");
     let specs = section("Spec changes");
     assert!(
         specs.contains("`ferrule run diff demo --uncommitted --specs`"),
@@ -829,17 +829,17 @@ fn it_reviewer_guide_reads_the_uncommitted_stage_in_stage_scope() {
         )
     };
     let scope = section("Scope");
-    let line = scope
-        .lines()
-        .find(|l| l.contains("**Scope `stage s<n>` or `branch`:**"))
+    let at = scope
+        .find("**Scope `stage s<n>` or `branch`:**")
         .expect("the stage scope's paragraph");
+    let line = scope[at..].split("\n\n").next().unwrap_or_default();
     assert!(
         line.contains(
             "`ferrule run diff demo --base <base>` and `ferrule run diff demo --uncommitted`"
         ),
         "{line}"
     );
-    assert!(line.contains("read every `??` path whole"), "{line}");
+    assert!(line.contains("Read every `??` path whole"), "{line}");
     let specs = section("Spec changes");
     assert!(
         specs.contains(
@@ -1068,7 +1068,7 @@ fn it_plan_review_states_the_stage_title_rules() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "reviewer-plan", "--slug", "demo"]);
-    assert!(text.contains("imperative, verb first; ≤ 3 words, ≤ 20 characters; letters, digits, hyphens, spaces only; unique within the plan; no stage id"), "{text}");
+    assert!(text.contains("- every stage title:\n  - is imperative, verb first\n  - has ≤ 3 words and ≤ 20 characters\n  - has letters, digits, hyphens and spaces only\n  - is unique within the plan\n  - has no stage id\n"), "{text}");
     assert!(
         text.contains("`s0`, when present, is always `Land spec`"),
         "{text}"
@@ -1517,7 +1517,7 @@ fn it_job_guides_state_what_their_job_needs() {
                 "`AGENTS.md` is already in your context",
                 "**`plan.md`:**",
                 "**`decisions.md`**",
-                "Resumed in the same scope",
+                "You are resumed in the same scope",
                 "Never approve a fix because it matches",
                 "Verdict: <clean — ready for approval",
             ][..],
@@ -1626,7 +1626,7 @@ fn it_reviewer_guide_hands_over_the_card_notes() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = rendered(root, "reviewer");
-    assert!(text.contains("The stage card's notes (`ferrule board show demo.s<n>`) — `files-outside=`, `test-pins` and `test-replaced` lines — point at changes worth a look"), "{text}");
+    assert!(text.contains("The stage card's notes (`ferrule board show demo.s<n>`) point at changes worth a look: `files-outside=`, `test-pins` and `test-replaced` lines."), "{text}");
     assert!(
         text.contains("the note itself never blocks and never reaches a user stop"),
         "{text}"
@@ -1742,7 +1742,7 @@ fn it_comprehension_guide_paraphrases_and_reports_gaps() {
         &[
             "## Paraphrase",
             "each section you cannot paraphrase",
-            "each term they use without defining it",
+            "each term the documents use without defining it",
         ],
     );
 }
@@ -2113,7 +2113,7 @@ fn it_guides_state_the_rules_for_text_people_read() {
     );
     let reviewer = whole("reviewer");
     assert!(
-        reviewer.contains("follows `## Text for people`; a violation is a minor"),
+        reviewer.contains("follows `## Text for people`. A violation is a minor"),
         "{reviewer}"
     );
 }
