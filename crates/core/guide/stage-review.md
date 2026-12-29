@@ -10,7 +10,7 @@ A stage with `review=none` has none.
 
 1. Run `ferrule ci gauntlet {slug} --level review` first, for both scopes.
 2. Spawn a fresh `fe-reviewer` with its scope:
-   - Scope `stage s<n>`: base = the previous stage's commit (branch point for the first stage), or the newest `merge=` head on the run card when that merge came after it and before this stage's commit.
+   - Scope `stage s<n>`: base = the previous stage's commit (branch point for the first stage), or the newest `merge=` head on the parent card when that merge came after it and before this stage's commit.
    - Scope `batch s<a>,s<b>`: base = the commit before `s<a>`. The review reads the commits of every listed stage and the uncommitted fixes.
 3. Pass every stage or batch status line to `ferrule gate next {slug} stage <status line>`. A batch's stop prompt names its stages. Its answer:
    - `fix` → the `count>0` list below.
@@ -38,7 +38,7 @@ A stage with `review=none` has none.
 
 **The last code stage's review point** is the branch review. Its scope is `branch`, with each pass a fresh reviewer.
 - Its status line → `ferrule gate next {slug} gate3 …`. It answers `minors` first when the review left minors, then `stage-stop` or `pr`.
-- With `live-repo` on the run card:
+- With `live-repo` on the parent card:
   1. The implementer commits the last code stage first.
   2. `ferrule pr push {slug}`
   3. The card stays `inreview`.

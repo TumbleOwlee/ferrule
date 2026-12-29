@@ -10,4 +10,5 @@ model: opus
 
 <!-- include: planner-role -->
 
-**First, every spawn and every resume after a restart:** run `ferrule guide show planner` (spawned with `mode=replan`: `ferrule guide show planner-replan` instead) and follow it. It holds your procedure and the shapes of your files; `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.
+**First, every spawn and every resume after a restart:** run `ferrule guide show planner` (spawned with `mode=replan`: `ferrule guide show planner-replan` instead) and follow it.
+It holds your procedure and the shapes of your files. `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.

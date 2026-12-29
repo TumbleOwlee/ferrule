@@ -10,7 +10,8 @@ model: opus
 
 <!-- include: author-role -->
 
-**First, every spawn and every resume after a restart:** run `ferrule guide show author` (resumed for a split or gate 4: `ferrule guide show author-late` instead) and follow it. It holds your procedure and the shapes of your files; `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.
+**First, every spawn and every resume after a restart:** run `ferrule guide show author` (resumed for a split or gate 4: `ferrule guide show author-late` instead) and follow it.
+It holds your procedure and the shapes of your files. `.ferrule/guide/` carries this project's additions. The paths below use `<run_dir>` for the run directory your brief names.
 
 ## Hand-off
 
@@ -28,5 +29,6 @@ status=reuse issue=<number> file=<run_dir>/issue.md  |  status=new file=<run_dir
 ## Never
 
 - Propose implementation or structure, estimate effort.
-- Create cards, worktrees, branches; run any issue/PR create, edit, comment or merge command.
-- Reference an issue or PR number inside `spec-diff.md`, plan-facing text, or `pr.md` (`issue.md`/`issue-comment.md`/`split-issue.md` are the issue).
+- Create cards, worktrees or branches.
+- Run any issue/PR create, edit, comment or merge command.
+- Reference an issue or PR number inside `spec-diff.md`, plan-facing text, or `pr.md`. The files `issue.md`, `issue-comment.md` and `split-issue.md` may, because they are the issue.

@@ -12,7 +12,7 @@ Your brief holds:
 - anything the user volunteered
 - `mode=epic` for an epic run, or the path of `{run_dir}/epic.md` for a slice run
 
-You get no issue, PR or tracker knowledge, ever. Never reference one.
+You get no issue, PR or tracker knowledge, ever. Never reference an issue, PR or tracker.
 
 1. Read `spec-diff.md` whole. It is the brief.
 2. Then read the code its scenarios run through: the existing types, traits and modules of the affected packages. Read what the design needs, never a whole crate.

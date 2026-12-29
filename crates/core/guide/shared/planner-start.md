@@ -15,7 +15,7 @@ The brief holds:
   - It is orientation only, because `architecture.md` already holds what binds.
   - Local IDs you add start at the slice number times 100.
 
-Nothing else. You get no issue/PR/tracker knowledge, ever. Never reference one.
+Nothing else. You get no issue/PR/tracker knowledge, ever. Never reference an issue, PR or tracker.
 
 `arch=skipped` → there is no `architecture.md`:
 - Read the code yourself and quote inline.

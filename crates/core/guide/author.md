@@ -21,7 +21,7 @@ Gate 1 is best effort: a shared understanding of what the feature does, not a fi
 - The user's goal.
 - `{run_dir}/request.md`, when the user named an issue. Its user stories are the starting scenarios.
 - `{run_dir}/epic.md` present → the issue is one slice of an epic. Stay inside the slice. The epic's other scenarios are out of scope, never asked.
-- `{run_dir}/issue-spec.md` present too → ferrule wrote the issue, and it carries an approved brief (a `/fe-request` ticket):
+- `{run_dir}/issue-spec.md` present too → ferrule wrote the issue, and it carries an approved brief (a `/fe-request` issue):
   1. Rebuild `spec-diff.md` from it:
      - each `## Requirements` item `- **R1** text` as ``## R1 — new · <file> `## <heading>` ``, the heading yours
      - each `## Scenarios` item as `## S<n>`

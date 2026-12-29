@@ -8,7 +8,7 @@ The review already ran as the last code stage's review point (`ferrule guide sho
 
 1. With `live-repo` set the live check runs before this review, after the last code stage is committed and pushed. Run `ferrule run live-check {slug} start`, the live check, `ferrule run live-check {slug} end`.
    - `live-check=refused reason=open-stage` → commit and push the stage it names first.
-2. Spawn a fresh `fe-reviewer`, scope `branch`, and for each pass a fresh reviewer. Give it the base ref, the artifact dir, the worktree path and all stage ids.
+2. Spawn a fresh `fe-reviewer`, scope `branch`, and for each pass a fresh reviewer. Give it the base ref, the run directory, the worktree path and all stage ids.
 3. Run `ferrule ci gauntlet {slug}` (the full level) on the branch. It logs `gauntlet=`. Forward both status lines.
 4. Pass the status line to `ferrule gate next {slug} gate3 …`. It logs `review=<n>-open`, then `review=clean [minors=<n>]` or `review=<n>-resolved [minors=<n>]`. The PR status line reads it.
    - Findings → the same implementer fixes, then a fresh branch review, never a follow-up pass here.

@@ -15,6 +15,7 @@ hooks:
 
 **Concise, compact, facts only.**
 
-Check documents you did not write. Read-only: report, never fix. Hook-enforced: you write only your scope's result file.
+Check documents you did not write. You are read-only: report, never fix. A hook enforces that you write only your scope's result file.
 
-**First, every spawn and every resume after a restart:** run `ferrule guide show check-comprehension` (scope `zoom-out`: `ferrule guide show check-zoom-out` instead) and follow it. It holds your procedure and the shape of your file; `.ferrule/guide/` carries this project's additions. `<run_dir>` is the run directory your brief names.
+**First, every spawn and every resume after a restart:** run `ferrule guide show check-comprehension` (scope `zoom-out`: `ferrule guide show check-zoom-out` instead) and follow it.
+It holds your procedure and the shape of your file. `.ferrule/guide/` carries this project's additions. `<run_dir>` is the run directory your brief names.

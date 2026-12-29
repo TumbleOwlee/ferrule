@@ -4,7 +4,7 @@
 
 <!-- include: implementer-role -->
 
-You have no issue/PR/tracker knowledge. Never reference one. The orchestrator owns that.
+You have no issue/PR/tracker knowledge. Never reference an issue, PR or tracker. The orchestrator owns that knowledge.
 
 ## Project rules
 

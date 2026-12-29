@@ -631,16 +631,6 @@ fn it_heading_sections_have_one_source() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The guides and installed files outside the rewrite so far. They still
-/// hold a line over the limit.
-const NOT_REWRITTEN: &[&str] = &[
-    "install/claude/agents/fe-architect.md",
-    "install/claude/agents/fe-reviewer.md",
-    "install/claude/skills/fe-feature.md",
-    "install/claude/skills/fe-request.md",
-    "install/claude/skills/fe-review.md",
-];
-
 /// Each line, or table cell, of `text` with more than 60 words.
 fn overlong(name: &str, text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -673,25 +663,13 @@ fn words(n: usize) -> String {
 #[test]
 fn it_guide_lines_hold_at_most_60_words() {
     let mut problems = Vec::new();
-    let mut stale: Vec<&str> = NOT_REWRITTEN.to_vec();
     for (name, text) in sources() {
         if !name.starts_with("guide/") && !name.starts_with("install/claude/") {
             continue;
         }
-        let long = overlong(&name, &text);
-        if NOT_REWRITTEN.contains(&name.as_str()) {
-            if !long.is_empty() {
-                stale.retain(|listed| *listed != name);
-            }
-        } else {
-            problems.extend(long);
-        }
+        problems.extend(overlong(&name, &text));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    assert!(
-        stale.is_empty(),
-        "listed without an overlong line: {stale:?}"
-    );
 }
 
 /// GA-R-255 — a line over the limit is named with its file and line.

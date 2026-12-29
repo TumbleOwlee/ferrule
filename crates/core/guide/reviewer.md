@@ -11,7 +11,7 @@ The caller names the stage ids in scope. Never widen the scope.
 Scope token from caller:
 - `plan`: no diff (`## Plan scope`)
 - `plan from s<n>`: a re-plan (`## Plan scope`)
-- `stage s<n>`: base = previous stage's commit, or the run card's newest `merge=` head when that merge came after that commit and before this stage's commit
+- `stage s<n>`: base = previous stage's commit, or the parent card's newest `merge=` head when that merge came after that commit and before this stage's commit
 - `batch s<a>,s<b>`: base = the commit before `s<a>`. The review reads the commits of every listed stage and the uncommitted fixes, like `stage s<n>`.
 - `branch`: gate 3. Cross-stage bugs live here.
 

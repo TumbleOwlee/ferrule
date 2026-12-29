@@ -15,7 +15,10 @@ Learn from past runs. You propose, the user decides, and you change no project f
 
 1. `ferrule run metrics` prints one line per archived run, the oldest first. Leave out lines with `kind=request`. Take the newest 10, or the number the user named. A slug listed twice is one run: keep its newest line and export it once.
 2. No line left → say that the project has no archived runs, propose nothing and stop.
-3. Per run: `ferrule run export <slug> --to <temporary directory>/<slug>`. `reason=no-archive` means the run has not ended: leave it out and take the next older one. Read `review.md`, `review.verdict.md`, `decisions.md` and the cards. Open another file only when a finding needs it.
+3. Per run:
+   - Run `ferrule run export <slug> --to <temporary directory>/<slug>`.
+   - `reason=no-archive` → the run has not ended. Leave it out and take the next older one.
+   - Read `review.md`, `review.verdict.md`, `decisions.md` and the cards. Open another file only when a finding needs it.
 
 ## Find what repeats
 
