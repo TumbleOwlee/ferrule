@@ -2356,3 +2356,43 @@ fn it_resume_guide_keeps_an_unfinished_scratch_checkout() {
         ],
     );
 }
+
+/// GA-R-236, GA-R-237 — the architect and the zoom-out check state the
+/// deletion test and the second implementation.
+#[test]
+fn it_architect_and_zoom_out_state_the_module_rules() {
+    for name in ["architect", "architect-epic", "check-zoom-out"] {
+        says(
+            name,
+            &[
+                "When its complexity vanishes with it, the module was a pass-through.",
+                "An interface with one implementation is unproven. An interface with two is justified.",
+            ],
+        );
+    }
+}
+
+/// GA-R-253 — the zoom-out check reports a pass-through module and an unproven
+/// interface as findings.
+#[test]
+fn it_zoom_out_reports_pass_throughs_and_unproven_interfaces() {
+    says(
+        "check-zoom-out",
+        &["A pass-through module and an unproven interface (`## Module rules`) are findings too"],
+    );
+}
+
+/// GA-R-254 — the architect leaves out a pass-through module and an unproven
+/// interface, or records why the design needs it.
+#[test]
+fn it_architect_leaves_out_or_justifies_a_pass_through() {
+    for name in ["architect", "architect-epic"] {
+        says(
+            name,
+            &[
+                "Leave out a pass-through module and an unproven interface (`## Module rules`)",
+                "append a `[design]` line to `decisions.md` that says why the design needs it.",
+            ],
+        );
+    }
+}

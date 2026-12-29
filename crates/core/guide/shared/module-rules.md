@@ -1,0 +1,2 @@
+- **Deletion test.** Imagine the module gone. When its complexity vanishes with it, the module was a pass-through. When the complexity reappears in every caller, the module earns its place.
+- **Second implementation.** An interface with one implementation is unproven. An interface with two is justified.

@@ -12,4 +12,10 @@ Write `## Reasoning`: per component and requirement, is it needed for the goal, 
 
 A finding where the change is not needed, could be simpler, or is already covered by existing code or a dependency; each finding names what could be removed or what to reuse.
 
+A pass-through module and an unproven interface (`## Module rules`) are findings too, unless a line of the run's `decisions.md` says why the design needs it.
+
+## Module rules
+
+<!-- include: module-rules -->
+
 <!-- include: checker-output -->
