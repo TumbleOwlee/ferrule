@@ -23,3 +23,6 @@ The terms of this project. Use them as defined here, and not the words under Avo
 | Follow-up | Something a run noticed outside its goal. The user picks which ones ferrule files as issues | finding |
 | Guide override | A project's file in `.ferrule/guide/` that replaces or extends a topic | — |
 | Severity | The weight of a review finding: blocker, major or minor | priority |
+| Important step | A step whose skipping changes the result although no command notices. It leaves a line that ferrule checks | — |
+| Review point | A stage after which a review runs: a stage of tier `own`, or the last stage of a batch | — |
+| Batch | Up to 3 stages of tier `batched` in a row that share one review | — |

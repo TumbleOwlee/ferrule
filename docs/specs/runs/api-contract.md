@@ -83,6 +83,7 @@
 - `live-repo` — the repository named at gate 2. Set only by ferrule, `ferrule board set` refuses a value (GA-R-062, RU-E-018)
 - `plan-stop: yes` — set by `ferrule gate approve <slug> arch --plan-stop`. Only ferrule sets it (GA-R-129)
 - `diagnosis` — `reproduced`, `not-reproduced` or `skipped` on the run card of a bug fix (GA-R-248)
+- `steps: checked`, set by `ferrule run init`. Only ferrule sets it. A run without it never gets a step refusal (GA-R-257, GA-E-069, GA-E-073)
 
 ## Card events
 
@@ -125,6 +126,10 @@
 - `scratch=removed` — it was deleted, or there was none (RU-R-101, RU-E-056)
 - `scratch=refused reason=card` — the slug has no run card (RU-R-100)
 - `scratch=refused reason=worktree detail="<error>"` — git could not add or remove the checkout (RU-R-100, RU-R-101)
+
+## ferrule run causes
+
+- `causes=done n=<n>`, or `causes=refused reason=<why> hint=<fix>`, exit 1. `card`: no such run. `missing`: no `diagnosis.md`. `count`: not 3 to 5 causes with a prediction, a cause without one is not counted. `tested`: a cause is not marked `untested` (GA-R-276, GA-R-277)
 
 ## Skills
 

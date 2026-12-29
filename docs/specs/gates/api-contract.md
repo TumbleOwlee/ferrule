@@ -68,6 +68,7 @@
   - Each per-check line, `did not run` included, ends ` · runs <k>, fixed <n>`.
   - ` · cap reached` follows when the third run ended the loop with a finding.
   - Then come `- C<n> <finding>` and `- Z<n> <finding>` lines, with the marked findings as `- C<n> (needs user) <finding>` after the last run's.
+- `Gauntlet: failed step=<step>` on the gate 4 stop (GA-R-278)
 
 ## Run files
 
@@ -85,11 +86,13 @@
   - `ferrule gate ready` and `ferrule gate next … checks` write it. `ferrule gate approve` removes it. A `ready` without a pending pass-back resets it. An abandon archives it.
 - `diagnosis.md` — the cause of a bug, its reproduction and the place of its regression test (GA-R-221)
 - `design-<k>.md` — one competing design each (GA-R-238)
+- `spec-diff.md`: the sync line reads ``- rev <n> (<date>) — synced from the branch at <sha>: <IDs> (fe-author)`` (GA-R-273)
 
 ## Reviewer status line
 
 - `blockers=<n>` and `minors=<n>` on the stage and batch status line, `minors=<n>` on the branch status line (GA-R-092, GA-R-094)
 - `minors=<n>` on the plan review status line (GA-R-138)
+- `axes=<axis>,…` on the stage, batch and branch status line, the axes the review checked (GA-R-270)
 
 ## ferrule gate next
 
@@ -102,17 +105,26 @@
 - gate 2's stop for a brief of more than 3 entries carries `reason=size` (GA-R-117)
 - gate 2's stop carries `reason=plan-stop` when the combined stop asked for it (GA-R-129)
 - position `checks` takes the checkers' hand-off lines (`status=none` when neither returned one) and prints `next=pass-back run=<k>` with `do: relay to the architect: … · check results: <paths>`, or `next=stop` with `run: ferrule prompt render <slug> <arch|epic>`. Both followed by `guide: ferrule guide show <architecture|epic> --slug <slug>`, `epic` on a run of kind `epic` (GA-R-177, GA-R-181)
+- the planner's `ready` after a review with minors carries `minors=<n>`, the number of minors it fixed, and the author's `ready` at gate 4 carries `follow-ups=<n>` (GA-R-269, GA-R-274)
+
+## Step refusals
+
+- `<command>=refused reason=step step=<name> [stage=s<n>] hint=<who does what>`, exit 1. `<command>` is `run-next` for `ferrule gate next`, `ready` for `ferrule gate ready`, `render` for `ferrule prompt render`, `card-set` for `ferrule board set` and `card-move` for `ferrule board move` (GA-R-257, GA-R-275)
+- the step names: `causes`, `answers`, `plan-review`, `tier`, `review`, `stop-decision`, `stage-approval`, `minors`, `axes`, `live-check`, `branch-review`, `gauntlet`, `spec-sync`, `follow-ups` (GA-R-261 to GA-R-274, GA-R-279, GA-R-280)
 
 ## Card events
 
-- `tier=<tier> [promoted=<why>]` on a stage card, logged only by `ferrule stage tier` (GA-R-072, GA-R-073)
+- `tier=<tier> review=<stage|batch|none> [promoted=<why>]` on a stage card, logged only by `ferrule stage tier`. `review=` is the review point that `ferrule stage tier` prints (GA-R-072, GA-R-073, GA-R-265, GA-R-266)
 - `gauntlet=pass|fail` on the run card, logged by `ferrule ci gauntlet` at level full (GA-R-090)
-- `review=clean scope=<stage|batch> [minors=<n>]`, `review=clean [minors=<n>]` and `review=<n>-resolved [minors=<n>]` on the run card, logged by `ferrule gate next` (GA-R-101, GA-R-103)
+- `review=clean scope=<stage|batch> [stage=s<n>] [minors=<n>]`, `review=clean [stage=s<n>] [minors=<n>]` and `review=<n>-resolved [stage=s<n>] [minors=<n>]` on the run card, logged by `ferrule gate next`. `stage=s<n>` is the stage that is not `done` yet when the review is reported. It is absent when every stage is done (GA-R-101, GA-R-103, GA-R-265, GA-R-268)
 - `plan-review=clean round=<k> [minors=<n>]` and `plan-review=findings count=0 round=<k> [minors=<n>]` on the run card, logged by `ferrule gate next` (GA-R-140, GA-R-135)
-- `review=<n>-open scope=<stage|batch> round=<k>` on the run card, logged by `ferrule gate next` (RU-R-074)
+- `review=<n>-open scope=<stage|batch> [stage=s<n>] round=<k>` on the run card, logged by `ferrule gate next` (RU-R-074, GA-R-265, GA-R-268)
 - `spawn agent=architect|planner` on the run card, logged by `ferrule gate next <slug> gate1` when gate 1 passes without a stop. The brief phase ends there (RU-R-075)
 - `design-check scope=<comprehension|zoom-out> findings=<n> changed=<n>` on the run card, logged by `ferrule gate approve <slug> arch|epic`, `ferrule gate change` and `ferrule run abandon <slug> --confirm` (GA-R-165, GA-R-168, GA-R-169)
 - `design-check scope=<comprehension|zoom-out> findings=<n> fixed=<n> round=<k>` on the run card, logged by `ferrule gate ready`. `round=` marks a round event (GA-R-183)
+- `causes=<n>` on the run card, logged by `ferrule run causes` (GA-R-276)
+- `minors-fixed=<n>` on a stage card, logged by the implementer. After a branch review it goes on the card of the stage the implementer worked on last. It replaces the event `minor=`, which no guide names and no command reads (GA-R-268, GA-R-280)
+- `stop kind=question agent=<agent> count=<n> user=<n>`: the number of questions in `question.md` and of `(user)` lines of `decisions.md` when it was shown (GA-R-262)
 
 ## ferrule hook checker
 

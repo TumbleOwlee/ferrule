@@ -14,6 +14,30 @@
 
 **GA-E-058** — A guide that names the run's worktree shows `.ferrule/worktrees/<slug>` below the project root when the run has no `worktree` field, a run without a card included.
 
+**GA-E-067** — In a table, the word limit of GA-R-255 applies to each cell and not to the row.
+
+**GA-E-068** — The word limit of GA-R-255 does not apply to code blocks.
+
+## Step checks
+
+**GA-E-069** — A run started before the update never gets the refusal of GA-R-257.
+
+**GA-E-070** — GA-R-272 does not apply to a project whose `ferrule.toml` names no gauntlet step.
+
+**GA-E-071** — GA-R-267 does not apply to the run's last stage when its stop decision is `stop=1`, an open question of the review, because gate 4's stop asks that question.
+
+**GA-E-072** — The spec sync of GA-R-273 does not apply to a run without a `spec-diff.md`.
+
+**GA-E-073** — A run that `ferrule run rebuild` restored from its issue and PR, after its cards were lost, never gets the refusal of GA-R-257.
+
+**GA-E-074** — The architecture axis of GA-R-270 is not needed in a run without an `architecture.md`.
+
+**GA-E-075** — The smells axis of GA-R-270 is needed only for a branch review.
+
+**GA-E-076** — A stage without a `commit=` line gets the refusal `reason=commit` of today and not one of GA-R-264 to GA-R-268.
+
+**GA-E-077** — For a stage that a re-plan replaced, GA-R-265 and GA-R-268 read only the `review=` lines since that re-plan started.
+
 ## Plan gate
 
 **GA-E-005** — `ferrule gate approve <slug> gate2 --live-repo` refuses a value that is not `<owner>/<name>`.

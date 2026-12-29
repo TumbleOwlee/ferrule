@@ -328,6 +328,8 @@
 
 **GW-R-162** — The stage-ref check skips an "Original request" block up to the closing tag at which the original request ends.
 
+**GW-R-169** — PR and issue body assembly refuses prose naming any agent ferrule installs with `reason=stage-ref`.
+
 ## Ready PR body
 
 **GW-R-093** — Once `ferrule pr publish` has marked the run's PR ready, every later PR body sync of the run writes the full body, never the draft body.
