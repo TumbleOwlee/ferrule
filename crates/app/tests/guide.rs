@@ -201,7 +201,7 @@ fn it_guides_run_the_preflight_first() {
     says(
         "gate1",
         &[
-            "`ferrule run preflight` first: `preflight=refused` → stop, relay its `hint=` to the user, no card is made; then `ferrule run init",
+            "1. Run `ferrule run preflight` first.\n   - `preflight=refused` → stop and relay its `hint=` to the user. No card is made.\n2. Then run `ferrule run init",
         ],
     );
     says(
@@ -1285,8 +1285,8 @@ fn it_cleanup_guide_states_exemptions_and_notices() {
     }
 }
 
-/// RU-R-066, RU-R-069 — the cleanup guide states the waived notice and that a
-/// `ci-waived` line lets through a PR run with no `ci=` line.
+/// RU-R-066, GA-R-259 — the cleanup guide states the waived notice and does not
+/// repeat what the `no-ci` refusal's hint prints.
 #[test]
 fn it_cleanup_guide_states_the_ci_waiver() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1296,10 +1296,13 @@ fn it_cleanup_guide_states_the_ci_waiver() {
     for want in [
         "Done · demo · PR #<pr> ready · CI waived · cleaned up · archived",
         "no-ci",
-        "a ci-waived line also lets through a PR run with no ci= line",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
+    assert!(
+        !text.contains("also lets through a PR run with no ci= line"),
+        "{text}"
+    );
 }
 
 /// S4, RU-R-068 — the gate 4 guide has the workflow tell the user when checks
@@ -1310,17 +1313,20 @@ fn it_gate4_guide_waives_missing_checks_on_the_users_word() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "gate4", "--slug", "demo"]);
-    let line = text
-        .lines()
-        .find(|l| l.contains("reason=no-checks"))
-        .unwrap_or_else(|| panic!("no no-checks line: {text}"));
+    let from = text
+        .find("reason=no-checks")
+        .unwrap_or_else(|| panic!("no no-checks bullet: {text}"));
+    let to = text[from..]
+        .find("\n  - ")
+        .unwrap_or_else(|| panic!("no bullet after no-checks: {text}"));
+    let bullet = &text[from..from + to];
     for want in [
         "after retries",
         "tell the user",
-        "on the user's word only",
+        "On the user's word only",
         "ferrule board log demo ci-waived -- <why>",
     ] {
-        assert!(line.contains(want), "{want}: {line}");
+        assert!(bullet.contains(want), "{want}: {bullet}");
     }
 }
 
@@ -1816,7 +1822,7 @@ fn it_design_checks_rerun_each_time_the_stop_is_reached() {
         "architecture",
         &[
             "every time it is reached",
-            "its next `ready` runs the design checks again",
+            "2. After its next `ready`, run `ferrule gate ready demo arch`.\n  3. Then run the design checks again.",
         ],
     );
     says("resume", &["spawns both `fe-checker` agents again"]);
@@ -2158,7 +2164,7 @@ fn it_gate1_guide_diagnoses_a_bug_before_the_author() {
         "gate1",
         &[
             "**Bug:** a `/fe-feature` run whose goal or named issue describes wrong behavior",
-            "reads `ferrule guide show diagnosis` once the card exists, before `fe-author` is spawned.",
+            "→ read `ferrule guide show diagnosis` once the card exists, before you spawn `fe-author`.",
             "`/fe-request` skips this.",
         ],
     );

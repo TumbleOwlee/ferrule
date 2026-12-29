@@ -630,3 +630,123 @@ fn it_heading_sections_have_one_source() {
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// The guides and installed files outside the rewrite so far. They still
+/// hold a line over the limit.
+const NOT_REWRITTEN: &[&str] = &[
+    "guide/spec-changes.md",
+    "guide/board.md",
+    "guide/stages.md",
+    "guide/stage-review.md",
+    "guide/blocked.md",
+    "guide/replan.md",
+    "guide/principles.md",
+    "guide/handoff.md",
+    "guide/resume.md",
+    "guide/author.md",
+    "guide/author-late.md",
+    "guide/architect-epic.md",
+    "guide/shared/architect-start.md",
+    "guide/shared/architect-output.md",
+    "guide/shared/architect-end.md",
+    "guide/shared/architect-spec-edits.md",
+    "guide/shared/author-role.md",
+    "guide/shared/author-start.md",
+    "guide/shared/decisions.md",
+    "guide/shared/questions.md",
+    "guide/implementer.md",
+    "guide/implementer-resume.md",
+    "guide/planner-replan.md",
+    "guide/shared/planner-output.md",
+    "guide/shared/planner-rules.md",
+    "guide/shared/planner-start.md",
+    "guide/reviewer.md",
+    "guide/reviewer-plan.md",
+    "guide/shared/reviewer-inputs.md",
+    "guide/shared/reviewer-output.md",
+    "guide/shared/reviewer-start.md",
+    "install/claude/agents/fe-architect.md",
+    "install/claude/agents/fe-reviewer.md",
+    "install/claude/skills/fe-feature.md",
+    "install/claude/skills/fe-request.md",
+    "install/claude/skills/fe-review.md",
+];
+
+/// Each line, or table cell, of `text` with more than 60 words.
+fn overlong(name: &str, text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (at, line) in ferrule_core::markdown::classified(text).enumerate() {
+        if line.fenced {
+            continue;
+        }
+        let pieces: Vec<&str> = if line.text.trim_start().starts_with('|') {
+            line.text.split('|').collect()
+        } else {
+            vec![line.text]
+        };
+        for piece in pieces {
+            let n = piece.split_whitespace().count();
+            if n > 60 {
+                out.push(format!("{name}:{} {n} words", at + 1));
+            }
+        }
+    }
+    out
+}
+
+/// `n` words on one line.
+fn words(n: usize) -> String {
+    vec!["word"; n].join(" ")
+}
+
+/// GA-R-255 — no line of a shipped guide, agent file or skill has more than
+/// 60 words.
+#[test]
+fn it_guide_lines_hold_at_most_60_words() {
+    let mut problems = Vec::new();
+    let mut stale: Vec<&str> = NOT_REWRITTEN.to_vec();
+    for (name, text) in sources() {
+        if !name.starts_with("guide/") && !name.starts_with("install/claude/") {
+            continue;
+        }
+        let long = overlong(&name, &text);
+        if NOT_REWRITTEN.contains(&name.as_str()) {
+            if !long.is_empty() {
+                stale.retain(|listed| *listed != name);
+            }
+        } else {
+            problems.extend(long);
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert!(
+        stale.is_empty(),
+        "listed without an overlong line: {stale:?}"
+    );
+}
+
+/// GA-R-255 — a line over the limit is named with its file and line.
+#[test]
+fn it_an_overlong_line_is_named_with_file_and_line() {
+    let text = format!("# Title\n\n{}\n{}\n", words(60), words(61));
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:4 61 words"]);
+}
+
+/// GA-E-067 — in a table the limit applies to each cell, not to the row.
+#[test]
+fn it_a_table_row_counts_per_cell() {
+    let text = format!(
+        "  | {} | {} |\n| short | {} |\n",
+        words(40),
+        words(40),
+        words(61)
+    );
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:2 61 words"]);
+}
+
+/// GA-E-068 — a code block has no word limit.
+#[test]
+fn it_a_code_block_has_no_word_limit() {
+    let text = format!("```sh\n{}\n```\n{}\n", words(61), words(61));
+    assert_eq!(overlong("guide/x.md", &text), ["guide/x.md:4 61 words"]);
+}
