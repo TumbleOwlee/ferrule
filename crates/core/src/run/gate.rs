@@ -85,7 +85,12 @@ pub enum GateRefusal {
     /// The new plan redefines a stage already committed.
     Committed(u32),
     /// The stage numbers do not rise in plan order.
-    StageOrder(Unordered),
+    StageOrder {
+        /// The first wrong stage.
+        order: Unordered,
+        /// The first stage the re-plan may replace. `None` at gate 2.
+        from: Option<u32>,
+    },
     /// A skipped tier on a stage that carries a risk.
     Tier {
         /// The stage's number.
@@ -131,7 +136,7 @@ impl GateRefusal {
             GateRefusal::Answered { .. } => "answered",
             GateRefusal::Branch(_) => "branch",
             GateRefusal::Committed(_) => "committed",
-            GateRefusal::StageOrder(_) => "stage-order",
+            GateRefusal::StageOrder { .. } => "stage-order",
             GateRefusal::Tier { .. } | GateRefusal::RiskWord { .. } => "tier",
             GateRefusal::Blocked { .. } => "blocked",
         }
@@ -143,7 +148,7 @@ impl GateRefusal {
         let r = Refusal::new(verb, self.as_str());
         match self {
             GateRefusal::Skipped(skipped) => skipped.refusal(verb),
-            GateRefusal::StageOrder(order) => order.refusal(verb),
+            GateRefusal::StageOrder { order, from } => order.refusal(verb, *from),
             GateRefusal::Exists => r.hint(format!(
                 "the run exists; resume it with `ferrule run reconcile {slug}`"
             )),
@@ -636,14 +641,25 @@ pub struct Unordered {
 
 impl Unordered {
     /// `<verb>=refused reason=stage-order stage=s<n> hint=<fix>`
+    ///
+    /// `from`: the first stage the re-plan may replace. `None` at gate 2.
     #[must_use]
-    pub fn refusal(&self, verb: &'static str) -> Refusal {
+    pub fn refusal(&self, verb: &'static str, from: Option<u32>) -> Refusal {
         let Unordered { stage, above } = self;
+        let fix = match from {
+            None => "renumber the stages without a commit so that each number is higher than the \
+                     one above"
+                .to_owned(),
+            Some(from) => format!(
+                "sort the rows of committed stages by number, leave out those numbered s{from} or \
+                 higher (their cards stay), and renumber the stages without a commit so that each \
+                 number is higher than the one above"
+            ),
+        };
         Refusal::new(verb, "stage-order")
             .field("stage", format!("s{stage}"))
             .hint(format!(
-                "s{stage} stands below s{above} in plan.md's stage table; renumber the stages \
-                 without a commit so that each number is higher than the one above"
+                "s{stage} stands below s{above} in plan.md's stage table; {fix}"
             ))
     }
 }
@@ -869,7 +885,8 @@ fn approve_gate2(
     if stages.is_empty() {
         return Err(Error::Refused(GateRefusal::NoStages));
     }
-    check_order(&stages).map_err(|o| Error::Refused(GateRefusal::StageOrder(o)))?;
+    check_order(&stages)
+        .map_err(|order| Error::Refused(GateRefusal::StageOrder { order, from: None }))?;
     let mut stops = run.plan_stops();
     stops.extend(&gate2.stops);
     // A stage marked to stop takes its own review.
@@ -1255,7 +1272,12 @@ pub fn replan_approve(
     let table = run
         .plan()
         .map_err(|_| Error::Refused(GateRefusal::NoPlan))?;
-    check_order(&table).map_err(|o| Error::Refused(GateRefusal::StageOrder(o)))?;
+    check_order(&table).map_err(|order| {
+        Error::Refused(GateRefusal::StageOrder {
+            order,
+            from: Some(from),
+        })
+    })?;
     let fresh: Vec<PlanStage> = table.iter().filter(|s| s.n >= from).cloned().collect();
     let mut all_stops = run.plan_stops();
     all_stops.extend_from_slice(stops);

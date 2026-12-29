@@ -45,6 +45,11 @@ While you rewrite:
 - Every section before `s<n>` stays byte for byte.
 - `decisions.md` is append-only. A decision the re-plan reverses gets a new line.
 - New stages take ids from `s<n>` upward in plan order.
+- Committed stages out of number order → ferrule refuses the `## Shared` stage table as it stands. Fix the table:
+  1. Sort the rows of committed stages by number.
+  2. Leave out the row of every committed stage numbered `s<n>` or higher. Its card, its section and its row in `plan.summary.md` stay.
+  3. Give each stage without a commit a number higher than the row above. Skip the numbers of committed stages.
+  - For this table only, these steps override three rules: the table lists every stage, only rows from `s<n>` on change, and sections before `s<n>` stay byte for byte.
 - A dropped stage's ID→test rows move to the stage that now pins them.
 - A structural change → `status=arch-gap` (`## Input`).
 - Ask questions as in `## Interview before drafting` and `## Questions`.

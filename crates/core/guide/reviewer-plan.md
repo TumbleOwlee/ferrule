@@ -54,6 +54,7 @@ Read `ferrule run plan-diff {slug}`:
 
 Then check:
 - Any change to a section before `s<n>`, to `spec-diff.md` or to a fixed ID is a blocker.
+  - Exception: committed stages out of number order. In the `## Shared` stage table their rows are sorted by number, and those numbered `s<n>` or higher are left out. `plan.summary.md` keeps all of them.
 - Every rewritten stage gets the checks of `## Plan checks` that concern stages.
 - Every ID and scenario a replaced stage pinned is pinned by a rewritten stage or a committed one.
 - A step that changes the spec names the entry it changes.

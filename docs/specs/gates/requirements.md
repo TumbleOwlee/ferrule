@@ -392,6 +392,10 @@
 
 **GA-R-295** — `ferrule gate next <slug> replan status=ready` refuses a stage table in which a stage's number is not higher than the number of the stage above it, logging nothing.
 
+**GA-R-296** — The hint of a re-plan refused for unordered stage numbers says to sort the rows of committed stages by number.
+
+**GA-R-297** — The hint of a re-plan refused for unordered stage numbers says to leave out each row of a committed stage numbered `s<f>` or higher, where `s<f>` is the first stage the re-plan may replace.
+
 ## Stage tiers
 
 **GA-R-069** — The planner proposes one tier per stage: own review, batched or skipped.

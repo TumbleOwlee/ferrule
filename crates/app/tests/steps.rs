@@ -1283,16 +1283,25 @@ fn planning(at: &str) -> tempfile::TempDir {
     dir
 }
 
-/// GA-R-293, GA-R-294, GA-R-295 — the planner's `ready` on stage numbers that
-/// do not rise is refused and logs nothing, after a minors fix too.
+/// GA-R-293, GA-R-294, GA-R-295, GA-R-296, GA-R-297 — the planner's `ready` on
+/// stage numbers that do not rise is refused and logs nothing, after a minors
+/// fix too.
 #[test]
 fn it_the_planners_ready_refuses_unordered_stage_numbers() {
-    let want = "run-next=refused reason=stage-order stage=s1 hint=s1 stands below s2 in plan.md's \
-                stage table; renumber the stages without a commit so that each number is higher \
-                than the one above";
-    for at in ["gate2", "replan"] {
+    let gate2 = "run-next=refused reason=stage-order stage=s1 hint=s1 stands below s2 in \
+                 plan.md's stage table; renumber the stages without a commit so that each number \
+                 is higher than the one above";
+    let replan = "run-next=refused reason=stage-order stage=s1 hint=s1 stands below s2 in \
+                  plan.md's stage table; sort the rows of committed stages by number, leave out \
+                  those numbered s2 or higher (their cards stay), and renumber the stages without \
+                  a commit so that each number is higher than the one above";
+    for (at, want) in [("gate2", gate2), ("replan", replan)] {
         let dir = planning(at);
         let root = dir.path();
+        if at == "replan" {
+            // A second re-plan: the hint names the newest start.
+            seed_log(root, NOW, "r", &["replan", "from=s2"]);
+        }
         run_file(root, "plan.md", &plan_with(&["s2", "s1"]));
         refused(root, want, || next(root, at, &["status=ready"]));
 

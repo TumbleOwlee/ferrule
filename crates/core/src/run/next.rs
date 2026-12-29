@@ -163,7 +163,12 @@ pub enum Error {
     /// A step before this answer was skipped.
     Skipped(Skipped),
     /// The plan's stage numbers do not rise in plan order.
-    StageOrder(Unordered),
+    StageOrder {
+        /// The first wrong stage.
+        order: Unordered,
+        /// The first stage the re-plan may replace. `None` at gate 2.
+        from: Option<u32>,
+    },
     /// A stage status line names no stage of the run.
     Reviewed {
         /// The run's slug.
@@ -188,7 +193,7 @@ impl Error {
         match self {
             Error::Card => Some(Refusal::card("run-next")),
             Error::Skipped(s) => Some(s.refusal("run-next")),
-            Error::StageOrder(o) => Some(o.refusal("run-next")),
+            Error::StageOrder { order, from } => Some(order.refusal("run-next", *from)),
             Error::Reviewed { slug } => Some(
                 Refusal::new("run-next", "reviewed")
                     .field("at", at.as_str())
@@ -215,10 +220,10 @@ impl std::fmt::Display for Error {
             Error::Usage => f.write_str("the status line lacks what this position needs"),
             Error::Card => f.write_str("the run has no card"),
             Error::Skipped(s) => write!(f, "step {} was skipped", s.step.name()),
-            Error::StageOrder(o) => write!(
+            Error::StageOrder { order, .. } => write!(
                 f,
                 "stage s{} is not numbered above s{}, the stage above it",
-                o.stage, o.above
+                order.stage, order.above
             ),
             Error::Reviewed { .. } => f.write_str("the status line names no stage of the run"),
             Error::Unknown(w) => write!(f, "status {w} is not taken here"),
@@ -238,7 +243,7 @@ impl std::error::Error for Error {
             Error::Usage
             | Error::Card
             | Error::Skipped(_)
-            | Error::StageOrder(_)
+            | Error::StageOrder { .. }
             | Error::Reviewed { .. }
             | Error::Unknown(_) => None,
         }
@@ -626,7 +631,14 @@ fn checks_decision(c: &mut Ctx) -> Result<(), Error> {
 fn plan_ready(c: &mut Ctx, events: &[Event], after_findings: bool) -> Result<(), Error> {
     // A missing plan.md is left to the approval, which refuses it.
     if let Ok(stages) = c.run.layout.run(c.run.slug).plan() {
-        gate::check_order(&stages).map_err(Error::StageOrder)?;
+        let from = match c.at {
+            At::Replan => events.iter().rev().find_map(|e| match e.typed() {
+                Typed::Replan { from: Some(f) } => f.strip_prefix('s')?.parse().ok(),
+                _ => None,
+            }),
+            _ => None,
+        };
+        gate::check_order(&stages).map_err(|order| Error::StageOrder { order, from })?;
     }
     if minors_pending(events) {
         if c.at == At::Gate2 {
