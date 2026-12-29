@@ -68,9 +68,42 @@ pub enum Artifact {
     GauntletLog,
     /// `ci.log`: the output of the PR's checks.
     CiLog,
+    /// `diagnosis.md`: the cause of a bug and its reproduction.
+    Diagnosis,
 }
 
 impl Artifact {
+    /// Every variant, with one value of each that carries data.
+    pub const ALL: &[Artifact] = &[
+        Artifact::SpecDiff,
+        Artifact::Architecture,
+        Artifact::ArchitectureSummary,
+        Artifact::Plan,
+        Artifact::PlanPrev,
+        Artifact::PlanSummary,
+        Artifact::ReviewVerdict,
+        Artifact::Decisions,
+        Artifact::Question,
+        Artifact::Issue,
+        Artifact::IssueSpec,
+        Artifact::IssueComment,
+        Artifact::Request,
+        Artifact::SliceLine,
+        Artifact::Slices,
+        Artifact::Epic,
+        Artifact::PrBody,
+        Artifact::PrFeedback,
+        Artifact::SplitIssue,
+        Artifact::FollowUp(1),
+        Artifact::MilestoneChange,
+        Artifact::Check(Check::Comprehension),
+        Artifact::Check(Check::ZoomOut),
+        Artifact::CheckLoop,
+        Artifact::GauntletLog,
+        Artifact::CiLog,
+        Artifact::Diagnosis,
+    ];
+
     /// The file's name in the run directory.
     #[must_use]
     pub fn file_name(self) -> Cow<'static, str> {
@@ -100,6 +133,7 @@ impl Artifact {
             Artifact::CheckLoop => "check-loop.md",
             Artifact::GauntletLog => "gauntlet.log",
             Artifact::CiLog => "ci.log",
+            Artifact::Diagnosis => "diagnosis.md",
         }
         .into()
     }
@@ -634,6 +668,7 @@ mod tests {
             (Artifact::CheckLoop, "check-loop.md"),
             (Artifact::GauntletLog, "gauntlet.log"),
             (Artifact::CiLog, "ci.log"),
+            (Artifact::Diagnosis, "diagnosis.md"),
         ] {
             assert_eq!(artifact.file_name(), name);
         }

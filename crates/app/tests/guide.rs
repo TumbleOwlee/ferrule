@@ -5,6 +5,7 @@ mod golden;
 
 use std::path::Path;
 
+use ferrule_core::artifacts::Artifact;
 use golden::{Run, seed_card, seed_log, seed_set};
 
 fn ferrule(root: &Path, cwd: &Path, args: &[&str]) -> String {
@@ -56,13 +57,13 @@ fn it_guide_marks_the_cards_done_steps() {
     assert!(!gate4.contains("(done)\n- **CI**"), "{gate4}");
 
     assert!(!gate4.starts_with("# "), "{gate4}");
-    let one = ok(root, &["guide", "stages", "--section", "per stage"]);
-    assert!(one.starts_with("## Per stage"), "{one}");
-    assert!(!one.contains("## Every stage"), "{one}");
+    let one = ok(root, &["guide", "stages", "--section", "stage steps"]);
+    assert!(one.starts_with("## Stage steps"), "{one}");
+    assert!(!one.contains("## Stage rules"), "{one}");
     let missing = ferrule(root, root, &["guide", "stages", "--section", "Nope"]);
     assert!(
         missing
-            .starts_with("guide=refused reason=unknown-section topic=stages section=Nope hint=pick a heading from the section= lines that follow\nsection=Every stage\n"),
+            .starts_with("guide=refused reason=unknown-section topic=stages section=Nope hint=pick a heading from the section= lines that follow\nsection=Stage rules\n"),
         "{missing}"
     );
     assert!(missing.ends_with("exit=1"), "{missing}");
@@ -182,7 +183,7 @@ fn it_guides_run_the_live_check_before_the_branch_review() {
     says(
         "stage-review",
         &[
-            "the implementer commits the last code stage first, `ferrule pr push demo`, the card stays `inreview`; then `ferrule run live-check demo start`, the live check, `ferrule run live-check demo end`; then the branch review",
+            "With `live-repo` on the run card:\n  1. The implementer commits the last code stage first.\n  2. `ferrule pr push demo`\n  3. The card stays `inreview`.\n  4. `ferrule run live-check demo start`\n  5. the live check\n  6. `ferrule run live-check demo end`\n  7. Then the branch review.",
             "`live-check=refused reason=open-stage` → commit and push the stage it names first.",
         ],
     );
@@ -224,6 +225,19 @@ fn says(name: &str, phrases: &[&str]) {
     }
 }
 
+/// The top-level bullet of `text` that holds `needle`, with its sub-items.
+fn bullet<'a>(text: &'a str, needle: &str) -> &'a str {
+    let at = text
+        .find(needle)
+        .unwrap_or_else(|| panic!("no {needle}: {text}"));
+    let rest = &text[text[..at].rfind("\n- ").map_or(0, |i| i + 1)..];
+    let end = rest
+        .match_indices('\n')
+        .find(|(i, _)| !rest[i + 1..].starts_with(' '))
+        .map_or(rest.len(), |(i, _)| i);
+    &rest[..end]
+}
+
 /// GA-R-069 — the planner's stage table carries a tier and a risk per stage.
 #[test]
 fn it_planner_guide_proposes_a_tier_per_stage() {
@@ -242,7 +256,9 @@ fn it_planner_guide_proposes_a_tier_per_stage() {
 fn it_stages_guide_commits_a_batched_stage_without_a_stop() {
     says(
         "stages",
-        &["resume the implementer to commit, `ferrule pr push demo`, the card stays `inreview`"],
+        &[
+            "**`review=batch stages=s<a>,s<b>`**:\n1. Settle open questions (below).\n2. Resume the implementer to commit.\n3. `ferrule pr push demo`\n4. The card stays `inreview`.",
+        ],
     );
 }
 
@@ -252,8 +268,7 @@ fn it_stages_guide_runs_a_skipped_stage_through() {
     says(
         "stages",
         &[
-            "`review=none` → no review, no stop:",
-            "resume the implementer to commit, `ferrule pr push demo`, card → `done`, the next stage",
+            "**`review=none`** → no review, no stop:\n1. Settle open questions (below).\n2. Resume the implementer to commit.\n3. `ferrule pr push demo`\n4. Card → `done`, then the next stage.",
         ],
     );
 }
@@ -274,7 +289,7 @@ fn it_implementer_guide_batches_questions_before_review() {
 fn it_stages_guide_asks_before_a_batched_or_skipped_commit() {
     says(
         "stages",
-        &["open implementer questions → one question stop before the commit"],
+        &["Open implementer questions → one question stop before the commit"],
     );
 }
 
@@ -299,7 +314,7 @@ fn it_stage_review_guide_relays_needs_user_after_the_first_pass() {
     says(
         "stage-review",
         &[
-            "First-pass `Needs user` items → relayed to the user at once, as a question batch, before any fix round; each answer is appended to `decisions.md` as a `(user)` line.",
+            "First-pass `Needs user` items → relayed to the user at once, as a question batch, before any fix round. Each answer is appended to `decisions.md` as a `(user)` line.",
         ],
     );
 }
@@ -310,7 +325,7 @@ fn it_stage_review_guide_rechecks_only_a_code_changing_answer() {
     says(
         "stage-review",
         &[
-            "An answer that changes code → the implementer commits the reviewed stage first, then applies the answer; the same reviewer's follow-up pass reads only the diff from that commit (`recheck <sha>`).",
+            "An answer that changes code:\n  1. The implementer commits the reviewed stage first.\n  2. Then it applies the answer.\n  3. The same reviewer's follow-up pass reads only the diff from that commit (`recheck <sha>`).",
             "An answer that changes no code → no review rerun",
         ],
     );
@@ -325,7 +340,7 @@ fn it_reviewer_guide_keeps_user_spec_changes() {
     );
     says(
         "spec-changes",
-        &["- **origin=user** → kept: the user asked for it; no `Needs user` item."],
+        &["- **origin=user** → kept: the user asked for it. No `Needs user` item."],
     );
 }
 
@@ -467,7 +482,7 @@ fn it_guides_widen_checks_before_an_unreviewed_commit() {
     says(
         "stages",
         &[
-            "a batched or skipped stage also the review-level steps over the crates its diff touches",
+            "For a batched or skipped stage it also runs the review-level steps over the crates its diff touches.",
         ],
     );
     says(
@@ -505,10 +520,7 @@ fn it_stages_guide_sends_a_diverged_refusal_to_the_blocked_stop() {
     assert!(line.contains("ferrule guide show blocked"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--local <sha> --remote <sha>"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--local <sha> --remote <sha>");
     assert!(
         bullet.contains("ferrule prompt render demo blocked"),
         "{bullet}"
@@ -527,10 +539,7 @@ fn it_blocked_guide_rebases_or_pushes_again_after_a_divergence() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--local <sha> --remote <sha>"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--local <sha> --remote <sha>");
     assert!(
         bullet.contains("`1: a` → `ferrule run rebase demo --onto <remote>`"),
         "{bullet}"
@@ -561,10 +570,8 @@ fn it_stages_guide_sends_a_sha_refusal_to_the_sha_stop() {
     assert!(line.contains("never a re-plan"), "{line}");
     assert!(!line.contains("guide show replan"), "{line}");
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--mismatch <why>");
+    assert!(bullet.starts_with("- A sha push refusal"), "{bullet}");
     assert!(
         bullet.contains("ferrule prompt render demo blocked"),
         "{bullet}"
@@ -579,10 +586,8 @@ fn it_blocked_guide_continues_or_pushes_again_after_a_sha_refusal() {
     let root = tmp.path();
     seed_card(root, "demo", "open", &[]);
     let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
-    let bullet = text
-        .lines()
-        .find(|l| l.contains("--mismatch <why>") && l.starts_with("- A sha push refusal"))
-        .unwrap_or_else(|| panic!("{text}"));
+    let bullet = bullet(&text, "--mismatch <why>");
+    assert!(bullet.starts_with("- A sha push refusal"), "{bullet}");
     assert!(bullet.contains("`1: a` →"), "{bullet}");
     assert!(
         bullet.contains("first stage in plan order whose card has no `commit=`"),
@@ -2364,7 +2369,7 @@ fn it_resume_guide_keeps_an_unfinished_scratch_checkout() {
         "resume",
         &[
             "starts `prototype for`: the prototype was interrupted.",
-            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 2).",
+            "Keep the checkout and spawn `fe-prober` again (`ferrule guide show prototype`, step 3).",
         ],
     );
 }
@@ -2841,5 +2846,61 @@ fn it_competing_designs_finish_before_a_prototype_of_the_same_answer() {
     says(
         "architecture",
         &["A prototype picked in the same answer runs after the drafts and before this resume."],
+    );
+}
+
+/// GA-R-260 — the board guide lists every file a run directory can hold, each
+/// with its purpose.
+#[test]
+fn it_board_guide_lists_every_run_file() {
+    let text = topic("board");
+    let mut names: Vec<String> = Artifact::ALL
+        .iter()
+        .map(|a| match a {
+            Artifact::FollowUp(_) => "follow-up-<k>.md".to_owned(),
+            a => a.file_name().into_owned(),
+        })
+        .collect();
+    names.extend(["review.md", "design-<k>.md"].map(str::to_owned));
+    for name in names {
+        let start = format!("| `{name}` |");
+        let row = text
+            .lines()
+            .find(|l| l.starts_with(&start))
+            .unwrap_or_else(|| panic!("no row for {name}: {text}"));
+        let purpose = row[start.len()..].trim_end_matches('|').trim();
+        assert!(!purpose.is_empty(), "{row}");
+    }
+}
+
+/// A project's override replaces a section under the heading it names, and is
+/// appended when the topic has no such heading.
+#[test]
+fn it_an_override_replaces_a_kept_heading() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let overrides = root.join(".ferrule/guide");
+    std::fs::create_dir_all(&overrides).unwrap();
+    let shown = |heading: &str| {
+        std::fs::write(
+            overrides.join("stages.md"),
+            format!("## {heading}\n\nOverride text.\n"),
+        )
+        .unwrap();
+        ok(root, &["guide", "show", "stages"])
+    };
+
+    let replaced = shown("Stage steps");
+    assert!(
+        replaced.contains("## Stage steps\n\nOverride text.\n"),
+        "{replaced}"
+    );
+    assert!(!replaced.contains("Tiers decide"), "{replaced}");
+
+    let appended = shown("Per stage");
+    assert!(appended.contains("Tiers decide"), "{appended}");
+    assert!(
+        appended.contains("## Per stage\n\nOverride text.\n"),
+        "{appended}"
     );
 }
