@@ -26,6 +26,8 @@ pub(crate) struct Served {
     pub state: String,
     pub draft: bool,
     pub threads: Vec<Thread>,
+    /// What `body_limit` answers.
+    pub limit: Option<usize>,
     /// One line per call: the operation and its PR or branch.
     pub calls: Vec<String>,
 }
@@ -47,6 +49,10 @@ impl FakeHost {
 impl CodeHost for FakeHost {
     fn name(&self) -> &'static str {
         "Fake"
+    }
+
+    fn body_limit(&self) -> Option<usize> {
+        self.0.borrow().limit
     }
 
     fn view(&self, pr: &ItemRef) -> Result<Item, Error> {

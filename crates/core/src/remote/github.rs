@@ -61,9 +61,17 @@ impl Gh {
     }
 }
 
+/// GitHub documents no limit on a PR body. A body above this many bytes was
+/// refused.
+const BODY_LIMIT: usize = 262_144;
+
 impl CodeHost for Gh {
     fn name(&self) -> &'static str {
         "GitHub"
+    }
+
+    fn body_limit(&self) -> Option<usize> {
+        Some(BODY_LIMIT)
     }
 
     fn view(&self, pr: &ItemRef) -> Result<Item, Error> {
