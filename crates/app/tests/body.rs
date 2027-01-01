@@ -186,6 +186,23 @@ fn it_pr_body() {
     );
 }
 
+/// GW-R-170 — both forms of the body show the later decision only.
+#[test]
+fn it_pr_body_omits_a_superseded_decision() {
+    let p = project();
+    let p = p.path();
+    let file = run_dir(p, "demo").join("decisions.md");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    text.push_str("- cache in memory (chosen) [design] — small · planner\n");
+    text.push_str("- cache on disk (chosen) [design] — supersedes \"cache in memory\" · planner\n");
+    std::fs::write(&file, text).unwrap();
+    for form in ["draft", "full"] {
+        let out = ferrule(p, &["pr", "body", "demo", form]).text();
+        assert!(out.contains("- cache on disk (chosen)"), "{form}: {out}");
+        assert!(!out.contains("cache in memory"), "{form}: {out}");
+    }
+}
+
 /// GA-E-052 — the PR body lists and counts only the plan-summary stages that have a card.
 #[test]
 fn it_pr_body_lists_only_stages_with_a_card() {

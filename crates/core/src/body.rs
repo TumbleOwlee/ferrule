@@ -608,10 +608,11 @@ fn retired(id: &str, brief: Option<&str>) -> bool {
 }
 
 /// decisions.md's design choices and its chosen spec decisions not already
-/// under the spec changes.
+/// under the spec changes. A choice a later decision names with
+/// `supersedes` is left out.
 fn decisions(text: Option<&str>, changed: &HashSet<String>, brief: Option<&str>) -> String {
     let mut seen: Vec<String> = Vec::new();
-    for d in artifacts::decisions(text.unwrap_or(""), 0) {
+    for d in artifacts::unsuperseded(text.unwrap_or("")) {
         let keep = match d.tag {
             Some(("design", None)) => true,
             Some(("spec", Some(id))) => {
@@ -1090,6 +1091,32 @@ mod tests {
         assert!(out.contains("- fixed (chosen)"), "{out}");
         let out = listed(None);
         assert!(out.contains("- gone (chosen)"), "{out}");
+    }
+
+    /// GW-R-170 — a choice a later line names is left out, a design one and
+    /// one on a spec entry alike.
+    #[test]
+    fn ut_decisions_omit_a_superseded_choice() {
+        let text = "- old design (chosen) [design] — why · planner\n\
+                    - old limit (chosen) [spec GW-R-001] — why · planner\n\
+                    - new design (chosen) [design] — supersedes \"old design\" · planner\n\
+                    - new limit (chosen) [spec GW-R-002] — supersedes \"old limit\" · planner\n";
+        let out = decisions(Some(text), &HashSet::new(), None);
+        assert_eq!(
+            out,
+            "## Decisions\n- new design (chosen)\n- new limit (chosen)\n\n"
+        );
+    }
+
+    /// GW-E-070 — two choices on one spec entry both stay, as neither names
+    /// the other.
+    #[test]
+    fn ut_decisions_keep_two_on_one_entry() {
+        let text = "- first (chosen) [spec GW-R-001] — why · planner\n\
+                    - second (chosen) [spec GW-R-001] — why · planner\n\
+                    - third (user) [spec GW-R-001]\n";
+        let out = decisions(Some(text), &HashSet::new(), None);
+        assert_eq!(out, "## Decisions\n- first (chosen)\n- second (chosen)\n\n");
     }
 
     /// GW-R-169, GW-E-067 — every installed agent's name is refused as a

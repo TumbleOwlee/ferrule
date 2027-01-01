@@ -521,19 +521,37 @@ pub fn current(text: &str, from: usize) -> Vec<Decision<'_>> {
     let all = decisions(text, from);
     let mut keep = Vec::new();
     for (i, d) in all.iter().enumerate() {
+        let later = &all[i + 1..];
         let spec = match d.tag {
             Some(("spec", Some(id))) => Some(id),
             _ => None,
         };
-        let marker = format!("supersedes \"{}\"", d.choice);
-        let gone = all[i + 1..].iter().any(|j| {
-            j.why.starts_with(&marker) || spec.is_some_and(|id| j.tag == Some(("spec", Some(id))))
-        });
-        if !gone {
+        let replaced =
+            spec.is_some_and(|id| later.iter().any(|j| j.tag == Some(("spec", Some(id)))));
+        if !replaced && !named(d, later) {
             keep.push(d.clone());
         }
     }
     keep
+}
+
+/// The decisions of the whole decisions.md that no later one names with
+/// `supersedes "<choice>"`. Unlike [`current`], an earlier decision stays
+/// beside a later one with the same `[spec <ID>]` tag.
+#[must_use]
+pub fn unsuperseded(text: &str) -> Vec<Decision<'_>> {
+    let all = decisions(text, 0);
+    all.iter()
+        .enumerate()
+        .filter(|(i, d)| !named(d, &all[i + 1..]))
+        .map(|(_, d)| d.clone())
+        .collect()
+}
+
+/// The why of a later decision starts `supersedes "<choice of d>"`.
+fn named(d: &Decision<'_>, later: &[Decision<'_>]) -> bool {
+    let marker = format!("supersedes \"{}\"", d.choice);
+    later.iter().any(|j| j.why.starts_with(&marker))
 }
 
 /// One slice of slices.md: `## Slice <n>: <title>` and its `key: value`
