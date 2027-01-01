@@ -732,6 +732,7 @@ const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
             "pr publish",
             "pr push",
             "pr view",
+            "run rebuild",
         ],
     ),
 ];

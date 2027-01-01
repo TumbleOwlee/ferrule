@@ -33,8 +33,8 @@ Refusals:
                                  printed (exit 1). No count=: only max+1 are
                                  fetched.
   issue-search=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
   issue-search=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
@@ -86,8 +86,8 @@ Refusals (stdout, exit 1):
                                  The number names a pull request (GitHub
                                  serves PRs as issues). View it with pr view.
   issue=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 
@@ -107,8 +107,8 @@ its text.
 Refusals (stdout):
   issue=refused reason=pull-request pr=<n> hint=#<n> is a pull request: ferrule pr view <n>
   issue=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
@@ -141,10 +141,10 @@ Refusals (stdout):
       The configured tracker has no milestones (Jira). Fix: do it on the
       tracker by hand.
   milestones=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host failed: `host` it did not answer or answered unreadably (auth,
-      network), `credentials` its credentials are missing or malformed,
-      `not-found` no such milestone, `ref` the reference is no issue or PR
-      (exit 2).
+      The host failed: `host` it did not answer, refused the request or
+      answered unreadably, `credentials` its credentials are missing or
+      malformed, `not-found` no such milestone, `ref` the reference is no
+      issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
 Backend: GitHub (`gh`).";
 
@@ -217,8 +217,8 @@ Refusals (stdout, exit 1):
       GitHub refused a milestone description (HTTP 422), <n> characters
       long. Fix: shorten the source text.
   post=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.

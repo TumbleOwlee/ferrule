@@ -43,8 +43,8 @@ Refusals (stdout, exit 1):
   route=refused reason=move stage=s<n> hint=stage s<n> cannot move back to inprogress: <why>
       The board refused moving a stage back. Nothing is logged or moved.
   route=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.

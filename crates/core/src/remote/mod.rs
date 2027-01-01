@@ -105,11 +105,28 @@ impl Error {
                 .field("length", length)
                 .detail(detail)
                 .hint("shorten the text and rerun; nothing was written"),
-            Error::Command(e) | Error::Shape(e) => Refusal::new(verb, "host")
+            Error::Command(e) if !answered(e) => Refusal::new(verb, "host")
                 .detail(e)
                 .hint("the host did not answer; check your login and network, then retry"),
+            Error::Command(e) | Error::Shape(e) => Refusal::new(verb, "host").detail(e).hint(
+                "the host refused the request or sent an unreadable answer: \
+                 fix what the detail says, such as the login or the text, then retry",
+            ),
         }
     }
+}
+
+/// A failed program's stderr shows that the host answered: an HTTP status,
+/// a GraphQL error, curl's exit for an error status, or `gh pr ready` on a
+/// closed PR, which names none of them.
+fn answered(text: &str) -> bool {
+    text.contains("GraphQL:")
+        || text.contains("curl: (22)")
+        || text.contains("Only draft pull requests can be marked")
+        || text.match_indices("HTTP ").any(|(at, mark)| {
+            let code = text.as_bytes().get(at + mark.len()..at + mark.len() + 3);
+            code.is_some_and(|c| c.iter().all(u8::is_ascii_digit))
+        })
 }
 
 impl std::fmt::Display for Error {
@@ -228,7 +245,16 @@ pub(crate) fn run(
         return Err(Error::Command(format!("{program}: {e}")));
     }
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let mut err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        // `gh api graphql` prints a refused query's errors on stdout and
+        // names no status on stderr, unlike the rest of `gh`.
+        if program == "gh"
+            && args.starts_with(&["api", "graphql"])
+            && String::from_utf8_lossy(&out.stdout).contains("\"errors\"")
+            && let Some(why) = err.strip_prefix("gh: ")
+        {
+            err = format!("GraphQL: {why}");
+        }
         return Err(Error::Command(if err.is_empty() {
             format!("{program} {} failed", args.first().unwrap_or(&""))
         } else {
@@ -855,6 +881,35 @@ mod tests {
             matches!(&got, Err(Error::Command(m)) if m.starts_with("ferrule-no-such-program: ")),
             "{got:?}"
         );
+    }
+
+    /// RU-R-106, RU-R-107 — only a failure without an answer says that the
+    /// host did not answer.
+    #[test]
+    fn ut_host_hint_tells_a_refusal_from_silence() {
+        let line = |e: Error| e.refusal("pr").to_string();
+        let answered = "the host refused the request or sent an unreadable answer: \
+            fix what the detail says, such as the login or the text, then retry";
+        let silent = "the host did not answer; check your login and network, then retry";
+        for text in [
+            "gh: Validation Failed (HTTP 422)",
+            "GraphQL: Something went wrong",
+            "curl: (22) The requested URL returned error: 400",
+            "Pull request o/r#34 is closed. Only draft pull requests can be marked as \"ready for review\"",
+        ] {
+            let got = line(Error::Command(text.into()));
+            assert!(got.ends_with(&format!("hint={answered}")), "{got}");
+        }
+        let got = line(Error::Shape("gh pr view: missing field `title`".into()));
+        assert!(got.ends_with(&format!("hint={answered}")), "{got}");
+        for text in [
+            "gh: No such file",
+            "error connecting to api.github.com",
+            "curl: (28) timed out",
+        ] {
+            let got = line(Error::Command(text.into()));
+            assert!(got.ends_with(&format!("hint={silent}")), "{got}");
+        }
     }
 
     #[test]

@@ -76,8 +76,8 @@ Refusals (stdout, exit 1):
                                  no number or range is a usage error (exit
                                  2).
   pr=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
@@ -123,8 +123,8 @@ Refusals (stdout, exit 1):
   open=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent.
   open=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
@@ -204,8 +204,8 @@ Refusals (stdout, exit 1):
   push=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent.
   push=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
@@ -248,8 +248,8 @@ Refusals (stdout, exit 1 unless noted):
   publish=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent.
   publish=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.

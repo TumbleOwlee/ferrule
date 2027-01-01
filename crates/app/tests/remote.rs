@@ -752,3 +752,56 @@ fn it_view_without_gh_says_host() {
     );
     assert!(out.ends_with("\nexit=1"), "{out}");
 }
+
+/// RU-R-107 — a host that answers with a refusal is not called silent.
+#[test]
+fn it_a_refused_request_says_the_host_refused() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    gh.serve_err(
+        &["pr", "view", "99", "--json", GH_FIELDS],
+        "HTTP 422: Validation Failed\n",
+        1,
+    );
+    assert_eq!(
+        ferrule(&gh, p.path(), &["pr", "view", "99"]).text(),
+        "pr=refused reason=host detail=\"HTTP 422: Validation Failed\" hint=the host refused the request or sent an unreadable answer: fix what the detail says, such as the login or the text, then retry\nexit=1"
+    );
+}
+
+/// RU-R-107 — `gh api graphql` names no HTTP status in a refused query; the
+/// errors it prints still show that the host answered.
+#[test]
+fn it_a_refused_query_says_the_host_refused() {
+    let gh = FakeGh::new();
+    let p = tempfile::tempdir().unwrap();
+    let args = [
+        "api",
+        "graphql",
+        "-F",
+        "owner={owner}",
+        "-F",
+        "repo={repo}",
+        "-F",
+        "pr=22",
+        "-f",
+        "query=query($owner: String!, $repo: String!, $pr: Int!, $after: String) {\n  repository(owner: $owner, name: $repo) {",
+    ];
+    gh.serve_err(&args, "gh: Field 'nope' doesn't exist on type 'Query'\n", 1);
+    // The same call also prints the host's answer on stdout.
+    gh.serve(
+        &args,
+        r#"{"errors":[{"message":"Field 'nope' doesn't exist on type 'Query'"}]}"#,
+    );
+    let file = p.path().join("threads.md");
+    let got = ferrule(
+        &gh,
+        p.path(),
+        &["pr", "feedback", "fetch", "22", file.to_str().unwrap()],
+    )
+    .text();
+    assert_eq!(
+        got,
+        "feedback=refused reason=host detail=\"GraphQL: Field 'nope' doesn't exist on type 'Query'\" hint=the host refused the request or sent an unreadable answer: fix what the detail says, such as the login or the text, then retry\nexit=1"
+    );
+}

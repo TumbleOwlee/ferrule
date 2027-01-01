@@ -285,6 +285,29 @@ fn it_rebuild_names_a_missing_issue() {
     assert!(!r.root.join(".ferrule/runs/rb").exists());
 }
 
+/// RU-R-108 — missing credentials answer `credentials`, not `host`.
+#[test]
+fn it_rebuild_names_missing_credentials() {
+    let r = Repo::new();
+    let config = r.root.join(".ferrule");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("ferrule.toml"),
+        "[backend]\nhost = \"bitbucket\"\n",
+    )
+    .unwrap();
+    let out = r
+        .ferrule(&["run", "rebuild", "21", "22"])
+        .env_remove("FERRULE_BITBUCKET_CREDENTIALS")
+        .text();
+    assert!(
+        out.starts_with("rebuild=refused reason=credentials "),
+        "{out}"
+    );
+    assert!(out.ends_with("\nexit=1"), "{out}");
+    assert!(!r.root.join(".ferrule/runs/rb").exists());
+}
+
 #[test]
 fn it_rebuild_refuses_and_writes_nothing() {
     let r = Repo::new();

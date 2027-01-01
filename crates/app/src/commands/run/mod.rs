@@ -234,9 +234,18 @@ Refusals (nothing is written):
                                        names a tier that is not own, batched
                                        or skipped
   rebuild=refused reason=worktree      `git worktree add` failed
-  rebuild=refused reason=host detail=\"<error>\"
-                                       The host or tracker failed (auth,
-                                       network, an answer it could not read)
+  rebuild=refused reason=pull-request pr=<n>
+                                       The issue number names a pull request
+  rebuild=refused reason=host|credentials|unsupported|ref detail=\"<error>\"
+                                       The host or tracker failed:
+                                       `host` it did not answer, refused the
+                                       request or answered unreadably
+                                       `credentials` its credentials are
+                                       missing or malformed
+                                       `unsupported` ferrule has no such call
+                                       for the host, with host=<host> and no
+                                       detail
+                                       `ref` a bad reference (exit 2)
 Refusals end in ` hint=<fix>`.
 Exit codes: 0 done, 1 refused, 2 usage, 4 internal error.
 See: ferrule guide show resume";

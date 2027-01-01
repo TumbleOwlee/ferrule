@@ -93,8 +93,8 @@ Refusals:
                                    gate2: a run file the issue body needs is
                                    absent
   approve=refused reason=host|credentials|not-found|ref detail=\"<error>\"
-                                   The host failed: no answer or an
-                                   unreadable one (host), credentials
+                                   The host failed: no answer, a refusal or
+                                   an unreadable answer (host), credentials
                                    missing or malformed, nothing matched
                                    (not-found), a bad reference (ref, exit 2)
 The approve=refused lines end in ` hint=<fix>`.

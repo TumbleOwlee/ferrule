@@ -46,9 +46,10 @@ pub enum Refused {
     BadStage(String),
     /// The worktree could not be added.
     Worktree(git::GitError),
-    /// The host or tracker failed for another reason than a missing item
-    /// (auth, network): its error.
-    Host(String),
+    /// A call failed on the code host, which holds the PR (GitHub,
+    /// Bitbucket), or on the tracker, which holds the issue (GitHub, Jira):
+    /// `remote::Error::refusal("rebuild")`.
+    Host(Box<Refusal>),
 }
 
 impl Refused {
@@ -66,7 +67,7 @@ impl Refused {
             Refused::BadBranch(_) => "bad-branch",
             Refused::BadStage(_) => "bad-stage",
             Refused::Worktree(_) => "worktree",
-            Refused::Host(_) => "host",
+            Refused::Host(r) => return r.as_ref().clone(),
         };
         let hint = match self {
             Refused::NoPr => "check the PR number and your host access",
@@ -87,7 +88,7 @@ impl Refused {
                 "mark each `## Stages` line once with `<!-- s<n> -->`, blocking only on `s<n>` stages, with a tier of own, batched or skipped"
             }
             Refused::Worktree(_) => "git could not add the worktree; check `git worktree list`",
-            Refused::Host(_) => "the host did not answer; check your login and network, then retry",
+            Refused::Host(r) => return r.as_ref().clone(),
         };
         let mut r = Refusal::new("rebuild", reason);
         if let Refused::Sha(sha) = self {
@@ -101,9 +102,6 @@ impl Refused {
         }
         if let Refused::Worktree(e) = self {
             r = r.detail(&e.stderr);
-        }
-        if let Refused::Host(e) = self {
-            r = r.detail(e);
         }
         r.hint(hint)
     }
@@ -189,7 +187,7 @@ impl From<std::io::Error> for Error {
 fn refused(missing: Refused) -> impl FnOnce(remote::Error) -> Refused {
     move |e| match e {
         remote::Error::NotFound(_) => missing,
-        e => Refused::Host(e.to_string()),
+        e => Refused::Host(Box::new(e.refusal("rebuild"))),
     }
 }
 
