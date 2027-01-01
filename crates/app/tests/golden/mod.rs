@@ -125,7 +125,14 @@ impl FakeGh {
         std::fs::create_dir(dir.path().join("fx")).unwrap();
         let script = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$GH_DIR/log"
-case "$*" in *"--body-file -"*) cat > "$GH_DIR/body" ;; esac
+case "$*" in *"--body-file -"*)
+  cat > "$GH_DIR/body.new"
+  if [ -f "$GH_DIR/limit" ] && [ "$(wc -c < "$GH_DIR/body.new")" -gt "$(cat "$GH_DIR/limit")" ]; then
+    echo 'GraphQL: Something went wrong while executing your query.' >&2
+    exit 1
+  fi
+  mv "$GH_DIR/body.new" "$GH_DIR/body" ;;
+esac
 key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9=._-' '_' | cut -c1-120)
 if [ -f "$GH_DIR/fx/$key" ]; then
   cat "$GH_DIR/fx/$key"
@@ -218,7 +225,13 @@ cat "$GH_DIR/curl/$key"
         std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default()
     }
 
-    /// The body the last `--body-file -` call sent.
+    /// A `--body-file -` call with more than `max` bytes fails as GitHub
+    /// does, and its body is not kept.
+    pub fn limit_body(&self, max: usize) {
+        std::fs::write(self.dir.path().join("limit"), max.to_string()).unwrap();
+    }
+
+    /// The body the last accepted `--body-file -` call sent.
     pub fn body(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("body")).unwrap_or_default()
     }

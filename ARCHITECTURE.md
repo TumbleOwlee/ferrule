@@ -186,6 +186,8 @@ The guard reads text and runs nothing. A command it cannot read is refused. The 
 | `IssueTracker` | Issues | yes | yes | no |
 | `CodeHost` | Pull requests, threads, checks | yes | no | yes |
 
+A code host also names the most bytes a PR body may have. ferrule shortens a longer body before it sends it.
+
 `Hosts::from_config` builds one of each from `[backend]`. Credentials are read on the first call that needs them.
 
 Trackers differ in how they model an epic. Each hands out its own `IssueFiling`, so callers never ask what a tracker can do:

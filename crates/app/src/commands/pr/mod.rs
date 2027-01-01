@@ -87,6 +87,9 @@ const PR_BODY_AFTER_LONG_HELP: &str = "\
 Output (stdout): the body, line 1 `# <title>`, ending `Closes #<n>`, or
 `Closes KEY-1` for a Jira issue. Posts nothing. `draft` is the progress form,
 `full` the gate 4 form from pr.md.
+The body is complete. A sent body over the host's limit is shortened. One
+still too large is refused where it is sent: `reason=too-large size=<n>
+limit=<m>`.
 Refusals:
   body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...).
@@ -117,6 +120,9 @@ Refusals (stdout, exit 1):
       The card has no branch yet. Fix: `ferrule gate approve <slug> gate2`.
   open=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The draft body names a stage or an agent. Exit 3. Fix: see `pr body`.
+  open=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md
+      The body is over the host's limit after every cut. No PR is opened.
+      Exit 1. Fix: have the agent that wrote the named text shorten it.
   open=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
       The configured code host cannot open a PR (Bitbucket). Fix: open it on
       the host by hand.
@@ -239,6 +245,10 @@ Refusals (stdout, exit 1 unless noted):
   publish=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The full body names a stage or an agent. Exit 3. Fix: have the agent
       that wrote the source file reword it, then publish again.
+  publish=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md
+      The body is over the host's limit after every cut. The PR stays a
+      draft. Exit 1. Fix: have the agent that wrote the named text shorten
+      it, then publish again.
   publish=refused reason=no-merge-risk hint=add a `## Merge risk` section to pr.md: how to roll the change back and what it could break
       pr.md has no `## Merge risk` section, or an empty one. Exit 3. Fix:
       have `fe-author` add it, then publish again.

@@ -8030,3 +8030,195 @@ fn it_a_replan_approval_stands_with_an_unreadable_config() {
     );
     assert_eq!(p.field("demo.s1", "stop"), "yes");
 }
+
+/// GitHub's limit on a PR body, in bytes.
+const BODY_LIMIT: usize = 262_144;
+
+/// 3,000 long decisions: more than a PR body may hold.
+fn many_decisions(p: &Project) {
+    use std::fmt::Write as _;
+
+    let mut text = "# demo — decisions\n".to_owned();
+    for i in 0..3000 {
+        let _ = writeln!(
+            text,
+            "- keep choice {i:04} {} (user) [design] · planner",
+            "x".repeat(100)
+        );
+    }
+    std::fs::write(p.run_dir().join("decisions.md"), text).unwrap();
+}
+
+/// Puts a line of 270,000 characters under `heading` of the run's `file`.
+fn lengthen(p: &Project, file: &str, heading: &str) {
+    let path = p.run_dir().join(file);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let heading = format!("{heading}\n");
+    assert!(text.contains(&heading), "{text}");
+    let long = format!("{heading}{}\n", "x".repeat(270_000));
+    std::fs::write(path, text.replacen(&heading, &long, 1)).unwrap();
+}
+
+/// What `gh` serves for a publish of PR 34, and gate 4's approval.
+fn ready_to_publish(p: &Project) {
+    p.ok(&["board", "move", "demo.s0", "done"]);
+    serve(&p.gh, &graphql("34"), NO_THREADS);
+    p.gh.serve(&["pr", "ready", "34"], "");
+    p.gh.serve(
+        &[
+            "pr",
+            "edit",
+            "34",
+            "--body-file",
+            "-",
+            "--title",
+            "Reconnect dropped Modbus clients",
+        ],
+        "",
+    );
+    p.ok(&["gate", "approve", "demo", "gate4"]);
+}
+
+/// GW-R-171, GW-R-175, GW-R-178, GW-R-180 — a push shortens a draft body over the
+/// host's limit, and a reconcile takes the shortened one as current.
+#[test]
+fn it_push_shortens_a_large_draft_body() {
+    let (p, _) = pushed_run();
+    many_decisions(&p);
+    p.land("s1", "src/client.rs");
+    p.gh.limit_body(BODY_LIMIT);
+    let pushed = push_text(&p);
+    assert!(pushed.contains("pr-body=pushed"), "{pushed}");
+    assert!(pushed.ends_with("exit=0"), "{pushed}");
+    let body = p.gh.body();
+    assert!(body.len() <= BODY_LIMIT, "{}", body.len());
+    assert!(
+        body.contains(
+            "lines are left out. Read them with `ferrule pr body demo draft` \
+             on the machine of the run."
+        ),
+        "the line of the cut is missing"
+    );
+    p.gh.serve(
+        &["pr", "view", "34", "--json", "state,isDraft,body"],
+        &serde_json::json!({"state": "OPEN", "isDraft": true, "body": body}).to_string(),
+    );
+    let reconciled = p.ferrule(&["run", "reconcile", "demo"]).text();
+    assert!(
+        !reconciled.contains("body behind the board"),
+        "{reconciled}"
+    );
+}
+
+/// GW-R-171, GW-R-179 — publish shortens the full body and keeps the merge
+/// risk and the closing line.
+#[test]
+fn it_publish_shortens_the_full_body() {
+    let (p, _) = pushed_run();
+    many_decisions(&p);
+    ready_to_publish(&p);
+    p.gh.limit_body(BODY_LIMIT);
+    let published = p.ok(&["pr", "publish", "demo", "--follow-ups", "none"]);
+    assert_eq!(published, "publish=done pr=34 follow-ups=none");
+    let body = p.gh.body();
+    assert!(body.len() <= BODY_LIMIT, "{}", body.len());
+    assert!(
+        body.contains(
+            "## Merge risk\n- roll back: easy, revert the PR\n- could break: nothing known"
+        ),
+        "the merge risk is cut"
+    );
+    assert!(body.trim_end().ends_with("Closes #12"), "no closing line");
+    assert!(p.gh.log().contains("pr ready 34"), "{}", p.gh.log());
+}
+
+/// GW-E-071, GW-E-072 — a board move stands when the body stays too large,
+/// and nothing is sent.
+#[test]
+fn it_board_move_reports_a_too_large_body() {
+    let (p, _) = pushed_run();
+    lengthen(&p, "issue.md", "## Goal");
+    let sent = p.gh.log().matches("pr edit").count();
+    let moved = p
+        .ferrule(&["board", "move", "demo.s1", "inprogress"])
+        .text();
+    assert!(
+        moved.contains("pr-body=failed reason=too-large size="),
+        "{moved}"
+    );
+    assert!(moved.contains(" limit=262144 hint="), "{moved}");
+    assert!(moved.ends_with("exit=0"), "{moved}");
+    let card = p.ok(&["board", "show", "demo.s1"]);
+    assert!(card.contains("state: inprogress"), "{card}");
+    assert_eq!(
+        p.gh.log().matches("pr edit").count(),
+        sent,
+        "the body was sent"
+    );
+}
+
+/// GW-E-071, GW-E-073 — publish refuses a body that stays too large and leaves the PR
+/// a draft.
+#[test]
+fn it_publish_refuses_a_too_large_body() {
+    let (p, _) = pushed_run();
+    ready_to_publish(&p);
+    lengthen(&p, "pr.md", "## Merge risk");
+    let sent = p.gh.log().matches("pr edit").count();
+    let refused = p.ferrule(&["pr", "publish", "demo"]).text();
+    assert!(
+        refused.starts_with("publish=refused reason=too-large size="),
+        "{refused}"
+    );
+    assert!(refused.ends_with("exit=1"), "{refused}");
+    assert!(!p.gh.log().contains("pr ready"), "the PR was marked ready");
+    assert_eq!(
+        p.gh.log().matches("pr edit").count(),
+        sent,
+        "the body was sent"
+    );
+}
+
+/// GW-E-082 — `pr open` refuses a body that stays too large and opens no PR.
+#[test]
+fn it_open_refuses_a_too_large_body() {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    seed_set(&p.root, "demo", &["branch=feat/demo"]);
+    lengthen(&p, "issue.md", "## Goal");
+    let refused = p.ferrule(&["pr", "open", "demo"]).text();
+    assert!(
+        refused.starts_with("open=refused reason=too-large size="),
+        "{refused}"
+    );
+    assert!(refused.ends_with("exit=1"), "{refused}");
+    assert!(!p.gh.log().contains("pr create"), "a PR was opened");
+}
+
+/// GW-E-071, GW-E-075 — routing the PR's threads and approving a re-plan succeed and
+/// report the body that stays too large.
+#[test]
+fn it_route_and_replan_report_a_too_large_body() {
+    let (p, _) = pushed_run();
+    lengthen(&p, "issue.md", "## Goal");
+    serve(
+        &p.gh,
+        &graphql("34"),
+        &threads("docs/specs/modbus/requirements.md"),
+    );
+    let routed = p.ok(&["pr", "feedback", "route", "demo"]);
+    assert!(
+        routed.contains("pr-body=failed reason=too-large"),
+        "{routed}"
+    );
+
+    let p = published_replan();
+    lengthen(&p, "pr.md", "## Merge risk");
+    let approved = p.ok(&["stage", "replan", "demo", "approve", "--stops", "s1"]);
+    assert!(
+        approved.contains("pr-body=failed reason=too-large"),
+        "{approved}"
+    );
+    assert!(!p.gh.log().contains("pr edit 34"), "the body was sent");
+}

@@ -39,6 +39,7 @@ ferrule pr publish {slug} [--follow-ups <k>,<k> | --follow-ups none]
   - `reason=collide ids=…` (another run has landed the same fixed IDs meanwhile) → resume the implementer to renumber them on the branch: spec, test citations and `spec-delta` log. Then `ferrule pr push {slug}` and publish again.
   - `reason=stage-ref` (the body names a stage, exit 3) → resume `fe-author`.
   - `reason=no-merge-risk` (the body lacks its merge risk, exit 3) → resume `fe-author`.
+  - `reason=too-large` (the body is over the host's limit after every cut, exit 1) → resume the agent that wrote the text the `hint=` names, then publish again.
   - A failed publish (`reason=host` or its kin, exit 1) → rerun it as is. A PR already ready is not edited again. `pr=ready` is logged once. A filed follow-up (`posted=follow-up issue=<n> k=<k>`) is not filed twice.
 
   On success, `ferrule pr publish` does this:

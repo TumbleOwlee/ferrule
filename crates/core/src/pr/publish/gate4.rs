@@ -1,9 +1,7 @@
 //! Gate 4: the PR made ready with the follow-ups filed, and its checks
 //! waited for.
 
-use super::{
-    Action, Error, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec, split_title,
-};
+use super::{Action, Error, Filed, Form, ItemRef, Refusal, Run, Target, body, git, remote, spec};
 use crate::artifacts::Artifact;
 use crate::card::entry::Entry;
 use crate::card::typed::PrState;
@@ -19,7 +17,8 @@ pub enum PublishRefused {
     Collide(Vec<String>),
     /// Main could not be fetched, or the branch shares no history with it.
     CollisionsUnknown,
-    /// The full body's text was refused: `body::Error::refusal("publish")`.
+    /// The full body's text was refused, or it is too large:
+    /// `body::Error::refusal("publish")`.
     Body(Refusal),
 }
 
@@ -103,7 +102,6 @@ impl Run<'_> {
                 None => return Err(e.into()),
             },
         };
-        let (title, body) = split_title(&rendered.complete());
         let logged = self.published()?;
         // Logged and ready, or merged or closed since: nothing to mark, the
         // follow-ups still to file.
@@ -112,7 +110,16 @@ impl Run<'_> {
             s.state != remote::PrState::Open || !s.draft
         };
         if !ready {
-            self.hosts.code.edit(&pr_ref, Some(&title), &body)?;
+            let body = match rendered.fit(self.hosts.code.body_limit()) {
+                Ok(body) => body,
+                Err(e) => match e.refusal("publish") {
+                    Some(r) => return Ok(Err(PublishRefused::Body(r))),
+                    None => return Err(e.into()),
+                },
+            };
+            self.hosts
+                .code
+                .edit(&pr_ref, Some(&rendered.title), &body)?;
             self.hosts.code.ready(&pr_ref)?;
         }
         if !logged {
