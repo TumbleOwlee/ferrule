@@ -25,7 +25,7 @@
    - `## Requirements`
    - `## Spec changes since filing`
    - `## Architecture`: the current `architecture.md` rev
-   - `## Decisions`: `decisions.md`'s design lines, and its chosen spec lines not already under spec changes
+   - `## Decisions`: `decisions.md`'s design lines, and its chosen spec lines not already under spec changes. A line that a later line names with `supersedes` is left out.
 
 - `ferrule pr body {slug} draft` prints it.
 - After `ferrule pr publish` every re-render uses the full body instead (`ferrule pr body {slug} full`).
