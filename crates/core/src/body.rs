@@ -514,6 +514,62 @@ pub enum Form {
     Full,
 }
 
+/// An assembled PR body: its title and its sections in order.
+#[derive(Debug)]
+pub struct PrBody {
+    /// The PR's title, without `# `.
+    pub title: String,
+    sections: Vec<Section>,
+    /// The tracking issue as the body cites it, `#71` or `KEY-3`.
+    #[expect(dead_code, reason = "read when a body is shortened")]
+    issue: Option<String>,
+    /// `ferrule pr body <slug> draft` or `full`.
+    #[expect(dead_code, reason = "read when a body is shortened")]
+    command: String,
+}
+
+impl PrBody {
+    /// `# <title>` and every section in full: what `ferrule pr body` prints.
+    #[must_use]
+    pub fn complete(&self) -> String {
+        let mut out = format!("# {}\n\n", self.title);
+        for s in &self.sections {
+            out.push_str(&s.text);
+        }
+        trim_end(&out)
+    }
+}
+
+#[derive(Debug)]
+struct Section {
+    /// Heading, content and trailing blank line.
+    text: String,
+    /// Also decides which source the section's line names.
+    #[expect(dead_code, reason = "read when a body is shortened")]
+    cut: Cut,
+}
+
+/// How a section of a PR body is shortened.
+#[derive(Debug)]
+enum Cut {
+    /// Status line, `## Why`, `## Stages`, `## Merge risk`,
+    /// `## Before and after`, closing line.
+    Never,
+    /// Requirements table: the `Requirement` cell, last row first.
+    Entries,
+    /// The one line of scenario IDs and titles, whole.
+    Scenarios,
+    /// Whole lines from the end.
+    Lines,
+}
+
+/// Appends `text` as a section. An empty text is no section.
+fn add(sections: &mut Vec<Section>, cut: Cut, text: String) {
+    if !text.is_empty() {
+        sections.push(Section { text, cut });
+    }
+}
+
 /// A card's `spec-delta <ID> <kind> [origin=…] [quote=…] <text>` line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Delta {
@@ -680,7 +736,7 @@ pub fn pr(
     slug: &str,
     form: Form,
     main_branch: &str,
-) -> Result<String, Error> {
+) -> Result<PrBody, Error> {
     let c = Ctx {
         r,
         run: r.run(layout, slug),
@@ -692,14 +748,27 @@ pub fn pr(
         .iter()
         .filter_map(delta)
         .collect();
-    let mut out = match form {
-        Form::Draft => draft(&c, &issue, &deltas, &layout.root, main_branch)?,
-        Form::Full => full(&c, &issue, &deltas)?,
+    let (mut sections, form_word) = match form {
+        Form::Draft => (
+            draft(&c, &issue, &deltas, &layout.root, main_branch)?,
+            "draft",
+        ),
+        Form::Full => (full(&c, &deltas)?, "full"),
     };
     if let Some(i) = c.field("issue")? {
-        let _ = writeln!(out, "Closes {}", remote::cite_text(&i));
+        let closes = format!("Closes {}\n", remote::cite_text(&i));
+        add(&mut sections, Cut::Never, closes);
     }
-    finish(&out)
+    let line = first_line(&issue);
+    let body = PrBody {
+        title: line.strip_prefix("# ").unwrap_or(line).trim().to_owned(),
+        sections,
+        issue: c.run.issue()?.map(|i| i.cite()),
+        command: format!("ferrule pr body {slug} {form_word}"),
+    };
+    // Refuses the complete text, not the parts a shortened one keeps.
+    finish(&body.complete())?;
+    Ok(body)
 }
 
 fn spec_rev(c: &Ctx) -> Option<u32> {
@@ -712,10 +781,15 @@ fn issue_ref(c: &Ctx) -> Result<String, Error> {
         .map_or_else(|| "the tracking issue".to_owned(), |i| i.cite()))
 }
 
-/// The requirements table with its Issue column.
-fn requirements(c: &Ctx, diff: Option<&SpecDiff>) -> Result<String, Error> {
+/// The requirements table with its Issue column, then the other spec
+/// changes.
+fn requirements(
+    c: &Ctx,
+    diff: Option<&SpecDiff>,
+    sections: &mut Vec<Section>,
+) -> Result<(), Error> {
     let Some(diff) = diff else {
-        return Ok(String::new());
+        return Ok(());
     };
     let req = spec::diff::render(
         diff,
@@ -726,12 +800,19 @@ fn requirements(c: &Ctx, diff: Option<&SpecDiff>) -> Result<String, Error> {
             issue_ids: Some(c.r.reworded_ids(c.slug)?),
         },
     );
-    let req = trim_end(&req);
-    Ok(if req.is_empty() {
-        req
-    } else {
-        format!("{req}\n")
-    })
+    let mut table = trim_end(&req);
+    if table.is_empty() {
+        return Ok(());
+    }
+    table.push('\n');
+    let other = table
+        .match_indices("### Other spec changes\n")
+        .map(|(at, _)| at)
+        .find(|&at| at == 0 || table[..at].ends_with('\n'));
+    let other = other.map_or_else(String::new, |at| table.split_off(at));
+    add(sections, Cut::Entries, table);
+    add(sections, Cut::Lines, other);
+    Ok(())
 }
 
 fn draft(
@@ -740,9 +821,9 @@ fn draft(
     deltas: &[Delta],
     root: &Path,
     main_branch: &str,
-) -> Result<String, Error> {
+) -> Result<Vec<Section>, Error> {
     let diff = c.spec();
-    let mut out = format!("{}\n\n", first_line(issue));
+    let mut sections = Vec::new();
     let mut status = "Draft".to_owned();
     match spec_rev(c) {
         Some(r) => {
@@ -757,30 +838,63 @@ fn draft(
         .into_iter()
         .find(|l| !l.trim().is_empty())
         .unwrap_or("");
-    let _ = write!(out, "{status}\n\n## Why\n{goal}\n\n");
+    add(&mut sections, Cut::Never, format!("{status}\n\n"));
+    add(&mut sections, Cut::Never, format!("## Why\n{goal}\n\n"));
     if let Some((n, list)) = scenarios(diff.as_ref()) {
-        let _ = write!(
-            out,
+        let text = format!(
             "## Scenarios\nThe {n} scenarios of {}: {list}\n\n",
             issue_ref(c)?
         );
+        add(&mut sections, Cut::Scenarios, text);
     }
     let summary = c.read(Artifact::PlanSummary).unwrap_or_default();
+    let mut out = String::new();
     stages(c, &summary, &mut out)?;
+    add(&mut sections, Cut::Never, out);
+    let mut out = String::new();
     review_here(c, &summary, &mut out)?;
-    out.push_str(&requirements(c, diff.as_ref())?);
+    add(&mut sections, Cut::Lines, out);
+    requirements(c, diff.as_ref(), &mut sections)?;
     let lines = live_changes(c, deltas, root, main_branch)?;
+    let mut out = String::new();
     let changed = match &diff {
         Some(d) => spec_changes(d, deltas, &lines, &mut out),
         None => HashSet::new(),
     };
-    out.push_str(&architecture(c));
-    out.push_str(&decisions(
+    add(&mut sections, Cut::Lines, out);
+    tail(c, &changed, &mut sections);
+    Ok(sections)
+}
+
+/// The sections both forms end with, before the closing line.
+fn tail(c: &Ctx, changed: &HashSet<String>, sections: &mut Vec<Section>) {
+    add(sections, Cut::Lines, architecture(c));
+    let decided = decisions(
         c.read(Artifact::Decisions).as_deref(),
-        &changed,
+        changed,
         c.read(Artifact::SpecDiff).as_deref(),
-    ));
-    Ok(out)
+    );
+    add(sections, Cut::Lines, decided);
+}
+
+/// The text of `pr.md` as one section per `## ` heading outside fences.
+/// Joined, the sections are `text`.
+fn pr_sections(text: &str, sections: &mut Vec<Section>) {
+    let mut start = 0;
+    let mut cut = Cut::Lines;
+    for line in markdown::classified(text) {
+        if line.fenced || !line.text.starts_with("## ") {
+            continue;
+        }
+        let at = line.text.as_ptr() as usize - text.as_ptr() as usize;
+        add(sections, cut, text[start..at].to_owned());
+        start = at;
+        cut = match line.text.trim_end() {
+            "## Why" | "## Merge risk" | "## Before and after" => Cut::Never,
+            _ => Cut::Lines,
+        };
+    }
+    add(sections, cut, text[start..].to_owned());
 }
 
 /// `(sid, what)` of the plan summary's stage table.
@@ -925,7 +1039,7 @@ fn live_changes(
     Ok(order.into_iter().map(|(_, l)| l).collect())
 }
 
-fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
+fn full(c: &Ctx, deltas: &[Delta]) -> Result<Vec<Section>, Error> {
     let pr = c.need(Artifact::PrBody)?;
     if md_section(&pr, "Merge risk")
         .iter()
@@ -995,37 +1109,35 @@ fn full(c: &Ctx, issue: &str, deltas: &[Delta]) -> Result<String, Error> {
             .collect();
         let _ = write!(status, " · split off: {}", list.join(", "));
     }
-    let mut out = format!("{}\n\n{status}\n\n", first_line(issue));
+    let mut sections = Vec::new();
+    add(&mut sections, Cut::Never, format!("{status}\n\n"));
     let body: Vec<&str> = pr.lines().skip(1).collect();
     let body = if body.first() == Some(&"") {
         &body[1..]
     } else {
         &body[..]
     };
-    let _ = write!(out, "{}\n\n", body.join("\n"));
+    pr_sections(&format!("{}\n\n", body.join("\n")), &mut sections);
     let mut changed = HashSet::new();
     if let Some(d) = &diff {
         if let Some((n, list)) = scenarios(Some(d)) {
-            let _ = write!(
-                out,
+            let text = format!(
                 "## Scenarios covered\nAll {n} scenarios of {}: {list}\n\n",
                 issue_ref(c)?
             );
+            add(&mut sections, Cut::Scenarios, text);
         }
-        out.push_str(&requirements(c, Some(d))?);
+        requirements(c, Some(d), &mut sections)?;
         let lines: Vec<String> = trim_end(&render(d, Part::Changes, None))
             .lines()
             .map(str::to_owned)
             .collect();
+        let mut out = String::new();
         changed = spec_changes(d, deltas, &lines, &mut out);
+        add(&mut sections, Cut::Lines, out);
     }
-    out.push_str(&architecture(c));
-    out.push_str(&decisions(
-        c.read(Artifact::Decisions).as_deref(),
-        &changed,
-        c.read(Artifact::SpecDiff).as_deref(),
-    ));
-    Ok(out)
+    tail(c, &changed, &mut sections);
+    Ok(sections)
 }
 
 #[cfg(test)]
@@ -1405,7 +1517,11 @@ mod tests {
             );
         };
         let issue_of = |slice| board.read(|r| issue(r, &layout, "ns", slice, Metadata::Prose));
-        let full = || board.read(|r| pr(r, &layout, "ns", Form::Full, "main"));
+        let full = || {
+            board
+                .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
+                .map(|b| b.complete())
+        };
         missing(issue_of(None), "issue.md");
         missing(full(), "issue.md");
         std::fs::write(run.join("issue.md"), ISSUE).unwrap();
@@ -1437,7 +1553,8 @@ mod tests {
         assert!(slice.contains("**Part of epic** #? "), "{slice}");
         let body = board
             .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
-            .unwrap();
+            .unwrap()
+            .complete();
         assert!(!body.contains("Closes"), "{body}");
     }
 
@@ -1458,7 +1575,8 @@ mod tests {
                 .unwrap();
             let body = board
                 .read(|r| pr(r, &layout, "ns", Form::Full, "main"))
-                .unwrap();
+                .unwrap()
+                .complete();
             assert_eq!(body.trim_end().lines().last(), Some(line), "{body}");
         }
     }

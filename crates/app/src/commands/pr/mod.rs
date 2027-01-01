@@ -335,7 +335,8 @@ pub fn run(command: &PrCommand, style: Option<Style>, out: &mut impl Write) -> i
                 BodyForm::Full => Form::Full,
             };
             print_body(
-                s.read(|r| body::pr(r, &layout, slug, form, &config.main_branch)),
+                s.read(|r| body::pr(r, &layout, slug, form, &config.main_branch))
+                    .map(|b| b.complete()),
                 style,
                 out,
             )

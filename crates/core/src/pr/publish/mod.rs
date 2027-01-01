@@ -414,7 +414,7 @@ impl Run<'_> {
                                 &self.config.main_branch,
                             )
                         })
-                        && split_title(&rendered).1.trim_end() != current.trim_end()
+                        && split_title(&rendered.complete()).1.trim_end() != current.trim_end()
                     {
                         differ.push(format!("pr #{n} body behind the board"));
                     }

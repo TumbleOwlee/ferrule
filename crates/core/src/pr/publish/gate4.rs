@@ -103,7 +103,7 @@ impl Run<'_> {
                 None => return Err(e.into()),
             },
         };
-        let (title, body) = split_title(&rendered);
+        let (title, body) = split_title(&rendered.complete());
         let logged = self.published()?;
         // Logged and ready, or merged or closed since: nothing to mark, the
         // follow-ups still to file.

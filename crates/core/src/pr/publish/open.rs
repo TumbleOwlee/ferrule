@@ -26,7 +26,7 @@ impl Run<'_> {
                 &self.config.main_branch,
             )
         })?;
-        let (title, body) = split_title(&rendered);
+        let (title, body) = split_title(&rendered.complete());
         let adopted = self.hosts.code.find_open(&branch)?;
         let n = match adopted {
             Some(n) => n,
@@ -78,7 +78,7 @@ impl Run<'_> {
                 None => return Err(e.into()),
             },
         };
-        let (_, body) = split_title(&rendered);
+        let (_, body) = split_title(&rendered.complete());
         let pr = ItemRef::Number(n);
         let current = self.hosts.code.status(&pr)?.body;
         if current.trim_end() == body.trim_end() {

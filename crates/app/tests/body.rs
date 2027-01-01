@@ -3,6 +3,7 @@
 
 mod golden;
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -200,6 +201,31 @@ fn it_pr_body_omits_a_superseded_decision() {
         let out = ferrule(p, &["pr", "body", "demo", form]).text();
         assert!(out.contains("- cache on disk (chosen)"), "{form}: {out}");
         assert!(!out.contains("cache in memory"), "{form}: {out}");
+    }
+}
+
+/// GW-E-074 — both forms print every line of a body over GitHub's limit.
+#[test]
+fn it_pr_body_prints_an_oversized_body_whole() {
+    let p = project();
+    let p = p.path();
+    let file = run_dir(p, "demo").join("decisions.md");
+    let mut text = std::fs::read_to_string(&file).unwrap();
+    for i in 0..3000 {
+        let _ = writeln!(
+            text,
+            "- choice {i:04} {} (chosen) [design] — why",
+            "x".repeat(88)
+        );
+    }
+    std::fs::write(&file, text).unwrap();
+    for form in ["draft", "full"] {
+        let out = ferrule(p, &["pr", "body", "demo", form]).text();
+        assert!(out.len() > 262_144, "{form}: {}", out.len());
+        for i in ["0000", "2999"] {
+            let line = format!("- choice {i} {} (chosen)", "x".repeat(88));
+            assert!(out.contains(&line), "{form}: line {i}");
+        }
     }
 }
 
