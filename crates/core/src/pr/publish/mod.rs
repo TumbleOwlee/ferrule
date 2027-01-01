@@ -440,7 +440,8 @@ pub enum Sync {
     /// The body's text was refused: `body::Error::refusal("pr-body")`.
     /// Every hint ends with "; the PR keeps its previous body".
     Refused(Refusal),
-    /// The PR was not updated: the body is over the host's limit.
+    /// The PR was not updated or opened: the body is over the host's limit,
+    /// or the host failed during a push.
     Failed(Refusal),
 }
 

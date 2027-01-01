@@ -87,8 +87,10 @@ impl Run<'_> {
             },
         };
         let pr = ItemRef::Number(n);
-        let current = self.hosts.code.status(&pr)?.body;
-        if current.trim_end() == body.trim_end() {
+        // A PR that cannot be read is edited without the comparison, so the
+        // edit gives the answer.
+        let current = self.hosts.code.status(&pr);
+        if current.is_ok_and(|s| s.body.trim_end() == body.trim_end()) {
             return Ok(Some(Sync::Unchanged));
         }
         self.hosts.code.edit(&pr, None, &body)?;

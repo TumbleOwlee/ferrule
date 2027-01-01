@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::git;
 use crate::pr::publish::{Error, Run, Sync};
 use crate::refusal::Refusal;
+use crate::remote;
 use crate::run::diverged::{Remote, remote_head};
 use crate::run::gauntlet::{self, Outcome, Scope};
 
@@ -127,13 +128,29 @@ pub struct Pushed {
     pub body: Body,
 }
 
+impl Pushed {
+    /// The PR was not updated or opened, and the command fails. The branch
+    /// is pushed all the same.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        matches!(self.body, Body::Synced(Sync::Failed(_)))
+    }
+}
+
 /// What a push did to the draft PR.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
-    /// The run had a PR: its body's sync.
+    /// The PR's update, or `Sync::Failed` when the PR could not be opened.
     Synced(Sync),
     /// The first push opened PR `n` (or adopted the branch's open one).
     Opened(u64),
+    /// The first push's text was refused. No PR was opened.
+    Refused(Refusal),
+    /// The host has no PR edit in ferrule.
+    Unsupported {
+        /// The host's name.
+        host: &'static str,
+    },
 }
 
 impl std::fmt::Display for Pushed {
@@ -149,6 +166,11 @@ impl std::fmt::Display for Pushed {
         match &self.body {
             Body::Synced(sync) => write!(f, " {sync}"),
             Body::Opened(n) => write!(f, " pr-body=opened pr={n}"),
+            Body::Refused(r) => write!(f, " {r}"),
+            Body::Unsupported { host } => write!(
+                f,
+                " pr-body=unsupported host={host} hint=ferrule cannot open or edit a PR on {host} yet; do it on {host} by hand with the text of ferrule pr body <slug> draft"
+            ),
         }
     }
 }
@@ -293,10 +315,7 @@ impl Run<'_> {
             return Ok(Err(PushRefused::Push(e)));
         }
         self.run.log(&Entry::Pushed { sha: sha.clone() })?;
-        let body = match self.sync_body()? {
-            Some(sync) => Body::Synced(sync),
-            None => Body::Opened(self.open_pr()?.0),
-        };
+        let body = self.update_pr()?;
         Ok(Ok(Pushed {
             sha,
             cached,
@@ -304,6 +323,26 @@ impl Run<'_> {
             no_step,
             body,
         }))
+    }
+
+    /// Updates or opens the PR of the pushed branch. A failure with a
+    /// refusal is part of the push's answer, since the branch is pushed.
+    fn update_pr(&mut self) -> Result<Body, Error> {
+        let done = match self.sync_body() {
+            Ok(Some(sync)) => Ok(Body::Synced(sync)),
+            Ok(None) => self.open_pr().map(|(n, _)| Body::Opened(n)),
+            Err(e) => Err(e),
+        };
+        done.or_else(|e| match e {
+            Error::Remote(remote::Error::Unsupported { host, .. }) => {
+                Ok(Body::Unsupported { host })
+            }
+            Error::Body(ref b) if let Some(r) = b.text_refusal("pr-body") => Ok(Body::Refused(r)),
+            e => match e.refusal("pr-body") {
+                Some(r) => Ok(Body::Synced(Sync::Failed(r.failed()))),
+                None => Err(e),
+            },
+        })
     }
 }
 
@@ -325,5 +364,52 @@ mod tests {
             pushed.to_string(),
             "push=done sha=abc checks=none pr-body=opened pr=3"
         );
+    }
+
+    /// GW-R-181, GW-E-077, GW-E-078 — a failed update says why and fails
+    /// the command. A refused first text and an unsupported host do not.
+    #[test]
+    fn ut_pushed_says_what_happened_to_the_pr() {
+        let refusal = || Refusal::new("pr-body", "host").hint("h");
+        let cases = [
+            (
+                Body::Synced(Sync::Pushed),
+                "pr-body=pushed".to_owned(),
+                false,
+            ),
+            (Body::Opened(3), "pr-body=opened pr=3".to_owned(), false),
+            (
+                Body::Synced(Sync::Failed(refusal().failed())),
+                "pr-body=failed reason=host hint=h".to_owned(),
+                true,
+            ),
+            (
+                Body::Refused(refusal()),
+                "pr-body=refused reason=host hint=h".to_owned(),
+                false,
+            ),
+            (
+                Body::Unsupported { host: "Bitbucket" },
+                "pr-body=unsupported host=Bitbucket hint=ferrule cannot open or edit a PR on \
+                 Bitbucket yet; do it on Bitbucket by hand with the text of ferrule pr body \
+                 <slug> draft"
+                    .to_owned(),
+                false,
+            ),
+        ];
+        for (body, line, failed) in cases {
+            let pushed = Pushed {
+                sha: "abc".into(),
+                cached: false,
+                forced: false,
+                no_step: false,
+                body,
+            };
+            assert_eq!(
+                pushed.to_string(),
+                format!("push=done sha=abc checks=fast {line}")
+            );
+            assert_eq!(pushed.failed(), failed, "{line}");
+        }
     }
 }

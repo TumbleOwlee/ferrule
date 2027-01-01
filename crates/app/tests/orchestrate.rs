@@ -8222,3 +8222,230 @@ fn it_route_and_replan_report_a_too_large_body() {
     );
     assert!(!p.gh.log().contains("pr edit 34"), "the body was sent");
 }
+
+/// The edit of PR 34's body that `gh` serves.
+const EDIT_34: [&str; 5] = ["pr", "edit", "34", "--body-file", "-"];
+
+/// The creation of the run's draft PR that `gh` serves.
+const CREATE_PR: [&str; 11] = [
+    "pr",
+    "create",
+    "--draft",
+    "--head",
+    "feat/demo",
+    "--base",
+    "main",
+    "--title",
+    "Reconnect dropped Modbus clients",
+    "--body-file",
+    "-",
+];
+
+const HOST_ERROR: &str = "HTTP 422: Validation Failed";
+
+/// The run `demo` with gate 2 approved, its first stage landed and no PR.
+fn unpushed_run() -> Project {
+    let p = Project::new();
+    p.ok(&["run", "init", "demo"]);
+    p.artifacts();
+    p.ok(&["board", "set", "demo", "arch=skipped"]);
+    serve(
+        &p.gh,
+        &find("Reconnect dropped Modbus clients"),
+        r#"[{"number":12,"title":"Reconnect dropped Modbus clients"}]"#,
+    );
+    serve(
+        &p.gh,
+        &edit_issue("12", "Reconnect dropped Modbus clients"),
+        "",
+    );
+    adopted_issue(&p.gh, "12");
+    p.ok(&["gate", "approve", "demo", "gate2"]);
+    p.land("s0", "docs/specs/modbus/requirements.md");
+    serve(&p.gh, &pr_list("feat/demo"), "[]");
+    p
+}
+
+/// The branch's head on the origin, short.
+fn origin_head(p: &Project) -> String {
+    git(&p.origin(), &["rev-parse", "--short", "feat/demo"])
+        .trim()
+        .to_owned()
+}
+
+/// Makes the decisions name a stage, which a PR body must not.
+fn name_a_stage(p: &Project) {
+    std::fs::write(
+        p.run_dir().join("decisions.md"),
+        "# demo — decisions\n- retry in s2 only (user) [design] · planner\n",
+    )
+    .unwrap();
+}
+
+/// GW-R-181, GW-E-071 — a push of a body that stays too large pushes the
+/// branch, sends no body and fails.
+#[test]
+fn it_push_reports_a_too_large_body() {
+    let (p, _) = pushed_run();
+    let sha = p.land("s1", "src/client.rs");
+    lengthen(&p, "issue.md", "## Goal");
+    let sent = p.gh.log().matches("pr edit").count();
+    let pushed = push_text(&p);
+    assert!(
+        pushed.starts_with(&format!("push=done sha={sha} ")),
+        "{pushed}"
+    );
+    assert!(
+        pushed.contains("pr-body=failed reason=too-large size="),
+        "{pushed}"
+    );
+    assert!(pushed.contains(" limit=262144 hint="), "{pushed}");
+    assert!(pushed.ends_with("exit=1"), "{pushed}");
+    assert_eq!(origin_head(&p), sha);
+    assert_eq!(p.gh.log().matches("pr edit").count(), sent, "sent a body");
+}
+
+/// GW-R-181 — an update the host refuses fails the push, which stands.
+#[test]
+fn it_push_reports_a_refused_update() {
+    let (p, _) = pushed_run();
+    let sha = p.land("s1", "src/client.rs");
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let pushed = push_text(&p);
+    assert!(
+        pushed.starts_with(&format!("push=done sha={sha} ")),
+        "{pushed}"
+    );
+    assert!(pushed.contains("pr-body=failed reason=host"), "{pushed}");
+    assert!(pushed.ends_with("exit=1"), "{pushed}");
+    assert_eq!(origin_head(&p), sha);
+}
+
+/// GW-R-181, GW-R-182 — the next push updates the PR, with no new commit.
+#[test]
+fn it_next_push_retries_the_update() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let failed = push_text(&p);
+    assert!(failed.contains("pr-body=failed"), "{failed}");
+    assert!(failed.ends_with("exit=1"), "{failed}");
+    p.gh.clear(&EDIT_34);
+    p.gh.serve(&EDIT_34, "");
+    let pushed = push_text(&p);
+    assert!(pushed.contains("pr-body=pushed"), "{pushed}");
+    assert!(pushed.ends_with("exit=0"), "{pushed}");
+}
+
+/// GW-R-181, GW-R-182 — a first push that cannot open the PR fails, and the
+/// next one opens it.
+#[test]
+fn it_first_push_retries_to_open_the_pr() {
+    let p = unpushed_run();
+    p.gh.serve_err(&CREATE_PR, HOST_ERROR, 1);
+    let pushed = push_text(&p);
+    assert!(pushed.starts_with("push=done sha="), "{pushed}");
+    assert!(pushed.contains("pr-body=failed reason=host"), "{pushed}");
+    assert!(pushed.ends_with("exit=1"), "{pushed}");
+    let card = p.ok(&["board", "show", "demo"]);
+    assert!(!card.contains("\npr: "), "{card}");
+    p.gh.clear(&CREATE_PR);
+    p.gh.serve(&CREATE_PR, "https://github.com/o/r/pull/34\n");
+    let pushed = push_text(&p);
+    assert!(pushed.contains("pr-body=opened pr=34"), "{pushed}");
+    assert!(pushed.ends_with("exit=0"), "{pushed}");
+}
+
+/// GW-E-077 — a push on Bitbucket stands and says the PR is not supported.
+#[test]
+fn it_push_to_bitbucket_says_unsupported() {
+    for pr in [false, true] {
+        let p = unpushed_run();
+        let toml = p.root.join(".ferrule/ferrule.toml");
+        let text = std::fs::read_to_string(&toml).unwrap();
+        std::fs::write(&toml, format!("{text}\n[backend]\nhost = \"bitbucket\"\n")).unwrap();
+        if pr {
+            seed_set(&p.root, "demo", &["pr=34"]);
+        }
+        let pushed = push_text(&p);
+        assert!(pushed.starts_with("push=done sha="), "{pushed}");
+        assert!(
+            pushed.contains("pr-body=unsupported host=Bitbucket hint="),
+            "{pushed}"
+        );
+        assert!(pushed.ends_with("exit=0"), "{pushed}");
+    }
+}
+
+/// GW-E-078 — a first push with a refused text pushes and opens no PR.
+#[test]
+fn it_first_push_opens_no_pr_for_a_refused_text() {
+    let p = unpushed_run();
+    name_a_stage(&p);
+    let pushed = push_text(&p);
+    assert!(pushed.starts_with("push=done sha="), "{pushed}");
+    assert!(
+        pushed.contains("pr-body=refused reason=stage-ref stage-ref=s2"),
+        "{pushed}"
+    );
+    assert!(pushed.ends_with("exit=0"), "{pushed}");
+    assert!(!p.gh.log().contains("pr create"), "a PR was opened");
+}
+
+/// GW-E-079 — a later push with a refused text keeps the PR's body.
+#[test]
+fn it_later_push_keeps_the_body_for_a_refused_text() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    name_a_stage(&p);
+    let sent = p.gh.log().matches("pr edit").count();
+    let pushed = push_text(&p);
+    assert!(
+        pushed.contains("pr-body=refused reason=stage-ref stage-ref=s2"),
+        "{pushed}"
+    );
+    assert!(
+        pushed.contains("the PR keeps its previous body"),
+        "{pushed}"
+    );
+    assert!(pushed.ends_with("exit=0"), "{pushed}");
+    assert_eq!(p.gh.log().matches("pr edit").count(), sent, "sent a body");
+}
+
+/// GW-E-080 — a board move and a re-plan approval stand when the host
+/// refuses the update.
+#[test]
+fn it_move_and_replan_stand_when_the_host_refuses() {
+    let (p, _) = pushed_run();
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let moved = p
+        .ferrule(&["board", "move", "demo.s1", "inprogress"])
+        .text();
+    assert!(moved.ends_with("pr-body=failed\nexit=0"), "{moved}");
+
+    let p = published_replan();
+    p.gh.clear(&EDIT_34);
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let approved = p
+        .ferrule(&["stage", "replan", "demo", "approve", "--stops", "s1"])
+        .text();
+    assert!(approved.ends_with("pr-body=failed\nexit=0"), "{approved}");
+}
+
+/// GW-E-081 — a route whose update the host refuses names the refusal, and
+/// the stage has moved.
+#[test]
+fn it_route_names_the_hosts_refusal() {
+    let (p, _) = pushed_run();
+    serve(
+        &p.gh,
+        &graphql("34"),
+        &threads("docs/specs/modbus/requirements.md"),
+    );
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let routed = p.ferrule(&["pr", "feedback", "route", "demo"]).text();
+    assert!(routed.contains("route=refused reason=host"), "{routed}");
+    assert!(routed.ends_with("exit=1"), "{routed}");
+    let card = p.ok(&["board", "show", "demo.s0"]);
+    assert!(card.contains("state: inprogress"), "{card}");
+}
