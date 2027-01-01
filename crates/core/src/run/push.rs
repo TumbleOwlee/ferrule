@@ -169,7 +169,7 @@ impl std::fmt::Display for Pushed {
             Body::Refused(r) => write!(f, " {r}"),
             Body::Unsupported { host } => write!(
                 f,
-                " pr-body=unsupported host={host} hint=ferrule cannot open or edit a PR on {host} yet; do it on {host} by hand with the text of ferrule pr body <slug> draft"
+                " pr-body=unsupported host={host} hint=ferrule cannot open or edit a PR on {host} yet. Do it on {host} by hand with the text of ferrule pr body <slug> draft"
             ),
         }
     }
@@ -391,7 +391,7 @@ mod tests {
             (
                 Body::Unsupported { host: "Bitbucket" },
                 "pr-body=unsupported host=Bitbucket hint=ferrule cannot open or edit a PR on \
-                 Bitbucket yet; do it on Bitbucket by hand with the text of ferrule pr body \
+                 Bitbucket yet. Do it on Bitbucket by hand with the text of ferrule pr body \
                  <slug> draft"
                     .to_owned(),
                 false,

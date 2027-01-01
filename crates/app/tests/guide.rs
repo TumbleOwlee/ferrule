@@ -3095,3 +3095,41 @@ fn it_replan_guides_order_the_committed_rows() {
         &["Exception: committed stages out of number order."],
     );
 }
+
+/// GW-R-183 — a push with a failed PR update goes to the blocked stop.
+#[test]
+fn it_stages_guide_sends_a_failed_pr_update_to_its_stop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let line = text
+        .lines()
+        .find(|l| l.contains("pr-body=failed reason=<why>"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("ferrule guide show blocked"), "{line}");
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
+    let bullet = bullet(&text, "pr-body=failed reason=<why>");
+    assert!(
+        bullet.contains("ferrule prompt render demo blocked --pr-body <why>"),
+        "{bullet}"
+    );
+}
+
+/// GW-R-184 — the stop's `1: a` pushes again, `1: b` goes on and `1: c`
+/// halts the run.
+#[test]
+fn it_blocked_guide_routes_a_failed_pr_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
+    let bullet = bullet(&text, "--pr-body <why>");
+    for route in [
+        "`1: a` → with `reason=too-large`, first resume the agent that wrote the text the `hint=` names. Then `ferrule pr push demo` again",
+        "`1: b` → go on with the step after the push",
+        "`1: c` → the run halts",
+    ] {
+        assert!(bullet.contains(route), "{route}: {bullet}");
+    }
+}

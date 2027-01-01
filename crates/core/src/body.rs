@@ -86,7 +86,7 @@ impl Error {
                 Refusal::new(verb, "too-large")
                     .field("size", size)
                     .field("limit", limit)
-                    .hint("shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md"),
+                    .hint("shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md"),
             ),
             Error::Empty | Error::Sql(_) => None,
         }
@@ -640,20 +640,12 @@ impl PrBody {
             )
         };
         let mut saved = 0;
-        let mut best: Option<(usize, usize)> = None;
-        for (k, (&row, empty)) in rows.iter().zip(&emptied).rev().enumerate() {
-            let k = k + 1;
+        let cuts = rows.iter().zip(&emptied).rev().zip(1..);
+        let cuts = cuts.map(|((&row, empty), k)| {
             saved += lines[row].len().saturating_sub(empty.len());
-            let len = size + note(k).len() + 2 - saved;
-            if best.is_none_or(|(_, b)| len < b) {
-                best = Some((k, len));
-            }
-            if len + excess <= size {
-                best = Some((k, len));
-                break;
-            }
-        }
-        let (k, _) = best?;
+            (k, size + note(k).len() + 2 - saved)
+        });
+        let k = smallest_cut(cuts, size, excess)?;
         let mut out = lines.to_vec();
         for (&row, empty) in rows.iter().zip(&emptied).skip(rows.len() - k) {
             out[row] = empty;
@@ -682,23 +674,15 @@ impl PrBody {
             1 => format!("1 line is left out. {}", self.read_with("it")),
             n => format!("{n} lines are left out. {}", self.read_with("them")),
         };
-        let mut best: Option<(usize, usize)> = None;
-        for k in (heading..lines.len()).rev() {
+        let cuts = (heading..lines.len()).rev().filter_map(|k| {
             let (end, shown) = kept[k];
             if !closed[k] || shown == count {
-                continue;
+                return None;
             }
             let gap = if end == 0 { 0 } else { 2 };
-            let len = end + gap + note(count - shown).len() + tail.len();
-            if best.is_none_or(|(_, b)| len < b) {
-                best = Some((k, len));
-            }
-            if len + excess <= size {
-                best = Some((k, len));
-                break;
-            }
-        }
-        let (k, _) = best?;
+            Some((k, end + gap + note(count - shown).len() + tail.len()))
+        });
+        let k = smallest_cut(cuts, size, excess)?;
         let (end, shown) = kept[k];
         let text = lines.join("\n");
         Some(with_note(&text[..end], &note(count - shown), tail))
@@ -720,6 +704,26 @@ impl PrBody {
             None => self.read_with(them),
         }
     }
+}
+
+/// `cuts` are the possible cuts of a section of `size` bytes, smallest
+/// first, each with the size it leaves. The first that saves `excess` bytes,
+/// else the one that leaves least.
+fn smallest_cut(
+    cuts: impl Iterator<Item = (usize, usize)>,
+    size: usize,
+    excess: usize,
+) -> Option<usize> {
+    let mut best: Option<(usize, usize)> = None;
+    for (cut, len) in cuts {
+        if len + excess <= size {
+            return Some(cut);
+        }
+        if best.is_none_or(|(_, least)| len < least) {
+            best = Some((cut, len));
+        }
+    }
+    best.map(|(cut, _)| cut)
 }
 
 /// The sections as one text, without blank lines around it.

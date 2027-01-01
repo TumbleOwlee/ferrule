@@ -1,4 +1,4 @@
-# blocked — Questions, blocked stages, refused pushes and conflicts
+# blocked — Questions, blocked stages, refused pushes, failed PR updates and conflicts
 
 ## Question and blocked stage
 
@@ -25,6 +25,10 @@
   - `1: b` → `ferrule pr push {slug}` again, the same refusal returning to the same stop
   - `1: c` → the run halts, the board stays for `ferrule guide show resume`
   - A merge of the base made by hand is recorded with `ferrule run merge {slug}`, then pushed with `1: b`.
+- A failed PR update (`push=done … pr-body=failed reason=<why>`) → one stop, the card stays where it is: `ferrule prompt render {slug} blocked --pr-body <why>`.
+  - `1: a` → with `reason=too-large`, first resume the agent that wrote the text the `hint=` names. Then `ferrule pr push {slug}` again, the same failure returning to the same stop.
+  - `1: b` → go on with the step after the push, in the guide that asked for the push (`stages`, `stage-review`, `gate3`, `gate4`, `feedback` or this one). The next push tries again.
+  - `1: c` → the run halts, the board stays for `ferrule guide show resume`.
 
 ### Conflicts
 

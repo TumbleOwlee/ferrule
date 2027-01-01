@@ -120,7 +120,7 @@ Refusals (stdout, exit 1):
       The card has no branch yet. Fix: `ferrule gate approve <slug> gate2`.
   open=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The draft body names a stage or an agent. Exit 3. Fix: see `pr body`.
-  open=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md
+  open=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md
       The body is over the host's limit after every cut. No PR is opened.
       Exit 1. Fix: have the agent that wrote the named text shorten it.
   open=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
@@ -173,7 +173,7 @@ Output:
       credentials  the host's credentials are missing or malformed.
       not-found    nothing matched on the host.
       missing      a run file the body needs is absent (file=<path>).
-  push=done sha=<sha> checks=fast|none pr-body=unsupported host=<host> hint=ferrule cannot open or edit a PR on <host> yet; do it on <host> by hand with the text of ferrule pr body <slug> draft
+  push=done sha=<sha> checks=fast|none pr-body=unsupported host=<host> hint=ferrule cannot open or edit a PR on <host> yet. Do it on <host> by hand with the text of ferrule pr body <slug> draft
       The host is Bitbucket. Exit 0. Fix: do it on the host by hand.
   push=done branch=<branch>
       `--no-run`: `git push -u origin <branch>`. No checks, no PR.
@@ -252,7 +252,7 @@ Refusals (stdout, exit 1 unless noted):
   publish=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The full body names a stage or an agent. Exit 3. Fix: have the agent
       that wrote the source file reword it, then publish again.
-  publish=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md
+  publish=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md
       The body is over the host's limit after every cut. The PR stays a
       draft. Exit 1. Fix: have the agent that wrote the named text shorten
       it, then publish again.

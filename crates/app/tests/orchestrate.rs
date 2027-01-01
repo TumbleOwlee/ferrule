@@ -8449,3 +8449,27 @@ fn it_route_names_the_hosts_refusal() {
     let card = p.ok(&["board", "show", "demo.s0"]);
     assert!(card.contains("state: inprogress"), "{card}");
 }
+
+/// GW-R-181, GW-R-183, GW-R-184 — the `reason=` of a failed push renders its
+/// stop.
+#[test]
+fn it_failed_pr_update_feeds_its_stop() {
+    let (p, _) = pushed_run();
+    p.land("s1", "src/client.rs");
+    p.gh.serve_err(&EDIT_34, HOST_ERROR, 1);
+    let pushed = push_text(&p);
+    assert!(pushed.ends_with("exit=1"), "{pushed}");
+    let reason = pushed
+        .split_once("pr-body=failed reason=")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("{pushed}"));
+    let stop = p.ok(&["prompt", "render", "demo", "blocked", "--pr-body", reason]);
+    assert!(stop.contains("reason=host"), "{stop}");
+    for option in [
+        "- a) push again",
+        "- b) continue, the next push tries again",
+        "- c) stop",
+    ] {
+        assert!(stop.contains(option), "{stop}");
+    }
+}

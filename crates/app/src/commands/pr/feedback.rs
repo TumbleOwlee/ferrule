@@ -35,7 +35,7 @@ Output:
   pr-body=refused reason=no-merge-risk hint=<fix>
       pr.md of a published PR has no `## Merge risk` section. The PR keeps
       its body.
-  pr-body=failed reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or the merge risk and the test output in pr.md
+  pr-body=failed reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md
       The body is over the host's limit after every cut. The PR keeps its
       body.
 Refusals (stdout, exit 1):
