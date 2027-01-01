@@ -214,6 +214,12 @@
 
 **RU-R-094** — When the checks that `ferrule pr push` runs before it pushes cannot run because of a local error, it ends with an internal error (exit 4) that names the checks.
 
+**RU-R-106** — The hint of a `reason=host` answer says that the host did not answer only when no answer came.
+
+**RU-R-107** — When the host did answer, the hint of a `reason=host` answer says that the host refused the request or sent an unreadable answer.
+
+**RU-R-108** — `ferrule run rebuild` answers a failed host call with the same reason as every other command, such as `reason=credentials` when the credentials are missing, except that a missing PR, branch or issue keeps its own reason.
+
 ## Retrospective
 
 **RU-R-095** — `/fe-retro` reads the archived runs of the project with their metrics and prints proposed changes, each with the runs it rests on.

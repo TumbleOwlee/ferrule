@@ -75,6 +75,9 @@
 - `push=done sha=<sha> checks=fast [cached] [forced] …` — only the push-level steps ran (GW-R-078)
 - `push=done sha=<sha> checks=none …` — the push level selected no configured step. The push goes on as with `checks=fast` (GW-R-156)
 - `push=done … forced` — the push was the leased force-push after a rebase. Absent when origin's head is an ancestor of HEAD (GW-R-050, GW-R-154).
+- `push=done … pr-body=failed reason=<why>`, exit 1: the branch was pushed, but the PR was not updated or opened (GW-R-181)
+- `push=done … pr-body=unsupported host=<host> hint=<fix>`, exit 0 (GW-E-077)
+- `push=done … pr-body=refused reason=stage-ref …`, exit 0: on the first push no PR was opened (GW-E-078), and a later push keeps the PR's previous body (GW-E-079)
 
 ## ferrule prompt render blocked
 
@@ -82,6 +85,7 @@
 - The diverged stop offers four options (GW-R-017): `a) rebase through ferrule`, `b) merge through ferrule`, `c) resolved outside ferrule, push again` and `d) stop`.
 - `--mismatch <why>` — the refusal's `mismatch=`. Renders the sha stop and shows it. A usage error with `--local` or `--remote` (GW-R-087, GW-R-088, GW-R-089).
 - The sha stop offers `a) continue with the next stage, push after its commit` (only while a stage is left), `b) fixed outside ferrule, push again` and `c) stop` (GW-R-083, GW-R-084).
+- `--pr-body <reason>`: renders the stop after a failed PR update with `a) push again`, `b) continue, the next push tries again` and `c) stop` (GW-R-183, GW-R-184, GW-R-185)
 
 ## ferrule run reconcile rows
 
@@ -126,4 +130,6 @@
 - `body=refused reason=no-merge-risk` of `ferrule pr body <slug> full` (GW-R-168)
 - `publish=refused reason=no-merge-risk` of `ferrule pr publish` (GW-R-168)
 - `pr-body=refused reason=no-merge-risk` of `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` and `ferrule stage replan <slug> approve` (GW-E-066)
-- `pr-body=failed` of `ferrule board move` and `ferrule stage replan <slug> approve`, exit 0, details on stderr: the host cannot be reached or `ferrule.toml` is unreadable (GW-E-068, GW-E-069)
+- `pr-body=failed` of `ferrule board move` and `ferrule stage replan <slug> approve`, exit 0, details on stderr: the host cannot be reached or refuses the update, or `ferrule.toml` is unreadable (GW-E-068, GW-E-069, GW-E-080)
+- `pr-body=failed reason=too-large size=<n> limit=<m>` of `ferrule pr push`, `ferrule board move`, `ferrule pr feedback route` and `ferrule stage replan <slug> approve`: the body is over the host's limit after every allowed cut (GW-E-071, GW-E-072, GW-E-075)
+- `publish=refused reason=too-large size=<n> limit=<m>` of `ferrule pr publish`, and `open=refused` with the same fields of `ferrule pr open`, which opens the draft PR by hand before or in place of the first push (GW-E-073, GW-E-082)

@@ -246,6 +246,42 @@
 
 **GW-R-067** — The PR body's decisions list omits a `(chosen)` decision tagged with a local spec ID the run's brief no longer holds.
 
+**GW-R-170** — The PR body's decisions list omits a decision that a later decision names with `supersedes "<earlier choice>"`.
+
+## Body size
+
+**GW-R-171** — A PR body over the host's size limit, draft or full, is shortened to fit the limit before it is sent.
+
+**GW-R-172** — Shortening a PR body first empties the `Requirement` column of the requirements table, then cuts the scenarios, then cuts the other sections from the longest to the shortest.
+
+**GW-R-173** — A shortened requirements table keeps its `ID`, `Issue` (the entry's ID in the tracking issue) and `Kind` (new, changed, violated or dropped) columns.
+
+**GW-R-174** — Shortening a PR body ends as soon as the body fits the limit.
+
+**GW-R-175** — Each shortened section of a PR body holds a line that says how much is missing and where to read it.
+
+**GW-R-176** — The line of shortened scenarios names the issue the PR closes.
+
+**GW-R-177** — The line of a shortened requirements table names the issue the PR closes and `docs/specs/`.
+
+**GW-R-178** — The line of every other shortened section names `ferrule pr body <slug> draft` or `full`, whichever form was sent, on the machine of the run.
+
+**GW-R-179** — Shortening never cuts the status line, the stage list (GA-R-203), `## Why`, `## Merge risk` (GW-R-168), a bug fix's test output under `## Before and after` (GW-R-167) or the closing line (GW-R-161). The status line is the body's first line, with the spec revision and the run's progress.
+
+**GW-R-180** — `ferrule run reconcile` reports no PR body difference while a PR not yet published carries the shortened form of the run's current draft body.
+
+## Failed PR update
+
+**GW-R-181** — When `ferrule pr push` pushed the branch but the PR could not be updated or opened, except after an internal error (exit 4) and in the cases of GW-E-066, GW-E-077, GW-E-078 and GW-E-079, it prints `push=done` with `pr-body=failed reason=<why>` and exits with code 1.
+
+**GW-R-182** — The next `ferrule pr push` after a failed PR update tries again to update or open the PR, even when the branch has no new commit.
+
+**GW-R-183** — After a push with `pr-body=failed`, the run stops with `ferrule prompt render <slug> blocked --pr-body <reason>`.
+
+**GW-R-184** — The stop of GW-R-183 offers to push again, to continue and let the next push try again, or to stop.
+
+**GW-R-185** — `ferrule prompt render <slug> blocked` given `--pr-body` together with `--mismatch`, `--local` or `--remote`, the flags of the other push stops, is a usage error.
+
 ## Test proof
 
 **GW-R-068** — A ferrule command records each new test's real failure on the run.

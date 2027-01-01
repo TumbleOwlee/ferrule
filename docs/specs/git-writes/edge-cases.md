@@ -122,6 +122,38 @@
 
 **GW-E-069** — In the case of GW-E-068, the command prints `pr-body=failed` when the run has a PR and no `pr-body=` line otherwise.
 
+## PR decisions list
+
+**GW-E-070** — Two decisions on the same spec entry both stay in the PR body's decisions list when neither names the other with `supersedes`, although a stop shows only the later one (GA-R-111).
+
+## Body size
+
+**GW-E-071** — A body still over the limit after every allowed cut is not sent, and the PR keeps its previous body.
+
+**GW-E-072** — In the case of GW-E-071, `ferrule board move` prints `pr-body=failed reason=too-large`, the move stands and the exit code is 0.
+
+**GW-E-073** — In the case of GW-E-071, `ferrule pr publish` refuses with `reason=too-large` and does not mark the PR ready.
+
+**GW-E-074** — `ferrule pr body` prints the complete body, even when it is over the host's limit.
+
+**GW-E-075** — In the case of GW-E-071, `ferrule pr feedback route`, which moves the stages with review comments back to work, and `ferrule stage replan <slug> approve`, which puts the new plan's stages on the board, print `pr-body=failed reason=too-large` and succeed.
+
+**GW-E-076** — In a run without an issue, the line of every shortened section names the command of GW-R-178.
+
+**GW-E-082** — In the case of GW-E-071, `ferrule pr open` refuses with `reason=too-large` and does not open the PR.
+
+## Failed PR update
+
+**GW-E-077** — On a host where ferrule cannot open or edit a PR, which is Bitbucket, `ferrule pr push` prints `push=done` with `pr-body=unsupported`, exits with code 0 and the run does not stop.
+
+**GW-E-078** — When the first push meets a PR body that is refused because it names a stage or an agent (GW-R-080, GW-R-169), it prints `push=done` with `pr-body=refused`, opens no PR and exits with code 0.
+
+**GW-E-079** — When a later push meets a PR body that is refused because it names a stage or an agent (GW-R-080, GW-R-169), it prints `push=done` with `pr-body=refused`, the PR keeps its previous body and the exit code is 0.
+
+**GW-E-080** — When the host refuses the PR update after the change stands, `ferrule board move` and `ferrule stage replan <slug> approve` print `pr-body=failed` without a reason and exit with code 0.
+
+**GW-E-081** — When the host refuses the PR update after the stages moved, `ferrule pr feedback route` prints `route=refused` with the host's reason and exits with code 1.
+
 ## Ready PR body
 
 **GW-E-026** — A published PR whose run reopens stages through the PR feedback route or a replan keeps the full body. It is never returned to the draft body.
