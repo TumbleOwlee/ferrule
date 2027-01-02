@@ -78,9 +78,14 @@ Refusals:
   ci=refused reason=no-checks      The PR reports no checks (CI has not started
                                    or the repo has none). Nothing is logged,
                                    rerun once checks appear
+  ci=refused reason=running waited=<n>s
+                                   The checks were still running after
+                                   `ci_wait` (`[thresholds]` in ferrule.toml).
+                                   Nothing is logged. Wait again, or raise
+                                   `ci_wait`
   ci=refused reason=host|credentials|not-found|ref detail=\"<error>\"
-                                   The host failed: no answer or an
-                                   unreadable one (host), credentials
+                                   The host failed: no answer, a refusal or
+                                   an unreadable answer (host), credentials
                                    missing or malformed, nothing matched
                                    (not-found), a bad reference (ref, exit 2)
 The ci=refused lines end in ` hint=<fix>`.
@@ -96,8 +101,8 @@ Refusals (stdout):
   ci=refused reason=not-found detail=\"<error>\" hint=check the number, branch or run asked for
       No failed run, or no failing job matching `--job`.
   ci=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.

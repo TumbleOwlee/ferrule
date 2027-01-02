@@ -132,6 +132,12 @@
 
 **RU-E-053** — The `pr=` line of a `ferrule pr feedback reply` that stops part way counts as `open` every thread of the file that is not counted as `fixed`.
 
+**RU-E-059** — When `ci_wait` is over and the host has listed no check, `ferrule ci wait` answers `reason=host` with the hint that the host did not answer.
+
+## Shortened PR body
+
+**RU-E-058** — A run that `ferrule run rebuild` restores from a PR with a shortened architecture section gets the shortened section.
+
 ## Retrospective
 
 **RU-E-054** — In a project without archived runs, `/fe-retro` says so and proposes nothing.

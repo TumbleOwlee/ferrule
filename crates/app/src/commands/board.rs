@@ -242,7 +242,11 @@ Output:
   pr-body=refused reason=no-merge-risk hint=<fix>
                                  pr.md of a published PR has no `## Merge risk`
                                  section. The PR keeps its body.
+  pr-body=failed reason=too-large size=<n> limit=<m> hint=<fix>
+                                 The body is over the host's limit after every
+                                 cut. The PR keeps its body.
   pr-body=failed                 The host could not be reached or
+                                 refused the update, or
                                  ferrule.toml is unreadable. The move
                                  stands (details on stderr).
 Refusals:

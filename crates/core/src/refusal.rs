@@ -37,6 +37,8 @@ pub enum Verdict {
     Refused,
     /// `<verb>=reject`: the input was rejected (`card-log=reject`).
     Reject,
+    /// `<verb>=failed`: the command's main step stands, this part failed.
+    Failed,
 }
 
 /// A refusal, rendered by its `Display`.
@@ -77,6 +79,13 @@ impl Refusal {
     #[must_use]
     pub fn reject(mut self) -> Self {
         self.verdict = Verdict::Reject;
+        self
+    }
+
+    /// Prints `<verb>=failed` instead of `<verb>=refused`.
+    #[must_use]
+    pub fn failed(mut self) -> Self {
+        self.verdict = Verdict::Failed;
         self
     }
 
@@ -141,6 +150,7 @@ impl fmt::Display for Refusal {
         let verdict = match self.verdict {
             Verdict::Refused => "refused",
             Verdict::Reject => "reject",
+            Verdict::Failed => "failed",
         };
         write!(f, "{}={verdict} reason={}", self.verb, self.reason)?;
         for (k, v) in &self.fields {
@@ -213,5 +223,14 @@ mod tests {
         assert_eq!(r.code(), 2);
         assert_eq!(r.verb(), "card-log");
         assert_eq!(r.reason(), "owner");
+    }
+
+    #[test]
+    fn ut_failed_prints_the_verb() {
+        let r = Refusal::new("pr-body", "too-large")
+            .field("size", 3)
+            .failed();
+        assert_eq!(r.to_string(), "pr-body=failed reason=too-large size=3");
+        assert_eq!(r.code(), 1);
     }
 }

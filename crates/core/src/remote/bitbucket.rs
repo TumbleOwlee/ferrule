@@ -149,6 +149,11 @@ impl CodeHost for Bitbucket {
         "Bitbucket"
     }
 
+    /// ferrule cannot edit a PR there.
+    fn body_limit(&self) -> Option<usize> {
+        None
+    }
+
     fn view(&self, pr: &ItemRef) -> Result<Item, Error> {
         let api = self.pr_api(pr)?;
         let p = self.get(&api)?;

@@ -146,6 +146,12 @@
 
 **RU-R-068** — The gate 4 guide states that when `ferrule ci wait` still answers `no-checks` after retries, the workflow tells the user and logs `ci-waived` only on the user's word.
 
+**RU-R-112** — The gate 4 guide states that the workflow runs `ferrule ci wait` again after `reason=running`.
+
+**RU-R-113** — The gate 4 guide states that the workflow moves no stage card after `reason=running`.
+
+**RU-R-114** — The gate 4 guide states that when the checks still run after the second wait, the workflow tells the user and logs `ci-waived` only on the user's word.
+
 **RU-R-070** — The `ferrule run cleanup` help states the CI refusals of RU-R-061 and RU-R-062 and the waivers of RU-R-063 and RU-R-064.
 
 **RU-R-071** — The `ferrule run metrics` help names every case in which the metrics line records `ci=-`: an epic run (RU-R-078), the runs of RU-R-012, an abandoned run (RU-R-055) and a run waived with no `ci=` line (RU-R-065).
@@ -213,6 +219,18 @@
 **RU-R-093** — A command that cannot write a file of the run's directory ends with an internal error (exit 4) that names the file.
 
 **RU-R-094** — When the checks that `ferrule pr push` runs before it pushes cannot run because of a local error, it ends with an internal error (exit 4) that names the checks.
+
+**RU-R-106** — The hint of a `reason=host` answer says that the host did not answer only when no answer came.
+
+**RU-R-107** — When the host did answer, the hint of a `reason=host` answer says that the host refused the request or sent an unreadable answer.
+
+**RU-R-108** — `ferrule run rebuild` answers a failed host call with the same reason as every other command, such as `reason=credentials` when the credentials are missing, except that a missing PR, branch or issue keeps its own reason.
+
+**RU-R-109** — When the PR's checks are still running after `ci_wait`, the longest wait set in `ferrule.toml`, `ferrule ci wait` answers `ci=refused reason=running waited=<n>s` and exits with code 1.
+
+**RU-R-110** — The hint of `reason=running` says that the checks are still running and names two fixes: run `ferrule ci wait <slug>` again, or raise `ci_wait` in `ferrule.toml`.
+
+**RU-R-111** — A `ferrule ci wait` that answers `reason=running` logs no `ci=` line.
 
 ## Retrospective
 

@@ -414,7 +414,10 @@ impl Run<'_> {
                                 &self.config.main_branch,
                             )
                         })
-                        && split_title(&rendered).1.trim_end() != current.trim_end()
+                        // A body too large to send is behind too.
+                        && rendered
+                            .fit(self.hosts.code.body_limit())
+                            .map_or(true, |b| b.trim_end() != current.trim_end())
                     {
                         differ.push(format!("pr #{n} body behind the board"));
                     }
@@ -437,6 +440,9 @@ pub enum Sync {
     /// The body's text was refused: `body::Error::refusal("pr-body")`.
     /// Every hint ends with "; the PR keeps its previous body".
     Refused(Refusal),
+    /// The PR was not updated or opened: the body is over the host's limit,
+    /// or the host failed during a push.
+    Failed(Refusal),
 }
 
 impl std::fmt::Display for Sync {
@@ -445,6 +451,7 @@ impl std::fmt::Display for Sync {
             Sync::Pushed => f.write_str("pr-body=pushed"),
             Sync::Unchanged => f.write_str("pr-body=unchanged"),
             Sync::Refused(r) => write!(f, "{r}; the PR keeps its previous body"),
+            Sync::Failed(r) => r.fmt(f),
         }
     }
 }

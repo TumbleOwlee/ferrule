@@ -39,6 +39,7 @@ ferrule pr publish {slug} [--follow-ups <k>,<k> | --follow-ups none]
   - `reason=collide ids=…` (another run has landed the same fixed IDs meanwhile) → resume the implementer to renumber them on the branch: spec, test citations and `spec-delta` log. Then `ferrule pr push {slug}` and publish again.
   - `reason=stage-ref` (the body names a stage, exit 3) → resume `fe-author`.
   - `reason=no-merge-risk` (the body lacks its merge risk, exit 3) → resume `fe-author`.
+  - `reason=too-large` (the body is over the host's limit after every cut, exit 1) → resume the agent that wrote the text the `hint=` names, then publish again.
   - A failed publish (`reason=host` or its kin, exit 1) → rerun it as is. A PR already ready is not edited again. `pr=ready` is logged once. A filed follow-up (`posted=follow-up issue=<n> k=<k>`) is not filed twice.
 
   On success, `ferrule pr publish` does this:
@@ -60,6 +61,10 @@ ferrule pr publish {slug} [--follow-ups <k>,<k> | --follow-ups none]
   - `ci=refused reason=no-checks` → the PR has no checks yet and nothing is logged.
     1. Wait a minute and run `ferrule ci wait {slug}` again.
     2. If it still answers `no-checks` after retries, tell the user.
+    3. On the user's word only → `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.
+  - `ci=refused reason=running` → the checks are still running after `ci_wait` and nothing is logged. No stage card moves.
+    1. Run `ferrule ci wait {slug}` again.
+    2. If it answers `running` again, tell the user. They can wait longer or raise `ci_wait` in `ferrule.toml`.
     3. On the user's word only → `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.
   - Any other result → move the implicated stage card → `inprogress` and resume or spawn the implementer to fix. Then `ferrule pr push {slug}` and `ferrule ci wait {slug}` again. No stop unless a fix needs a user decision.
   - A failure the user rules unrelated to the run (e.g. also red on `{main}`) → on the user's word only, `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.

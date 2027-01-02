@@ -25,7 +25,7 @@
    - `## Requirements`
    - `## Spec changes since filing`
    - `## Architecture`: the current `architecture.md` rev
-   - `## Decisions`: `decisions.md`'s design lines, and its chosen spec lines not already under spec changes
+   - `## Decisions`: `decisions.md`'s design lines, and its chosen spec lines not already under spec changes. A line that a later line names with `supersedes` is left out.
 
 - `ferrule pr body {slug} draft` prints it.
 - After `ferrule pr publish` every re-render uses the full body instead (`ferrule pr body {slug} full`).
@@ -37,6 +37,7 @@
   - Never edit the body by hand. The PR keeps its previous body until then.
 - `pr-body=refused reason=no-merge-risk` → `pr.md` of a published PR has no `## Merge risk` section.
   - Resume `fe-author` to add it. The PR keeps its previous body until the next sync.
+- `pr-body=failed reason=too-large` of a board move, a feedback route or a re-plan → no stop. Resume the agent that wrote the text the `hint=` names. The next push reports it again.
 
 ### Checks and pushes
 
@@ -54,6 +55,8 @@
 - `push=refused reason=sha mismatch=<why>` → `ferrule guide show blocked` with the refusal's `mismatch=`: continue with the next stage or fix it outside ferrule, never a re-plan.
 - `push=refused reason=gauntlet` → card → `inprogress`, resume the implementer with the line's `step=` and `log=`.
 - `push=refused reason=diverged local=<sha> remote=<sha>` → `ferrule guide show blocked` with the two heads: rebase or merge through ferrule or resolve it outside ferrule, never force-push by hand, never a re-plan.
+- `push=done … pr-body=failed reason=<why>` (exit 1) → the branch is pushed. `ferrule guide show blocked` with the reason.
+- `push=done … pr-body=unsupported` → go on. The user updates the PR by hand.
 
 ## Stage steps
 

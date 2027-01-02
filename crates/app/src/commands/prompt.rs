@@ -46,7 +46,12 @@ Output:
                        base made by hand is recorded with `ferrule run merge
                        <slug>`, then pushed again: a) continue with the next
                        stage, push after its commit (only while a stage is left),
-                       b) fixed outside ferrule, push again, c) stop
+                       b) fixed outside ferrule, push again, c) stop. With
+                       `--pr-body <reason>` (the `reason=` of a push's
+                       `pr-body=failed`) a question naming no stage, saying
+                       the branch is pushed but the PR was not updated or
+                       opened: a) push again, b) continue, the next push
+                       tries again, c) stop
   auto                 `Landed <stage> · ... · next: <s<n>|gate 4>`. No log
   gate2-notice, replan-notice
                        one header line, then the Confirm: block. No log
@@ -233,6 +238,9 @@ pub struct PromptRenderArgs {
     /// blocked: a sha push refusal's `mismatch=`. Renders the sha stop.
     #[arg(long, conflicts_with_all = ["local", "remote"], value_name = "WHY")]
     pub mismatch: Option<String>,
+    /// blocked: the reason= of a push's pr-body=failed. Renders the stop after a failed PR update.
+    #[arg(long = "pr-body", conflicts_with_all = ["local", "remote", "mismatch"], value_name = "REASON")]
+    pub pr_body: Option<String>,
     /// question: where the run is, a gate or `s<n>`.
     #[arg(long = "where", value_name = "WHERE")]
     pub at: Option<String>,
@@ -431,14 +439,17 @@ fn request(args: &PromptRenderArgs) -> Request {
             at: args.at.clone(),
             agent: args.agent.clone(),
         },
-        // clap refuses a mix of the three flags.
-        PromptKind::Blocked => match (&args.local, &args.remote, &args.mismatch) {
-            (Some(local), Some(remote), _) => Request::Diverged {
+        // clap refuses a mix of the heads, `--mismatch` and `--pr-body`.
+        PromptKind::Blocked => match (&args.local, &args.remote, &args.mismatch, &args.pr_body) {
+            (Some(local), Some(remote), ..) => Request::Diverged {
                 local: local.clone(),
                 remote: remote.clone(),
             },
-            (.., Some(mismatch)) => Request::PushRefused {
+            (_, _, Some(mismatch), _) => Request::PushRefused {
                 mismatch: mismatch.clone(),
+            },
+            (.., Some(reason)) => Request::PrBodyFailed {
+                reason: reason.clone(),
             },
             _ => Request::Blocked {
                 stage: args.stage,

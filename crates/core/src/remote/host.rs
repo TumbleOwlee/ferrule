@@ -80,6 +80,9 @@ pub trait CodeHost {
     /// The host's name, as an [`Error::Unsupported`] names it.
     fn name(&self) -> &'static str;
 
+    /// The most bytes a PR body may have. `None`: no limit applies.
+    fn body_limit(&self) -> Option<usize>;
+
     /// A pull request with its comments.
     fn view(&self, pr: &ItemRef) -> Result<Item, Error>;
 

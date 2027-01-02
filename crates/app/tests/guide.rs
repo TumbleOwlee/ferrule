@@ -1384,6 +1384,33 @@ fn it_gate4_guide_waives_missing_checks_on_the_users_word() {
     }
 }
 
+/// RU-R-112, RU-R-113, RU-R-114 — the gate 4 guide has the workflow wait
+/// again for running checks, move no card, and log `ci-waived` only on the
+/// user's word.
+#[test]
+fn it_gate4_guide_waits_again_for_running_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "gate4", "--slug", "demo"]);
+    let from = text
+        .find("reason=running")
+        .unwrap_or_else(|| panic!("no running bullet: {text}"));
+    let to = text[from..]
+        .find("\n  - ")
+        .unwrap_or_else(|| panic!("no bullet after running: {text}"));
+    let bullet = &text[from..from + to];
+    for want in [
+        "No stage card moves",
+        "ferrule ci wait demo",
+        "tell the user",
+        "On the user's word only",
+        "ferrule board log demo ci-waived -- <why>",
+    ] {
+        assert!(bullet.contains(want), "{want}: {bullet}");
+    }
+}
+
 /// RU-R-056, RU-R-057, RU-R-058 — the cleanup guide names abandon, its
 /// confirmation on the user's word and its two notices.
 #[test]
@@ -3094,4 +3121,42 @@ fn it_replan_guides_order_the_committed_rows() {
         "reviewer-plan",
         &["Exception: committed stages out of number order."],
     );
+}
+
+/// GW-R-183 — a push with a failed PR update goes to the blocked stop.
+#[test]
+fn it_stages_guide_sends_a_failed_pr_update_to_its_stop() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "stages", "--slug", "demo"]);
+    let line = text
+        .lines()
+        .find(|l| l.contains("pr-body=failed reason=<why>"))
+        .unwrap_or_else(|| panic!("{text}"));
+    assert!(line.contains("ferrule guide show blocked"), "{line}");
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
+    let bullet = bullet(&text, "pr-body=failed reason=<why>");
+    assert!(
+        bullet.contains("ferrule prompt render demo blocked --pr-body <why>"),
+        "{bullet}"
+    );
+}
+
+/// GW-R-184 — the stop's `1: a` pushes again, `1: b` goes on and `1: c`
+/// halts the run.
+#[test]
+fn it_blocked_guide_routes_a_failed_pr_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "show", "blocked", "--slug", "demo"]);
+    let bullet = bullet(&text, "--pr-body <why>");
+    for route in [
+        "`1: a` → with `reason=too-large`, first resume the agent that wrote the text the `hint=` names. Then `ferrule pr push demo` again",
+        "`1: b` → go on with the step after the push",
+        "`1: c` → the run halts",
+    ] {
+        assert!(bullet.contains(route), "{route}: {bullet}");
+    }
 }

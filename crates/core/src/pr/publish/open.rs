@@ -1,7 +1,7 @@
 //! The PR: opened as a draft or adopted once, its body kept in step with
 //! the board.
 
-use super::{Error, Form, ItemRef, Name, PrState, Run, Sync, Typed, body, split_title};
+use super::{Error, Form, ItemRef, Name, PrState, Run, Sync, Typed, body};
 use crate::card::entry::Entry;
 
 impl Run<'_> {
@@ -26,15 +26,16 @@ impl Run<'_> {
                 &self.config.main_branch,
             )
         })?;
-        let (title, body) = split_title(&rendered);
+        let body = rendered.fit(self.hosts.code.body_limit())?;
         let adopted = self.hosts.code.find_open(&branch)?;
         let n = match adopted {
             Some(n) => n,
-            None => {
-                self.hosts
-                    .code
-                    .create_draft(&branch, &self.config.main_branch, &title, &body)?
-            }
+            None => self.hosts.code.create_draft(
+                &branch,
+                &self.config.main_branch,
+                &rendered.title,
+                &body,
+            )?,
         };
         self.run.set("pr", &n.to_string())?;
         if !self
@@ -78,10 +79,18 @@ impl Run<'_> {
                 None => return Err(e.into()),
             },
         };
-        let (_, body) = split_title(&rendered);
+        let body = match rendered.fit(self.hosts.code.body_limit()) {
+            Ok(body) => body,
+            Err(e) => match e.refusal("pr-body") {
+                Some(r) => return Ok(Some(Sync::Failed(r.failed()))),
+                None => return Err(e.into()),
+            },
+        };
         let pr = ItemRef::Number(n);
-        let current = self.hosts.code.status(&pr)?.body;
-        if current.trim_end() == body.trim_end() {
+        // A PR that cannot be read is edited without the comparison, so the
+        // edit gives the answer.
+        let current = self.hosts.code.status(&pr);
+        if current.is_ok_and(|s| s.body.trim_end() == body.trim_end()) {
             return Ok(Some(Sync::Unchanged));
         }
         self.hosts.code.edit(&pr, None, &body)?;

@@ -1,0 +1,9 @@
+Question · demo · 1 decision
+## 1. the branch is pushed, but the PR was not updated or opened: reason=host
+The PR is missing or out of date until a push succeeds.
+Options:
+- a) push again
+- b) continue, the next push tries again
+- c) stop
+Answer: <1: a | b | c>
+exit=0

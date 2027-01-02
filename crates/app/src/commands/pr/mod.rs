@@ -76,8 +76,8 @@ Refusals (stdout, exit 1):
                                  no number or range is a usage error (exit
                                  2).
   pr=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
@@ -87,6 +87,9 @@ const PR_BODY_AFTER_LONG_HELP: &str = "\
 Output (stdout): the body, line 1 `# <title>`, ending `Closes #<n>`, or
 `Closes KEY-1` for a Jira issue. Posts nothing. `draft` is the progress form,
 `full` the gate 4 form from pr.md.
+The body is complete. A sent body over the host's limit is shortened. One
+still too large is refused where it is sent: `reason=too-large size=<n>
+limit=<m>`.
 Refusals:
   body=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The visible text names a stage (`s<n>`) or an agent (`fe-author`, ...).
@@ -117,14 +120,17 @@ Refusals (stdout, exit 1):
       The card has no branch yet. Fix: `ferrule gate approve <slug> gate2`.
   open=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The draft body names a stage or an agent. Exit 3. Fix: see `pr body`.
+  open=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md
+      The body is over the host's limit after every cut. No PR is opened.
+      Exit 1. Fix: have the agent that wrote the named text shorten it.
   open=refused reason=unsupported host=<host> hint=<op> is not implemented for <host> yet; do it on <host> by hand
       The configured code host cannot open a PR (Bitbucket). Fix: open it on
       the host by hand.
   open=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent.
   open=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
@@ -154,6 +160,21 @@ Output:
   push=done sha=<sha> checks=fast|none [cached] pr-body=opened pr=<n>
       The first push: it also opened draft PR <n> and recorded it (or
       adopted the branch's open PR, as `pr open` does).
+  push=done sha=<sha> checks=fast|none pr-body=refused reason=stage-ref ...
+      On the first push too, with exit 0. No PR was opened.
+  push=done sha=<sha> checks=fast|none pr-body=failed reason=<why> ... hint=<fix>
+      The branch is pushed, but the PR was not updated or opened. Exit 1.
+      Fix the cause, then push again to retry. <why> is:
+      too-large    the body is over the host's limit after every cut
+                   (size=<n> limit=<m>). Have the agent that wrote the
+                   text the hint names shorten it.
+      host         the host did not answer, refused the request or
+                   answered unreadably (detail=\"<error>\").
+      credentials  the host's credentials are missing or malformed.
+      not-found    nothing matched on the host.
+      missing      a run file the body needs is absent (file=<path>).
+  push=done sha=<sha> checks=fast|none pr-body=unsupported host=<host> hint=ferrule cannot open or edit a PR on <host> yet. Do it on <host> by hand with the text of ferrule pr body <slug> draft
+      The host is Bitbucket. Exit 0. Fix: do it on the host by hand.
   push=done branch=<branch>
       `--no-run`: `git push -u origin <branch>`. No checks, no PR.
 Refusals (stdout, exit 1):
@@ -197,18 +218,10 @@ Refusals (stdout, exit 1):
   push=refused reason=push detail=\"<git's error>\" hint=git push to origin failed (network, auth or a rejected update); retry once, then ask the user
       `git push` failed. Detail is what git said, and the shell guard
       refuses a raw `git push`. Fix: retry once, then ask the user.
-  push=refused reason=no-branch|stage-ref|unsupported ...
-      Opening the PR on the first push failed, as `pr open` refuses it.
   push=refused reason=card hint=check the slug with `ferrule board list`
       No card for the slug.
-  push=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
-      A run file the body needs is absent.
-  push=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
-      missing or malformed, `not-found` nothing matched, `ref` the
-      reference is no issue or PR (exit 2).
-Exit codes: 0 ok, 1 refused, 2 usage, 4 internal error.
+Exit codes: 0 ok, 1 refused or the PR was not updated, 2 usage,
+4 internal error.
 Backend: pushes to origin. Updates the PR on the configured code host.
 See: ferrule guide show stages";
 
@@ -239,6 +252,10 @@ Refusals (stdout, exit 1 unless noted):
   publish=refused reason=stage-ref stage-ref=<token> hint=reword the source text so it names no stage or agent
       The full body names a stage or an agent. Exit 3. Fix: have the agent
       that wrote the source file reword it, then publish again.
+  publish=refused reason=too-large size=<n> limit=<m> hint=shorten what ferrule never cuts: the goal in issue.md, the stages' verification in plan.summary.md, or `## Why`, the merge risk and the test output in pr.md
+      The body is over the host's limit after every cut. The PR stays a
+      draft. Exit 1. Fix: have the agent that wrote the named text shorten
+      it, then publish again.
   publish=refused reason=no-merge-risk hint=add a `## Merge risk` section to pr.md: how to roll the change back and what it could break
       pr.md has no `## Merge risk` section, or an empty one. Exit 3. Fix:
       have `fe-author` add it, then publish again.
@@ -248,8 +265,8 @@ Refusals (stdout, exit 1 unless noted):
   publish=refused reason=missing file=<path> hint=write the run artifact first; `ferrule prompt render` names it
       A run file the body needs is absent.
   publish=refused reason=host|credentials|not-found|ref detail=\"<error>\" hint=<fix>
-      The host or tracker failed: `host` it did not answer or answered
-      unreadably (auth, network), `credentials` its credentials are
+      The host or tracker failed: `host` it did not answer, refused the
+      request or answered unreadably, `credentials` its credentials are
       missing or malformed, `not-found` nothing matched, `ref` the
       reference is no issue or PR (exit 2).
 Exit codes: 0 ok, 1 refused, 2 usage, 3 content, 4 internal error.
@@ -335,7 +352,8 @@ pub fn run(command: &PrCommand, style: Option<Style>, out: &mut impl Write) -> i
                 BodyForm::Full => Form::Full,
             };
             print_body(
-                s.read(|r| body::pr(r, &layout, slug, form, &config.main_branch)),
+                s.read(|r| body::pr(r, &layout, slug, form, &config.main_branch))
+                    .map(|b| b.complete()),
                 style,
                 out,
             )
@@ -411,7 +429,7 @@ fn push(config: &Config, slug: &str, out: &mut impl Write) -> io::Result<u8> {
         None | Some(Err(publish::Error::Card)) => refuse(out, &Refusal::card("push")),
         Some(Ok(Ok(p))) => {
             writeln!(out, "{p}")?;
-            Ok(exit::OK)
+            Ok(if p.failed() { exit::REFUSED } else { exit::OK })
         }
         Some(Ok(Err(r))) => refuse(out, &r.refusal()),
         Some(Err(e)) => post_failed(e, "push", out),

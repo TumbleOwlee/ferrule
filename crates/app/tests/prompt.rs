@@ -347,6 +347,35 @@ fn it_render_blocked_sha_refuses_a_head() {
     }
 }
 
+/// GW-R-183, GW-R-184 — the stop after a failed PR update shows the reason
+/// and three options, no stage.
+#[test]
+fn it_render_blocked_pr_body() {
+    let p = project();
+    let p = p.path();
+    render(p, &["demo", "blocked", "--pr-body", "host"]).golden("prompt-render-blocked-pr-body");
+    let shown = ferrule(p, &["board", "show", "demo"]).text();
+    assert!(shown.contains(" stop kind=blocked"), "{shown}");
+}
+
+/// GW-R-185 — `--pr-body` with a flag of another push stop is a usage error.
+#[test]
+fn it_render_blocked_pr_body_refuses_the_other_flags() {
+    let p = project();
+    let p = p.path();
+    for others in [
+        &["--mismatch", "card"][..],
+        &["--local", "abc1234"],
+        &["--remote", "def5678"],
+        &["--local", "abc1234", "--remote", "def5678"],
+    ] {
+        let mut args = vec!["demo", "blocked", "--pr-body", "host"];
+        args.extend_from_slice(others);
+        let got = render(p, &args).text();
+        assert!(got.ends_with("exit=2"), "{got}");
+    }
+}
+
 /// GW-R-066 — the auto-continue notice takes its commit from a push and its
 /// coverage from a pass, each logged after the run's last rebase.
 #[test]

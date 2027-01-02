@@ -131,6 +131,10 @@
 
 - `causes=done n=<n>`, or `causes=refused reason=<why> hint=<fix>`, exit 1. `card`: no such run. `missing`: no `diagnosis.md`. `count`: not 3 to 5 causes with a prediction, a cause without one is not counted. `tested`: a cause is not marked `untested` (GA-R-276, GA-R-277)
 
+## ferrule ci wait refusals
+
+- `ci=refused reason=running waited=<n>s hint=<fix>`, exit 1. `<n>` is `ci_wait` in seconds (RU-R-109, RU-R-110)
+
 ## Skills
 
 - `/fe-retro` — proposes changes from past runs. Only the user starts it (RU-R-095)

@@ -28,6 +28,7 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -61,6 +62,9 @@ pub enum Error {
     PullRequest(String),
     /// The pull request has no checks: `gh pr checks`' own words.
     NoChecks(String),
+    /// The pull request's checks were still running when the wait ended:
+    /// how long it waited.
+    Running(std::time::Duration),
     /// GitHub refused a milestone description.
     Rejected {
         /// The refused description's length.
@@ -94,6 +98,12 @@ impl Error {
             Error::NoChecks(e) => Refusal::new(verb, "no-checks")
                 .detail(e)
                 .hint("the PR reports no checks yet; retry once CI has started"),
+            Error::Running(waited) => Refusal::new(verb, "running")
+                .field("waited", format!("{}s", waited.as_secs()))
+                .hint(
+                    "the checks are still running. Run `ferrule ci wait <slug>` again, \
+                     or raise `ci_wait` in ferrule.toml",
+                ),
             Error::Ref(e) => Refusal::new(verb, "ref")
                 .detail(e)
                 .hint("name an issue or PR by number, URL or tracker key")
@@ -105,11 +115,28 @@ impl Error {
                 .field("length", length)
                 .detail(detail)
                 .hint("shorten the text and rerun; nothing was written"),
-            Error::Command(e) | Error::Shape(e) => Refusal::new(verb, "host")
+            Error::Command(e) if !answered(e) => Refusal::new(verb, "host")
                 .detail(e)
                 .hint("the host did not answer; check your login and network, then retry"),
+            Error::Command(e) | Error::Shape(e) => Refusal::new(verb, "host").detail(e).hint(
+                "the host refused the request or sent an unreadable answer: \
+                 fix what the detail says, such as the login or the text, then retry",
+            ),
         }
     }
+}
+
+/// A failed program's stderr shows that the host answered: an HTTP status,
+/// a GraphQL error, curl's exit for an error status, or `gh pr ready` on a
+/// closed PR, which names none of them.
+fn answered(text: &str) -> bool {
+    text.contains("GraphQL:")
+        || text.contains("curl: (22)")
+        || text.contains("Only draft pull requests can be marked")
+        || text.match_indices("HTTP ").any(|(at, mark)| {
+            let code = text.as_bytes().get(at + mark.len()..at + mark.len() + 3);
+            code.is_some_and(|c| c.iter().all(u8::is_ascii_digit))
+        })
 }
 
 impl std::fmt::Display for Error {
@@ -122,6 +149,13 @@ impl std::fmt::Display for Error {
             | Error::NoChecks(e)
             | Error::Ref(e) => f.write_str(e),
             Error::Rejected { detail, .. } => f.write_str(detail),
+            Error::Running(waited) => {
+                write!(
+                    f,
+                    "the checks are still running after {}s",
+                    waited.as_secs()
+                )
+            }
             Error::Unsupported { host, op } => write!(f, "{op} is not implemented for {host} yet"),
             Error::PullRequest(n) => {
                 write!(
@@ -135,14 +169,16 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Runs `program` with `args` for at most `limit`: its exit code, stdout
-/// and stderr. One still running then is killed and refused.
+/// Runs `program` with `args` for at most `limit`: its exit code, `None`
+/// when the limit ended it, and what it wrote to stdout and stderr up to
+/// then. One still running then is killed, and a process it started may keep
+/// its pipes open, so nothing waits for them to close.
 pub(crate) fn run_bounded(
     program: &str,
     args: &[&str],
     cwd: &Path,
     limit: std::time::Duration,
-) -> Result<(i32, String, String), Error> {
+) -> Result<(Option<i32>, String, String), Error> {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -154,34 +190,49 @@ pub(crate) fn run_bounded(
     let fail = |e: std::io::Error| Error::Command(format!("{program}: {e}"));
     let mut child = cmd.spawn().map_err(fail)?;
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut text = Vec::new();
+        let read = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&read);
+        let thread = std::thread::spawn(move || {
+            let mut chunk = [0; 8192];
             if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut text);
+                loop {
+                    match p.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => into
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .extend_from_slice(&chunk[..n]),
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
             }
-            String::from_utf8_lossy(&text).into_owned()
-        })
+        });
+        (thread, read)
     };
     let stdout = drain(child.stdout.take().map(|p| Box::new(p) as _));
     let stderr = drain(child.stderr.take().map(|p| Box::new(p) as _));
     let deadline = std::time::Instant::now() + limit;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(fail)? {
-            break status;
+            break Some(status);
         }
         if std::time::Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(Error::Command(format!(
-                "{program} {} gave no result within {}s",
-                args.first().unwrap_or(&""),
-                limit.as_secs()
-            )));
+            break None;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     };
-    let text = |h: std::thread::JoinHandle<String>| h.join().unwrap_or_default();
-    Ok((status.code().unwrap_or(1), text(stdout), text(stderr)))
+    let text = |(thread, read): (std::thread::JoinHandle<()>, Arc<Mutex<Vec<u8>>>)| {
+        if status.is_some() {
+            let _ = thread.join();
+        }
+        let read = read.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8_lossy(&read).into_owned()
+    };
+    let (stdout, stderr) = (text(stdout), text(stderr));
+    Ok((status.map(|s| s.code().unwrap_or(1)), stdout, stderr))
 }
 
 /// Runs `program` with `args`, `stdin` fed in, and returns its stdout.
@@ -228,7 +279,16 @@ pub(crate) fn run(
         return Err(Error::Command(format!("{program}: {e}")));
     }
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        let mut err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        // `gh api graphql` prints a refused query's errors on stdout and
+        // names no status on stderr, unlike the rest of `gh`.
+        if program == "gh"
+            && args.starts_with(&["api", "graphql"])
+            && String::from_utf8_lossy(&out.stdout).contains("\"errors\"")
+            && let Some(why) = err.strip_prefix("gh: ")
+        {
+            err = format!("GraphQL: {why}");
+        }
         return Err(Error::Command(if err.is_empty() {
             format!("{program} {} failed", args.first().unwrap_or(&""))
         } else {
@@ -855,6 +915,54 @@ mod tests {
             matches!(&got, Err(Error::Command(m)) if m.starts_with("ferrule-no-such-program: ")),
             "{got:?}"
         );
+    }
+
+    /// RU-R-106, RU-R-107 — only a failure without an answer says that the
+    /// host did not answer.
+    #[test]
+    fn ut_host_hint_tells_a_refusal_from_silence() {
+        let line = |e: Error| e.refusal("pr").to_string();
+        let answered = "the host refused the request or sent an unreadable answer: \
+            fix what the detail says, such as the login or the text, then retry";
+        let silent = "the host did not answer; check your login and network, then retry";
+        for text in [
+            "gh: Validation Failed (HTTP 422)",
+            "GraphQL: Something went wrong",
+            "curl: (22) The requested URL returned error: 400",
+            "Pull request o/r#34 is closed. Only draft pull requests can be marked as \"ready for review\"",
+        ] {
+            let got = line(Error::Command(text.into()));
+            assert!(got.ends_with(&format!("hint={answered}")), "{got}");
+        }
+        let got = line(Error::Shape("gh pr view: missing field `title`".into()));
+        assert!(got.ends_with(&format!("hint={answered}")), "{got}");
+        for text in [
+            "gh: No such file",
+            "error connecting to api.github.com",
+            "curl: (28) timed out",
+        ] {
+            let got = line(Error::Command(text.into()));
+            assert!(got.ends_with(&format!("hint={silent}")), "{got}");
+        }
+    }
+
+    /// A program that outlasts its limit has no exit code and keeps what it
+    /// wrote, though the process it started holds both pipes open.
+    #[test]
+    fn ut_bounded_run_keeps_the_output_at_the_limit() {
+        let start = std::time::Instant::now();
+        let (code, stdout, stderr) = run_bounded(
+            "sh",
+            &["-c", "echo out; echo err >&2; sleep 20"],
+            Path::new(""),
+            std::time::Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (None, "out\n", "err\n")
+        );
+        assert!(start.elapsed().as_secs() < 15);
     }
 
     #[test]

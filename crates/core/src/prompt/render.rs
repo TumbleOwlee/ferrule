@@ -96,6 +96,11 @@ pub enum Request {
         /// The word after `mismatch=`.
         mismatch: String,
     },
+    /// A push whose PR was not updated or opened. Its `reason=`.
+    PrBodyFailed {
+        /// The word after `reason=`.
+        reason: String,
+    },
     /// A notice that a stage goes on without a stop.
     Auto {
         /// The stage that goes on.
@@ -550,6 +555,7 @@ impl Run<'_> {
             Request::Blocked { .. }
             | Request::Diverged { .. }
             | Request::PushRefused { .. }
+            | Request::PrBodyFailed { .. }
             | Request::Auto { .. }
             | Request::Approved => {}
         }
@@ -671,6 +677,7 @@ pub fn render(
         }
         Request::Diverged { local, remote } => return diverged(&mut run, local, remote),
         Request::PushRefused { mismatch } => return sha(&mut run, mismatch),
+        Request::PrBodyFailed { reason } => return pr_body_failed(&mut run, reason),
         _ => {}
     }
     let facts = run.facts()?;
@@ -808,6 +815,22 @@ fn question(run: &mut Run, at: Option<&str>, agent: Option<&str>) -> Result<Vec<
     }
     out.push("Answer: <1: a · 2: b · …> · other <text>".to_owned());
     Ok(out)
+}
+
+fn pr_body_failed(run: &mut Run, reason: &str) -> Result<Vec<String>, Error> {
+    run.run.log(&Entry::Stop(StopKind::Blocked))?;
+    Ok(vec![
+        format!("Question · {} · 1 decision", run.run.slug),
+        format!(
+            "## 1. the branch is pushed, but the PR was not updated or opened: reason={reason}"
+        ),
+        "The PR is missing or out of date until a push succeeds.".to_owned(),
+        "Options:".to_owned(),
+        "- a) push again".to_owned(),
+        "- b) continue, the next push tries again".to_owned(),
+        "- c) stop".to_owned(),
+        "Answer: <1: a | b | c>".to_owned(),
+    ])
 }
 
 fn sha(run: &mut Run, mismatch: &str) -> Result<Vec<String>, Error> {

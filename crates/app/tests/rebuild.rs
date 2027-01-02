@@ -285,6 +285,29 @@ fn it_rebuild_names_a_missing_issue() {
     assert!(!r.root.join(".ferrule/runs/rb").exists());
 }
 
+/// RU-R-108 — missing credentials answer `credentials`, not `host`.
+#[test]
+fn it_rebuild_names_missing_credentials() {
+    let r = Repo::new();
+    let config = r.root.join(".ferrule");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("ferrule.toml"),
+        "[backend]\nhost = \"bitbucket\"\n",
+    )
+    .unwrap();
+    let out = r
+        .ferrule(&["run", "rebuild", "21", "22"])
+        .env_remove("FERRULE_BITBUCKET_CREDENTIALS")
+        .text();
+    assert!(
+        out.starts_with("rebuild=refused reason=credentials "),
+        "{out}"
+    );
+    assert!(out.ends_with("\nexit=1"), "{out}");
+    assert!(!r.root.join(".ferrule/runs/rb").exists());
+}
+
 #[test]
 fn it_rebuild_refuses_and_writes_nothing() {
     let r = Repo::new();
@@ -542,4 +565,32 @@ fn it_rebuild_keeps_the_dashed_title_of_an_open_stage() {
             "{s2}"
         );
     }
+}
+
+/// RU-E-058 — a rebuild from a shortened PR body writes the component rows
+/// the body still holds.
+#[test]
+fn it_rebuild_keeps_the_shortened_architecture() {
+    let r = Repo::new();
+    let text = std::fs::read_to_string(fixtures().join("pr/rebuild.txt"))
+        .unwrap()
+        .replace("SHA0", &r.sha0)
+        .replace("SHA1", &r.sha1);
+    let cut = text.find("| `ClientState` |").unwrap();
+    let after = text.find("Closes #21").unwrap();
+    let text = format!(
+        "{}\n4 lines are left out. Read them with `ferrule pr body rb draft` on the machine of the run.\n\n{}",
+        &text[..cut],
+        &text[after..]
+    );
+    r.gh.serve(&["pr", "view", "22", "--json", GH_FIELDS], &gh_json(&text));
+    r.rebuild();
+    let arch = std::fs::read_to_string(r.root.join(".ferrule/runs/rb/architecture.md")).unwrap();
+    assert_eq!(
+        arch,
+        "# rb — architecture (rebuilt)\n\n## Components\n\n\
+         | Component | Kind | Crate › module | Change | Role |\n\
+         |---|---|---|---|---|\n\
+         | `Backoff` | struct | ferrowl-modbus › client::reconnect | new | delay doubling from 1s to 30s |\n"
+    );
 }
