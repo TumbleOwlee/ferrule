@@ -136,6 +136,7 @@ esac
 key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9=._-' '_' | cut -c1-120)
 if [ -f "$GH_DIR/fx/$key" ]; then
   cat "$GH_DIR/fx/$key"
+  [ -f "$GH_DIR/fx/$key.hang" ] && sleep 20
   [ -f "$GH_DIR/fx/$key.err" ] && cat "$GH_DIR/fx/$key.err" >&2
   [ -f "$GH_DIR/fx/$key.exit" ] && exit "$(cat "$GH_DIR/fx/$key.exit")"
   exit 0
@@ -212,12 +213,25 @@ cat "$GH_DIR/curl/$key"
         std::fs::write(err, text).unwrap();
     }
 
+    /// `gh <args>` prints `text` and then runs on in a child process, which
+    /// keeps the pipes open when the script is killed.
+    pub fn serve_hanging(&self, args: &[&str], text: &str) {
+        self.serve(args, text);
+        let hang = self
+            .dir
+            .path()
+            .join("fx")
+            .join(format!("{}.hang", Self::key(args)));
+        std::fs::write(hang, "").unwrap();
+    }
+
     /// `gh <args>` served no more: it falls back to the default answer.
     pub fn clear(&self, args: &[&str]) {
         let fx = self.dir.path().join("fx");
         let _ = std::fs::remove_file(fx.join(Self::key(args)));
         let _ = std::fs::remove_file(fx.join(format!("{}.exit", Self::key(args))));
         let _ = std::fs::remove_file(fx.join(format!("{}.err", Self::key(args))));
+        let _ = std::fs::remove_file(fx.join(format!("{}.hang", Self::key(args))));
     }
 
     /// The calls made, one line each.

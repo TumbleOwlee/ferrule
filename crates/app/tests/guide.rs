@@ -1384,6 +1384,33 @@ fn it_gate4_guide_waives_missing_checks_on_the_users_word() {
     }
 }
 
+/// RU-R-112, RU-R-113, RU-R-114 — the gate 4 guide has the workflow wait
+/// again for running checks, move no card, and log `ci-waived` only on the
+/// user's word.
+#[test]
+fn it_gate4_guide_waits_again_for_running_checks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    seed_card(root, "demo", "open", &[]);
+    let text = ok(root, &["guide", "gate4", "--slug", "demo"]);
+    let from = text
+        .find("reason=running")
+        .unwrap_or_else(|| panic!("no running bullet: {text}"));
+    let to = text[from..]
+        .find("\n  - ")
+        .unwrap_or_else(|| panic!("no bullet after running: {text}"));
+    let bullet = &text[from..from + to];
+    for want in [
+        "No stage card moves",
+        "ferrule ci wait demo",
+        "tell the user",
+        "On the user's word only",
+        "ferrule board log demo ci-waived -- <why>",
+    ] {
+        assert!(bullet.contains(want), "{want}: {bullet}");
+    }
+}
+
 /// RU-R-056, RU-R-057, RU-R-058 — the cleanup guide names abandon, its
 /// confirmation on the user's word and its two notices.
 #[test]

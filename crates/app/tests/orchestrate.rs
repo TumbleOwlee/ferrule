@@ -8473,3 +8473,45 @@ fn it_failed_pr_update_feeds_its_stop() {
         assert!(stop.contains(option), "{stop}");
     }
 }
+
+/// `ferrule ci wait demo` with a `ci_wait` of 1 second on checks that
+/// outlast it, `listed` being what `gh` wrote: the command's output. It must
+/// not wait for the pipes that the process `gh` started keeps open.
+fn wait_past_the_limit(p: &Project, listed: &str) -> String {
+    append_config(p, "[thresholds]\nci_wait = \"1s\"\n");
+    p.gh.serve_hanging(&["pr", "checks", "34", "--watch"], listed);
+    let start = std::time::Instant::now();
+    let out = p.ferrule(&["ci", "wait", "demo"]).text();
+    let took = start.elapsed();
+    assert!(took.as_secs() < 15, "{took:?}: {out}");
+    out
+}
+
+/// RU-R-109, RU-R-110, RU-R-111 — checks that outlast `ci_wait` are still
+/// running, and nothing is logged.
+#[test]
+fn it_ci_wait_says_the_checks_still_run() {
+    let (p, _) = pushed_run();
+    assert_eq!(
+        wait_past_the_limit(&p, "build\tpending\t0\tu\n"),
+        "ci=refused reason=running waited=1s hint=the checks are still running. \
+         Run `ferrule ci wait <slug>` again, or raise `ci_wait` in ferrule.toml\nexit=1"
+    );
+    let card = p.ok(&["board", "show", "demo"]);
+    assert!(!card.contains("ci="), "{card}");
+}
+
+/// RU-E-059 — a wait that ends before the host listed a check blames a host
+/// that did not answer.
+#[test]
+fn it_ci_wait_blames_a_silent_host() {
+    let (p, _) = pushed_run();
+    let got = wait_past_the_limit(&p, "");
+    for want in [
+        "ci=refused reason=host",
+        "gave no result within 1s",
+        "the host did not answer",
+    ] {
+        assert!(got.contains(want), "{want}: {got}");
+    }
+}

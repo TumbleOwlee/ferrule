@@ -205,7 +205,9 @@ impl CodeHost for Gh {
 
     /// The checks' exit code and table. gh fails the same way for a red
     /// check and for a call that never read any (auth, a missing PR): only
-    /// output holding check rows is a result.
+    /// output holding check rows is a result. A wait that ends first is no
+    /// result either: with check rows the checks still run, without one the
+    /// host did not answer.
     fn checks_watch(&self, pr: &ItemRef) -> Result<Checks, Error> {
         pr.pr_number()?;
         let n = pr.to_string();
@@ -215,6 +217,16 @@ impl CodeHost for Gh {
             &self.root,
             self.wait,
         )?;
+        let Some(code) = code else {
+            return Err(if stdout.lines().any(|l| l.contains('\t')) {
+                Error::Running(self.wait)
+            } else {
+                Error::Command(format!(
+                    "gh pr gave no result within {}s",
+                    self.wait.as_secs()
+                ))
+            });
+        };
         let text = format!("{stdout}{stderr}");
         if code != 0 && no_checks(&text) {
             return Err(Error::NoChecks(text.trim().to_owned()));

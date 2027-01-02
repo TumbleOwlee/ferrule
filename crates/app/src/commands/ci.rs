@@ -78,6 +78,11 @@ Refusals:
   ci=refused reason=no-checks      The PR reports no checks (CI has not started
                                    or the repo has none). Nothing is logged,
                                    rerun once checks appear
+  ci=refused reason=running waited=<n>s
+                                   The checks were still running after
+                                   `ci_wait` (`[thresholds]` in ferrule.toml).
+                                   Nothing is logged. Wait again, or raise
+                                   `ci_wait`
   ci=refused reason=host|credentials|not-found|ref detail=\"<error>\"
                                    The host failed: no answer, a refusal or
                                    an unreadable answer (host), credentials

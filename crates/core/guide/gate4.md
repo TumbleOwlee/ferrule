@@ -62,5 +62,9 @@ ferrule pr publish {slug} [--follow-ups <k>,<k> | --follow-ups none]
     1. Wait a minute and run `ferrule ci wait {slug}` again.
     2. If it still answers `no-checks` after retries, tell the user.
     3. On the user's word only → `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.
+  - `ci=refused reason=running` → the checks are still running after `ci_wait` and nothing is logged. No stage card moves.
+    1. Run `ferrule ci wait {slug}` again.
+    2. If it answers `running` again, tell the user. They can wait longer or raise `ci_wait` in `ferrule.toml`.
+    3. On the user's word only → `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.
   - Any other result → move the implicated stage card → `inprogress` and resume or spawn the implementer to fix. Then `ferrule pr push {slug}` and `ferrule ci wait {slug}` again. No stop unless a fix needs a user decision.
   - A failure the user rules unrelated to the run (e.g. also red on `{main}`) → on the user's word only, `ferrule board log {slug} ci-waived -- <why>`, then `ferrule guide show cleanup`.
