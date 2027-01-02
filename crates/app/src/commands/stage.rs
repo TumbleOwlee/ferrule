@@ -230,6 +230,7 @@ Output:
                                    The body is over the host's limit after
                                    every cut. The PR keeps its body
   pr-body=failed                   The host could not be reached or
+                                   refused the update, or
                                    ferrule.toml is unreadable. The approval
                                    stands (details on stderr)
 Refusals:

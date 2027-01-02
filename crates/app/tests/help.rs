@@ -11,7 +11,7 @@ use golden::Run;
 
 /// Source file to the commands whose `--help` documents its status tokens.
 const SOURCES: &[(&str, &[&str])] = &[
-    ("crates/core/src/body.rs", &["issue body", "pr body"]),
+    ("crates/core/src/body/mod.rs", &["issue body", "pr body"]),
     ("crates/core/src/card/board.rs", &["board move"]),
     ("crates/core/src/card/vocab.rs", &["board log"]),
     (
@@ -685,7 +685,7 @@ fn it_help_hook_checker_states_guard() {
 const REFUSAL_SOURCES: &[(&str, &[&str])] = &[
     ("crates/core/src/run/gate.rs", &["gate next"]),
     (
-        "crates/core/src/body.rs",
+        "crates/core/src/body/mod.rs",
         &[
             "board move",
             "gate approve",
